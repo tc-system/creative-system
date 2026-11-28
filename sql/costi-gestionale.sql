@@ -43,3 +43,8 @@ update costi_gestionale set
 
 -- I costi partono da novembre 2026: ottobre non si conta
 update costi_gestionale set dal = '2026-11-01' where nome = 'Supabase' and dal = '2026-10-01';
+
+-- Resend: piano Pro dal 2026-11-28 (il gratuito si fermava a 100 mail al giorno). Un solo account per liveprinting.it, auth.pngs.it e kamon.pngs.it
+insert into costi_gestionale (nome, importo, periodo, nota, ordine, dal) values
+  ('Resend', 20, 'mese', 'Piano Pro: email di Live Printing (conferme e avvisi), Kamon e accessi. Fino a 50.000 mail al mese, attivato il 28/11/2026', 3, '2026-11-01')
+on conflict (nome) do nothing;
