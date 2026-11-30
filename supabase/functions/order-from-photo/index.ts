@@ -13,6 +13,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
+import { consumoChiamata } from '../_shared/prezzi.ts';
 
 const MAX_FILES = 6;
 const MAX_IMAGE_CHARS = 7 * 1024 * 1024;   // base64 di una foto
@@ -158,6 +159,12 @@ Deno.serve(async (req) => {
       system: SYSTEM,
       messages: [{ role: 'user', content }],
     } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+
+    // Consumo registrato in claude_consumi (pagina Costi, categoria «Compila da file»)
+    const uso = consumoChiamata(res.model || 'claude-opus-5-5', res.usage);
+    const nomi = [...images.map(() => 'foto'), ...pdfs.map(() => 'pdf'), ...texts.map(t => String(t.nome ?? 'testo').slice(0, 60))];
+    const { error: errUso } = await admin.from('claude_consumi').insert({ ...uso, categoria: 'compila_da_file', utente: me.nickname, dettaglio: nomi.join(', ') });
+    if (errUso) console.error('Consumo', errUso.message);
 
     if (res.stop_reason === 'refusal') return fail('Non è stato possibile leggere questi file', 422);
     if (res.stop_reason === 'max_tokens') return fail('L\'ordine è troppo lungo: prova con meno file per volta', 422);

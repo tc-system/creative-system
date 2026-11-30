@@ -5454,7 +5454,7 @@ function renderUsoMac() {
 // Claude dai consumi veri (vista cervello_costo_giorni), gli altri fissi dal mese in cui si pagano.
 // Previsione: speso finora + ritmo per giorno lavorativo × giorni lavorativi che mancano; il ritmo
 // mescola quello del mese e quello del mese prima, pesati su quanto mese è passato.
-const CtrlCosti = { righe: null, giorni: [], assistente: [], voce: [], error: null, aperto: null };
+const CtrlCosti = { righe: null, giorni: [], assistente: [], voce: [], categorie: [], error: null, aperto: null };
 
 function apriMeseCosti(m) {
   CtrlCosti.aperto = CtrlCosti.aperto === m ? null : m;
@@ -5462,14 +5462,18 @@ function apriMeseCosti(m) {
 }
 
 async function loadControlCosti() {
-  const [fissi, claude, assist, voce] = await Promise.all([
+  const meseScorso = ctrlAddDays(ctrlOggi().slice(0, 8) + '01', -1).slice(0, 8) + '01';
+  const [fissi, claude, assist, voce, cat] = await Promise.all([
     supabaseClient.from('costi_gestionale').select('*').order('ordine').order('created_at'),
     supabaseClient.from('cervello_costo_giorni').select('giorno, usd').order('giorno').limit(5000),
     // Assistente (sql/assistente-consumi.sql): una riga per ogni domanda passata a Haiku
     supabaseClient.from('assistente_consumi').select('utente, at, costo_usd').order('at', { ascending: false }).limit(20000),
     // Voce Google (sql/voce-consumi.sql): caratteri letti, per la quota gratuita
     supabaseClient.from('voce_consumi').select('at, caratteri').gte('at', ctrlOggi().slice(0, 8) + '01').limit(20000),
+    // Ogni chiamata a Claude con la sua categoria (sql/claude-consumi.sql), dal mese scorso
+    supabaseClient.from('claude_consumi_categorie').select('at, categoria, costo_usd').gte('at', meseScorso).limit(50000),
   ]);
+  CtrlCosti.categorie = (cat.data || []).map(r => ({ categoria: r.categoria, at: r.at, usd: Number(r.costo_usd || 0) }));
   CtrlCosti.voce = voce.data || [];
   CtrlCosti.assistente = (assist.data || []).map(r => ({ utente: r.utente, at: r.at, usd: Number(r.costo_usd || 0) }));
   CtrlCosti.error = fissi.error || claude.error || null;
@@ -5504,6 +5508,37 @@ async function eliminaCosto(id, nome) {
   const { error } = await supabaseClient.from('costi_gestionale').delete().eq('id', id);
   if (error) return showToast(error.message, 'error');
   loadControlCosti();
+}
+
+// API Claude divisa per categoria: questo mese e il mese scorso (ora di Roma)
+function renderCostiCategorie(usd) {
+  const mese = ctrlOggi().slice(0, 7);
+  const scorso = ctrlAddDays(mese + '-01', -1).slice(0, 7);
+  const meseDi = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }).slice(0, 7);
+  const cat = {};
+  CtrlCosti.categorie.forEach(r => {
+    const m = meseDi(r.at);
+    const c = cat[r.categoria] ||= { nome: r.categoria, n: 0, usd: 0, nScorso: 0, usdScorso: 0 };
+    if (m === mese) { c.n++; c.usd += r.usd; } else if (m === scorso) { c.nScorso++; c.usdScorso += r.usd; }
+  });
+  const elenco = Object.values(cat).sort((a, b) => b.usd - a.usd || b.usdScorso - a.usdScorso);
+  const tot = elenco.reduce((t, c) => t + c.usd, 0), totScorso = elenco.reduce((t, c) => t + c.usdScorso, 0);
+  const quota = (v) => tot ? `${Math.round(v / tot * 100)}%` : '—';
+  return `
+    <section class="glass-card page-card ctrl-group">
+      <div class="page-card-head"><h2>API Claude per categoria</h2>
+        <span class="ctrl-group-hint">Ogni chiamata a Claude, da dove parte. Le prove dei modelli non sono contate in API Claude</span></div>
+      ${elenco.length ? `<div class="table-scroll"><table class="data-table costi-table">
+        <thead><tr><th>Categoria</th><th>Chiamate questo mese</th><th>Spesa questo mese</th><th>Quota</th><th>Chiamate mese scorso</th><th>Spesa mese scorso</th></tr></thead>
+        <tbody>${elenco.map(c => `<tr>
+          <td><strong>${escapeHtml(c.nome)}</strong></td>
+          <td>${c.n}</td><td><strong>${usd(c.usd)}</strong></td><td class="ctrl-cell-sub">${quota(c.usd)}</td>
+          <td>${c.nScorso}</td><td>${usd(c.usdScorso)}</td>
+        </tr>`).join('')}</tbody>
+        <tfoot><tr><td><strong>Totale</strong></td><td>${elenco.reduce((t, c) => t + c.n, 0)}</td><td><strong>${usd(tot)}</strong></td><td></td>
+          <td>${elenco.reduce((t, c) => t + c.nScorso, 0)}</td><td>${usd(totScorso)}</td></tr></tfoot>
+      </table></div>` : '<div class="empty-list">Nessuna chiamata a Claude registrata.</div>'}
+    </section>`;
 }
 
 // Assistente: spesa totale e chi l'ha usato quanto (domande passate a Claude Haiku)
@@ -5632,6 +5667,8 @@ function renderControlCosti() {
       </table></div>` : '<div class="empty-list">Nessun costo ancora.</div>'}
     </section>
 
+    ${renderCostiCategorie(usd)}
+
     ${renderCostiAssistente(usd)}
 
     <section class="glass-card page-card ctrl-group">
@@ -5646,7 +5683,7 @@ function renderControlCosti() {
             <td class="ctrl-cell-sub">a consumo</td>
             <td></td><td></td>
             <td><strong>${usd(ora?.prevClaude ?? null)}</strong></td>
-            <td class="ctrl-cell-sub">Il cervello e l'assistente di Creative System (Live Printing e Kamon non usano Claude): previsione di questo mese</td>
+            <td class="ctrl-cell-sub">Cervello, solleciti, assistente e Compila da file di Creative System (Live Printing e Kamon non usano Claude): previsione di questo mese</td>
             <td></td>
           </tr>
           ${CtrlCosti.righe.map(r => `<tr>
