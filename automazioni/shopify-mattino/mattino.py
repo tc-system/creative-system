@@ -694,7 +694,6 @@ def disegna_riepilogo(c, oggi, generale, blocchi):
         y[0] -= 24
 
     scrivi(f'Riepilogo del {data_lunga(oggi)}', 'NotoB', 17.5, 22)
-    scrivi('In rosso le cose da sistemare prima di spedire.', colore=GRIGIO, passo=14)
     if generale:
         intestazione('Generale', '')
         for testo, urgente in generale:
@@ -702,7 +701,7 @@ def disegna_riepilogo(c, oggi, generale, blocchi):
     for nome, quanti, fare, info in blocchi:
         intestazione(nome, quanti)
         if not fare:
-            scrivi('Niente da fare oggi', colore=GRIGIO, passo=16)
+            scrivi('Nessun problema', colore=GRIGIO, passo=16)
         for testo, urgente in fare:
             casella(testo, urgente)
         for titolo, voci in info:
@@ -1171,7 +1170,7 @@ def giro(args, applica, reg):
             errori_negozio[n['id']] = errori[-1]
             problemi[n['id']].append(errori[-1])
 
-    # 5. PDF dei DDT, con il riepilogo in prima pagina: una checklist per negozio
+    # 5. PDF dei DDT, con il riepilogo in prima pagina: per negozio solo errori, richieste e note (niente "stampare...")
     generale = [(f'Controllare la posta, potrebbero mancare richieste di modifica: {x}', True) for x in avvisi_mail]
     ordini_di = {n['id']: ordini for n, _, _, _, ordini in per_negozio}
     blocchi = []
@@ -1186,15 +1185,8 @@ def giro(args, applica, reg):
         for o in sorted((ordini or []) + non_pagati[i], key=lambda o: o['createdAt']):
             if nota(o):
                 fare.append((f"Leggere la nota di {o['name']}: {' '.join(nota(o).split())}", True))
-        if ordini:
-            fare.append((f"Stampare i DDT: {len(ordini)} {'ordine' if len(ordini) == 1 else 'ordini'}", False))
         for o in non_pagati[i]:
             fare.append((f"Non spedire {o['name']} finché non è pagato ({stato_pagamento(o)}): DDT nel PDF, niente tag né file di stampa", True))
-        for p, alto in dtf_creati.get(i, []):
-            dove = '' if p.is_relative_to(cartella) else f' (in 1. Stampare/{p.parent.name})'
-            fare.append((f'Stampare il foglio DTF "{p.name}" ({alto:g} cm){dove}', False))
-        for pdf, pag in pdf_stampa.get(i, []):
-            fare.append((f'Stampare il PDF dei file di stampa "{pdf.name}": {pag} {"pagina" if pag == 1 else "pagine"}, 1 copia', False))
         info = [('Righe senza file di stampa', senza_file[i]), ('Rimandati a domani', rimandati[i])]
         quanti = 'ordini non letti' if ordini is None else f"{len(ordini)} {'ordine' if len(ordini) == 1 else 'ordini'}"
         blocchi.append((n['nome'], quanti, fare, info))
