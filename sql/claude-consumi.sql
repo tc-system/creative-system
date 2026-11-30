@@ -61,3 +61,11 @@ create or replace view cervello_costo_giorni with (security_invoker = true) as
     union all
     select (at at time zone 'Europe/Rome')::date, costo_usd, 1 from claude_consumi
   ) t group by giorno;
+
+-- Somme per mese (ora di Roma) e categoria: la pagina Costi legge queste, non le singole chiamate
+-- (le API restituiscono al massimo 1000 righe per richiesta)
+create or replace view claude_consumi_mesi with (security_invoker = true) as
+  select to_char(at at time zone 'Europe/Rome', 'YYYY-MM') as mese, categoria,
+         count(*)::bigint as chiamate, sum(costo_usd) as usd
+    from claude_consumi_categorie group by 1, 2;
+grant select on claude_consumi_mesi to authenticated;

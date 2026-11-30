@@ -5462,7 +5462,7 @@ function apriMeseCosti(m) {
 }
 
 async function loadControlCosti() {
-  const meseScorso = ctrlAddDays(ctrlOggi().slice(0, 8) + '01', -1).slice(0, 8) + '01';
+  const meseScorso = ctrlAddDays(ctrlOggi().slice(0, 8) + '01', -1).slice(0, 7);
   const [fissi, claude, assist, voce, cat] = await Promise.all([
     supabaseClient.from('costi_gestionale').select('*').order('ordine').order('created_at'),
     supabaseClient.from('cervello_costo_giorni').select('giorno, usd').order('giorno').limit(5000),
@@ -5470,10 +5470,10 @@ async function loadControlCosti() {
     supabaseClient.from('assistente_consumi').select('utente, at, costo_usd').order('at', { ascending: false }).limit(20000),
     // Voce Google (sql/voce-consumi.sql): caratteri letti, per la quota gratuita
     supabaseClient.from('voce_consumi').select('at, caratteri').gte('at', ctrlOggi().slice(0, 8) + '01').limit(20000),
-    // Ogni chiamata a Claude con la sua categoria (sql/claude-consumi.sql), dal mese scorso
-    supabaseClient.from('claude_consumi_categorie').select('at, categoria, costo_usd').gte('at', meseScorso).limit(50000),
+    // Chiamate e spesa di Claude per mese e categoria, già sommate (sql/claude-consumi.sql), dal mese scorso
+    supabaseClient.from('claude_consumi_mesi').select('mese, categoria, chiamate, usd').gte('mese', meseScorso),
   ]);
-  CtrlCosti.categorie = (cat.data || []).map(r => ({ categoria: r.categoria, at: r.at, usd: Number(r.costo_usd || 0) }));
+  CtrlCosti.categorie = (cat.data || []).map(r => ({ categoria: r.categoria, mese: r.mese, n: Number(r.chiamate || 0), usd: Number(r.usd || 0) }));
   CtrlCosti.voce = voce.data || [];
   CtrlCosti.assistente = (assist.data || []).map(r => ({ utente: r.utente, at: r.at, usd: Number(r.costo_usd || 0) }));
   CtrlCosti.error = fissi.error || claude.error || null;
@@ -5514,12 +5514,10 @@ async function eliminaCosto(id, nome) {
 function renderCostiCategorie(usd) {
   const mese = ctrlOggi().slice(0, 7);
   const scorso = ctrlAddDays(mese + '-01', -1).slice(0, 7);
-  const meseDi = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }).slice(0, 7);
   const cat = {};
   CtrlCosti.categorie.forEach(r => {
-    const m = meseDi(r.at);
     const c = cat[r.categoria] ||= { nome: r.categoria, n: 0, usd: 0, nScorso: 0, usdScorso: 0 };
-    if (m === mese) { c.n++; c.usd += r.usd; } else if (m === scorso) { c.nScorso++; c.usdScorso += r.usd; }
+    if (r.mese === mese) { c.n += r.n; c.usd += r.usd; } else if (r.mese === scorso) { c.nScorso += r.n; c.usdScorso += r.usd; }
   });
   const elenco = Object.values(cat).sort((a, b) => b.usd - a.usd || b.usdScorso - a.usdScorso);
   const tot = elenco.reduce((t, c) => t + c.usd, 0), totScorso = elenco.reduce((t, c) => t + c.usdScorso, 0);
