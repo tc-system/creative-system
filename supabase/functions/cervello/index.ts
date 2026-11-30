@@ -372,7 +372,18 @@ async function creaTask(db: SupabaseClient, evento: Row, mail: Row, storeId: str
     creato_da: 'cervello',
   }).select('id').maybeSingle();
   if (error?.code === '23505') {    // già creato da un tentativo precedente
-    const { data: esiste } = await db.from('tasks').select('id').eq('fonte_rif->>evento_id', evento.id).maybeSingle();
+    const { data: esiste } = await db.from('tasks').select('id, stato, bozza_risposta, analisi, assegnato_a, risposta_inviata_at, lavorato_sec')
+      .eq('fonte_rif->>evento_id', evento.id).maybeSingle();
+    // Mail rianalizzata dopo un errore: il task vuoto di prima prende l'analisi nuova, se nessuno l'ha ancora toccato
+    const vuoto = esiste && esiste.analisi?.errore && !dati.analisi?.errore && !esiste.bozza_risposta && esiste.stato === 'da_fare'
+      && !esiste.assegnato_a && !esiste.risposta_inviata_at && !esiste.lavorato_sec;
+    if (vuoto) {
+      const { error: e2 } = await db.from('tasks').update({
+        tipo_id: tipo?.id || null, titolo: dati.titolo.slice(0, 200), descrizione: dati.descrizione.slice(0, 5000),
+        priorita: dati.priorita, bozza_risposta: dati.bozza || null, analisi: dati.analisi,
+      }).eq('id', esiste.id);
+      if (e2) throw new Error(`Aggiornamento task: ${e2.message}`);
+    }
     return esiste?.id || null;
   }
   if (error) throw new Error(`Creazione task: ${error.message}`);
