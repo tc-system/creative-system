@@ -82,7 +82,11 @@ const taskNegozio = (t) => t.fonte === 'shopify' || t.fonte === 'shopify_admin' 
 // Coda di un task. null = non si mostra ("Stampa DTF" della linea produttiva: c'è già l'ordine in DTF-STAMPA)
 function taskCoda(t) {
   if (t.fonte === 'automazione' && t.fonte_rif?.bozze) return 'bozze';
-  if (t.fonte === 'automazione' && t.fonte_rif?.dtf) return /^(proposta|tif|nome):/.test(String(t.fonte_rif.dtf)) ? 'dtffile' : 'dtfstampa';
+  if (t.fonte === 'automazione' && t.fonte_rif?.dtf) {
+    if (/^(proposta|tif|nome):/.test(String(t.fonte_rif.dtf))) return 'dtffile';
+    // Mandato in "Da stampare" con una scadenza: lì c'è la sua riga, il task non si ripete in "Da controllare"
+    return dtfDaStampare()[String(t.fonte_rif.dtf)]?.scadenza ? null : 'dtfstampa';
+  }
   const c = taskCat(t);
   if (c === 'dtf') return null;
   if (c === 'stampa') return 'stampa';
@@ -94,11 +98,44 @@ function codaDtfRighe() {
   const coda = typeof dtfCoda === 'function' ? dtfCoda() : [];
   const senzaFile = (x) => x.kind === 'order' && !dtfOrderStats(x.o).files;
   const proposta = (x) => typeof DtfPrep !== 'undefined' && ['proposta', 'approvato'].includes(DtfPrep.get(x.id)?.esito);
-  return {
-    file: coda.filter(x => senzaFile(x) && !proposta(x)).map(x => x.o),
+  // Cartelle e ordini con un task aperto in "Da controllare": in "Da stampare" solo dopo che li mandi tu con una scadenza
+  const daStampare = dtfDaStampare();
+  const chiave = (x) => x.kind === 'cartella' ? `senza:${x.c.nome}` : x.kind === 'order' ? `mancante:${x.id}` : null;
+  const controllo = new Set((Ctrl.tasks || []).filter(t => t.fonte === 'automazione' && TASK_APERTI.includes(t.stato)
+    && /^(senza|mancante):/.test(String(t.fonte_rif?.dtf || ''))).map(t => String(t.fonte_rif.dtf)));
+  const scad = (x) => daStampare[chiave(x)]?.scadenza || null;
+  let stampa = coda.filter(x => !senzaFile(x)
     // Cartelle, negozi e conto terzi col Fatto appena premuto: via subito, il Mac mini sposta i file entro un minuto
-    stampa: coda.filter(x => !senzaFile(x) && !(x.kind !== 'order' && typeof dtfStampatoInCorso === 'function' && dtfStampatoInCorso(x.c.nome))),
-  };
+    && !(x.kind !== 'order' && typeof dtfStampatoInCorso === 'function' && dtfStampatoInCorso(x.c.nome))
+    && !(controllo.has(chiave(x)) && !scad(x)));
+  // Cartelle mandate da "Da controllare": al posto della loro scadenza, prima degli ordini che scadono dopo
+  const mandate = stampa.filter(x => x.kind === 'cartella' && scad(x)).sort((a, b) => scad(a).localeCompare(scad(b)));
+  stampa = stampa.filter(x => !mandate.includes(x));
+  mandate.forEach(x => {
+    const i = stampa.findIndex(y => y.kind === 'order' && ordineScad(y.o) > scad(x));
+    stampa.splice(i < 0 ? stampa.length : i, 0, x);
+  });
+  return { file: coda.filter(x => senzaFile(x) && !proposta(x)).map(x => x.o), stampa, scad };
+}
+
+// "Da controllare" → "Da stampare" con una scadenza: app_settings dtf_da_stampare = {"senza:<cartella>" | "mancante:<ordine>": {scadenza, at}}
+const DTF_DA_STAMPARE_KEY = 'dtf_da_stampare';
+const dtfDaStampare = () => (typeof TCFactory !== 'undefined' && TCFactory._settings?.[DTF_DA_STAMPARE_KEY]) || {};
+async function dtfMandaInStampa(rif) {
+  const prima = dtfDaStampare()[rif]?.scadenza;
+  const data = await uiPrompt('Entro quando va stampato? Va in «Da stampare» al posto della sua scadenza.',
+    { title: 'Manda in Da stampare', type: 'date', value: prima || ctrlOggi(), ok: 'Manda in stampa' });
+  if (!data) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) { showToast('Data non valida', 'error'); return; }
+  // Si tengono solo le voci con un task ancora aperto
+  const aperti = new Set((Ctrl.tasks || []).filter(t => TASK_APERTI.includes(t.stato)).map(t => String(t.fonte_rif?.dtf || '')));
+  const tutte = Object.fromEntries(Object.entries(dtfDaStampare()).filter(([k]) => aperti.has(k)));
+  tutte[rif] = { scadenza: data, at: new Date().toISOString() };
+  try {
+    await TCFactory.setSetting(DTF_DA_STAMPARE_KEY, tutte);
+    showToast(`In «Da stampare» entro il ${TCFactory.formatDate(data)}`);
+  } catch (e) { console.error('[dtf da stampare]', e); showToast('Non salvato: riprova', 'error'); }
+  refreshControlPage();
 }
 const TASK_TAG_ESCLUSI = new Set(['test']);
 function taskTagCategorie() {
@@ -1459,7 +1496,7 @@ function renderTaskQueue(coda, emptyText = '') {
     corpo = tagRow + codaParti('dtffile', parti, 'Niente da fare.');
   } else if (cat === 'dtfstampa') {
     n = list.length + righe.stampa.length;
-    const riga = (x, i) => x.kind === 'ct' ? renderCtRiga(x, i + 1) : x.kind === 'negozio' ? renderNegozioRiga(x, i + 1) : x.kind === 'cartella' ? renderCartellaRiga(x.c, i + 1) : renderOrdineRiga(x.o, { pos: i + 1, dtf: true });
+    const riga = (x, i) => x.kind === 'ct' ? renderCtRiga(x, i + 1) : x.kind === 'negozio' ? renderNegozioRiga(x, i + 1) : x.kind === 'cartella' ? renderCartellaRiga(x.c, i + 1, righe.scad(x)) : renderOrdineRiga(x.o, { pos: i + 1, dtf: true });
     corpo = codaParti('dtfstampa', [
       { id: 'controllare', label: 'Da controllare', n: list.length, html: () => ordinati(list).map(renderDtfTaskRiga).join('') },
       { id: 'stampare', label: 'Da stampare', n: righe.stampa.length, html: () => righe.stampa.map(riga).join('') },
@@ -1552,14 +1589,15 @@ function setCodaNegozio(id) {
 }
 
 // Cartella di 1. Stampare senza ordine nella coda DTF-STAMPA
-function renderCartellaRiga(c, pos) {
+function renderCartellaRiga(c, pos, scadenza = null) {
   const st = typeof dtfCartellaStats === 'function' ? dtfCartellaStats(c) : { files: c.files, metri: c.metri || 0 };
+  const late = scadenza && scadenza < ctrlOggi();
   return `
     <article class="task-row is-task">
       <span class="task-pos" aria-label="Posizione ${pos}">${pos}</span>
       <button type="button" class="task-main" onclick="Nav.go('dtf', 'interno')" aria-label="Cartella ${escapeHtml(c.nome)}: apri DTF interno">
         <span class="task-title">${escapeHtml(c.nome)}</span>
-        <span class="task-meta"><span class="task-late">cartella senza ordine</span><span aria-hidden="true"> · </span>${st.files} file · ${dtfMetri(st.metri)} m</span>
+        <span class="task-meta"><span class="task-late">cartella senza ordine</span>${scadenza ? `<span aria-hidden="true"> · </span><span class="${late ? 'task-late' : ''}">stampare ${late ? 'scaduta il' : 'entro il'} ${TCFactory.formatDate(scadenza)}</span>` : ''}<span aria-hidden="true"> · </span>${st.files} file · ${dtfMetri(st.metri)} m</span>
       </button>
       <div class="task-badges"><span class="td-tag" style="--c:#dc2626;">Senza ordine</span></div>
       <span class="task-time"></span>
@@ -1679,13 +1717,14 @@ function renderDtfTaskRiga(t) {
        ${pronti.length ? `<span class="dtf-nomi">${pronti.map(f => `<span class="dtf-nome">${escapeHtml(f)}</span>`).join('')}</span>` : ''}`
     : '';
   const copia = arch ? `<button type="button" class="ctrl-btn" onclick="dtfNasCopia(${escapeHtml(JSON.stringify(arch.percorso))})" title="Copia il percorso della cartella sul NAS">Copia percorso</button>` : '';
+  const daStampareBtn = `<button type="button" class="ctrl-btn" onclick="dtfMandaInStampa(${escapeHtml(JSON.stringify(String(t.fonte_rif?.dtf || '')))})" title="Mettilo in «Da stampare» con una scadenza">${CtrlIcons.check()} <span>Da stampare</span></button>`;
   const fatto = `<button type="button" class="ctrl-btn is-primary" onclick="taskSetStato('${t.id}', 'completato')" title="File salvati sul NAS">${CtrlIcons.check()} <span>Fatto</span></button>`;
   const azioni = archiviare ? copia + fatto : {
     proposta: `<button type="button" class="ctrl-btn" onclick="dtfPrepApri('${escapeHtml(rif)}')" title="Controlla file e pezzi, poi approva o rifiuta">${CtrlIcons.check()} <span>Controlla</span></button>`,
-    senza: `<button type="button" class="ctrl-btn" onclick="dtfTaskCartellaFatto('${t.id}', ${escapeHtml(JSON.stringify(rif))})" title="Stampata: la cartella va in 00-Stampato e il task si chiude">${CtrlIcons.check()} <span>Fatto</span></button>`
+    senza: daStampareBtn + `<button type="button" class="ctrl-btn" onclick="dtfTaskCartellaFatto('${t.id}', ${escapeHtml(JSON.stringify(rif))})" title="Stampata: la cartella va in 00-Stampato e il task si chiude">${CtrlIcons.check()} <span>Fatto</span></button>`
       + (fuori ? `<button type="button" class="ctrl-btn" onclick="dtfTaskRipristina('${fuori.o.id}', ${fuori.tolto})" title="Rimette ${escapeHtml(fuori.o.nome)} tra gli ordini da stampare: la cartella si riabbina">${CtrlIcons.check()} <span>Ripristina</span></button>` : '')
       + `<button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')" title="Apri la coda DTF interno"><span>Apri DTF interno</span></button>`,
-    mancante: `<button type="button" class="ctrl-btn" onclick="openOrderDetail('${escapeHtml(rif)}')">Apri ordine</button>
+    mancante: daStampareBtn + `<button type="button" class="ctrl-btn" onclick="openOrderDetail('${escapeHtml(rif)}')">Apri ordine</button>
       <button type="button" class="ctrl-btn" onclick="dtfTaskStampato('${t.id}', '${escapeHtml(rif)}')" title="Segna il DTF come stampato">${CtrlIcons.check()} <span>Stampato</span></button>`,
     nome: copia,
     tif: tif?.corso
