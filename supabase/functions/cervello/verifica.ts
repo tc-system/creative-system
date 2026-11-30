@@ -139,7 +139,7 @@ async function verificaUno(db: SupabaseClient, client: Anthropic, consumo: Consu
     const { testo, altri } = await contesto(db, t, negozi);
     const { d, res } = await decidi(client, testo, modello);
     const uso = consumo(res.model || modello, res.usage);
-    await db.from('cervello_consumi').insert({ ...uso, mail_id: t.mail_id, prova });
+    await db.from('cervello_consumi').insert({ ...uso, mail_id: t.mail_id, prova, categoria: 'verifica_task' });
 
     // Un doppione vale solo verso un task aperto e più vecchio sugli stessi ordini
     const verso = d.esito === 'doppione' ? altri.get(d.doppione_di) : null;
