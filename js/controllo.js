@@ -4918,11 +4918,25 @@ const AUTOMAZIONE_STATI = {
 const CtrlAuto = { righe: null, error: null, modi: {}, consumi: [], oggetti: {}, channel: null, nuove: new Set(),
   eventi: {}, verifiche: {}, solleciti: {}, testi: {}, cercati: new Set(), aperta: null, quante: 15 };
 
+// Chiamate a Claude degli ultimi 30 giorni, a pagine da 1000 (le API non ne danno di più per volta)
+async function consumiTrentaGiorni() {
+  const da = new Date(Date.now() - 30 * 86400e3).toISOString(), righe = [];
+  for (let i = 0; i < 50; i++) {
+    const { data, error } = await supabaseClient.from('cervello_consumi')
+      .select('id, at, modello, costo_usd, prova, input, output, mail_id, evento_id')
+      .gte('at', da).order('at').order('id').range(i * 1000, i * 1000 + 999);
+    if (error) return { data: righe.length ? righe : null, error: righe.length ? null : error };
+    righe.push(...data);
+    if (data.length < 1000) break;
+  }
+  return { data: righe, error: null };
+}
+
 async function loadControlAutomations() {
   const [{ data, error }, imp, consumi] = await Promise.all([
     supabaseClient.from('automazione_esecuzioni').select('*').order('at', { ascending: false }).limit(100),
     supabaseClient.from('automazioni_impostazioni').select('nome, modo, aggiornato_at, aggiornato_da'),
-    supabaseClient.from('cervello_consumi').select('id, at, modello, costo_usd, prova, input, output, mail_id, evento_id').gte('at', new Date(Date.now() - 30 * 86400e3).toISOString()).order('at').limit(10000),
+    consumiTrentaGiorni(),
   ]);
   CtrlAuto.consumi = consumi.error ? [] : (consumi.data || []);
   await consumiOggetti(CtrlAuto.consumi.filter(c => !c.prova).slice(-CtrlAuto.quante));
