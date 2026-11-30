@@ -321,26 +321,15 @@ def disponi(pezzi):
     return pos, altezze
 
 
-def _risorse_photoshop():
-    """Canale extra "SPOT" come lo salva Photoshop: tinta piatta rossa, opacità 100%."""
-    def blocco(rid, dati):
-        # firma, id, nome vuoto (pascal, pari), lunghezza dei dati, dati portati a lunghezza pari
-        return b'8BIM' + rid.to_bytes(2, 'big') + b'\x00\x00' + len(dati).to_bytes(4, 'big') + dati + b'\x00' * (len(dati) % 2)
-    nomi = blocco(0x03EE, b'\x04SPOT')
-    unicode_ = blocco(0x0415, (5).to_bytes(4, 'big') + 'SPOT\x00'.encode('utf-16-be'))
-    display = blocco(0x0435, b'\x00\x00\x00\x01' + b'\x00\x00' + b'\xff\xff\x00\x00\x00\x00\x00\x00' + b'\x00\x64' + b'\x02')
-    return nomi + unicode_ + display
-
-
 def scrivi_foglio(percorso, cmyk, alfa, icc):
-    """TIF CMYK + SPOT: lo spot è la forma di tutto ridotta di 1 px, salvato come Photoshop (inchiostro = 0)."""
+    """TIF CMYK + SPOT1: lo spot è la forma di tutto ridotta di 1 px (inchiostro = 0 come Photoshop).
+    Scritto identico a un salvataggio di Photoshop (tif_photoshop.py): con tifffile il RIP non vedeva lo spot."""
+    from tif_photoshop import scrivi_tif_photoshop
     spot = np.asarray(Image.fromarray(alfa, 'L').filter(ImageFilter.MinFilter(3)))
-    dati = np.dstack([cmyk, 255 - spot])
-    tmp = percorso.with_suffix('.part')
-    tifffile.imwrite(tmp, dati, photometric='separated', extrasamples=[0], compression='zlib',
-                     resolution=(DPI, DPI), resolutionunit='INCH', iccprofile=icc, metadata=None,
-                     extratags=[(34377, 7, None, _risorse_photoshop(), True)])
-    tmp.rename(percorso)
+    dati = np.ascontiguousarray(np.dstack([cmyk, 255 - spot]))
+    f = cmyk[::4, ::4].astype(np.float32) / 255
+    rgb = (np.stack([(1 - f[..., i]) * (1 - f[..., 3]) for i in range(3)], -1) * 255).astype(np.uint8)
+    scrivi_tif_photoshop(str(percorso), dati, icc, Path(percorso).stem, rgb)
 
 
 def anteprima(percorso, cmyk, alfa):
