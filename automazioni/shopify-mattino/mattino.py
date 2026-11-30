@@ -367,6 +367,27 @@ def attributi_visibili(l):
     return [a for a in l['customAttributes'] if visibile(a)]
 
 
+def patch_ricamata(titolo):
+    """Le patch ricamate non hanno file di produzione: solo le "personalizzate" ne hanno bisogno."""
+    t = ' '.join(titolo.lower().split())
+    return t.startswith('patch') and 'personalizzat' not in t
+
+
+def senza_file_motivo(o, l):
+    """Riga del riepilogo per un file non prodotto: ordine, prodotto, perché e (se c'è) la personalizzazione."""
+    if any(a['key'].startswith('_customily') for a in l['customAttributes']):
+        motivo = 'Customily non ha dato il file di produzione'
+    else:
+        motivo = 'prodotto senza file automatico (non è su Customily), da preparare a mano'
+    variante = l.get('variantTitle') if l.get('variantTitle') not in (None, '', 'Default Title') else ''
+    testo = f"{o['name']}, {l['title']}" + (f" ({variante})" if variante else '') \
+        + (f" x{l['unfulfilledQuantity']}" if l['unfulfilledQuantity'] > 1 else '') + f": {motivo}"
+    # I link (loghi caricati dal cliente) non si leggono su carta: basta sapere che c'è il file
+    pers = [f"{a['key'].strip()}: {'file caricato dal cliente' if e_link(a['value']) else ' '.join(a['value'].split())}"
+            for a in attributi_visibili(l) if (a['value'] or '').strip()]
+    return testo + (f". Personalizzazione: {'; '.join(pers)}" if pers else '')
+
+
 def e_link(valore):
     return (valore or '').startswith(('http://', 'https://'))
 
@@ -1108,8 +1129,8 @@ def giro(args, applica, reg):
                     finale = bello.finale_da_titolo(l['title']) if n['id'] == 'ciucciamilcalzino' else None
                     ritocco = (finale, bello.testo_cliente(l['customAttributes'])) if finale else None
                     voci_stampa.append((n['id'], o['name'], l['title'], url, l['unfulfilledQuantity'], ritocco))
-                elif l['title'].startswith(SENZA_FILE_SOLO.get(n['id'], '')):
-                    senza_file[n['id']].append(f"{o['name']}: {l['title']}")
+                elif l['title'].startswith(SENZA_FILE_SOLO.get(n['id'], '')) and not patch_ricamata(l['title']):
+                    senza_file[n['id']].append(senza_file_motivo(o, l))
 
     # PDF per negozio da al massimo 20 pagine: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine)]
     falliti_stampa = set()
@@ -1179,6 +1200,7 @@ def giro(args, applica, reg):
         ordini = ordini_di.get(i)
         fare = [(f'Risolvere: {x}', True) for x in problemi[i] + avvisi_stampa[i]]
         fare += [(f'Fare a mano: {x}', True) for x in dtf_a_mano[i]]
+        fare += [(f'File non prodotto: {x}', True) for x in senza_file[i]]
         fare += [(x, True) for x in modificare.get(i, [])]
         fare += [(f'Stampare a mano il file di {x} dopo la modifica (escluso dal PDF di stampa)', True) for x in esclusi[i]]
         # Le note del cliente: le stesse sono sul DDT e nei task del Centro di controllo
@@ -1187,7 +1209,7 @@ def giro(args, applica, reg):
                 fare.append((f"Leggere la nota di {o['name']}: {' '.join(nota(o).split())}", True))
         for o in non_pagati[i]:
             fare.append((f"Non spedire {o['name']} finché non è pagato ({stato_pagamento(o)}): DDT nel PDF, niente tag né file di stampa", True))
-        info = [('Righe senza file di stampa', senza_file[i]), ('Rimandati a domani', rimandati[i])]
+        info = [('Rimandati a domani', rimandati[i])]
         quanti = 'ordini non letti' if ordini is None else f"{len(ordini)} {'ordine' if len(ordini) == 1 else 'ordini'}"
         blocchi.append((n['nome'], quanti, fare, info))
 
