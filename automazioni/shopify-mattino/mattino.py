@@ -50,6 +50,9 @@ NEGOZI_FILE_STAMPA = {'ciucciamilcalzino': 'Ciucciami', 'boxfactorylab': 'Box Fa
 # Bienjugado vende anche t-shirt, felpe e calzini non stampati: tra le "righe senza file" vanno solo
 # i calzini da stampare (es. i Fun, non ancora su Customily)
 SENZA_FILE_SOLO = {'bienjugado': 'Calzini Padel'}
+# Box Factory Lab: il file serve solo a calzini, polsini e patch personalizzate (le t-shirt vanno nei fogli DTF).
+# Tutto il resto (Ronin Tape, patch ricamate...) non ha file e non va nel riepilogo
+BFL_CON_FILE = ('calzin', 'calze', 'polsin')
 # Negozi con i fogli DTF delle t-shirt (grafica, nome, bandiera), fatti da dtf.py con la libreria nella cartella condivisa
 NEGOZI_DTF = {'boxfactorylab': 'Box Factory Lab'}
 # Cartella della libreria DTF dentro "Creative System": la pulizia della domenica non la tocca mai
@@ -371,6 +374,14 @@ def patch_ricamata(titolo):
     """Le patch ricamate non hanno file di produzione: solo le "personalizzate" ne hanno bisogno."""
     t = ' '.join(titolo.lower().split())
     return t.startswith('patch') and 'personalizzat' not in t
+
+
+def serve_file(negozio, titolo):
+    """La riga, senza file, va nel riepilogo "file non generati" solo se quel prodotto un file lo deve avere."""
+    t = ' '.join(titolo.lower().split())
+    if negozio == 'boxfactorylab':
+        return any(x in t for x in BFL_CON_FILE) or (t.startswith('patch') and 'personalizzat' in t)
+    return titolo.startswith(SENZA_FILE_SOLO.get(negozio, '')) and not patch_ricamata(titolo)
 
 
 def senza_file_motivo(o, l):
@@ -1176,7 +1187,7 @@ def giro(args, applica, reg):
                     finale = bello.finale_da_titolo(l['title']) if n['id'] == 'ciucciamilcalzino' else None
                     ritocco = (finale, bello.testo_cliente(l['customAttributes'])) if finale else None
                     voci_stampa.append((n['id'], o['name'], l['title'], url, l['unfulfilledQuantity'], ritocco))
-                elif l['title'].startswith(SENZA_FILE_SOLO.get(n['id'], '')) and not patch_ricamata(l['title']):
+                elif serve_file(n['id'], l['title']):
                     senza_file[n['id']].append(senza_file_motivo(o, l))
 
     # PDF per negozio da al massimo 20 pagine: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine)]
