@@ -987,6 +987,103 @@ def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
             fatte[c['id']] = giro
 
 
+# ── "Fatto" dalla coda DTF-STAMPA: i file stampati escono da 1. Stampare ──
+
+STAMPATO_DIR = re.compile(r'^\s*\d*\s*-?\s*stampato\s*$', re.I)   # "00-Stampato", "00 - Stampato"
+
+
+def sposta_dentro(src_dir, dest_dir, rel, righe):
+    """Sposta i file di src_dir (sottocartelle comprese, tranne Stampato/PDF originali) in dest_dir,
+    tenendo le sottocartelle; un file diverso con lo stesso nome già lì prende (2), (3)…"""
+    os.makedirs(dest_dir, exist_ok=True)
+    n = 0
+    for name in sorted(os.listdir(src_dir)):
+        p = os.path.join(src_dir, name)
+        if salta(name):
+            continue
+        if os.path.isdir(p):
+            if SALTA_DIR.search(name):
+                continue
+            n += sposta_dentro(p, os.path.join(dest_dir, name), f'{rel}/{name}', righe)
+            try:
+                rimasti = [x for x in os.listdir(p) if not salta(x)]
+                if not rimasti:
+                    shutil.rmtree(p)
+            except OSError:
+                pass
+        elif os.path.isfile(p):
+            os.rename(p, nome_libero(dest_dir, name, os.path.getsize(p)))
+            n += 1
+    return n
+
+
+def sposta_stampati(richieste, cartella, ct_clienti, stato, prova):
+    """Richieste dal pulsante Fatto della coda DTF-STAMPA (app_settings dtf_stampato_richieste:
+    {nome cartella: {at}}), una volta sola ciascuna:
+      • conto terzi (K1): i file vanno in <cliente>/stampato (poi ct_stampato li conta e li sposta su Drive);
+      • cartella o file sciolto (ordine, senza ordine, negozi): in 00-Stampato; le cartelle fisse
+        dei negozi (1 - Ordini sito) restano, si svuotano.
+    Ritorna le righe per il registro."""
+    fatte = stato.setdefault('stampato_fatte', {})
+    righe = []
+    if not richieste or not os.path.isdir(cartella):
+        return righe
+    st_dir = next((os.path.join(cartella, n) for n in sorted(os.listdir(cartella))
+                   if os.path.isdir(os.path.join(cartella, n)) and STAMPATO_DIR.match(n)), None)
+    ct_nomi = {c['nome'].strip().lower() for c in ct_clienti or []}
+    for nome, r in richieste.items():
+        if not isinstance(r, dict) or not r.get('at') or fatte.get(nome) == r['at']:
+            continue
+        chiave_n = nome.strip().lower()
+        voci = [n for n in sorted(os.listdir(cartella)) if not salta(n) and not STAMPATO_DIR.match(n)]
+        cart = next((n for n in voci if os.path.isdir(os.path.join(cartella, n)) and base(n).strip().lower() == chiave_n), None)
+        sciolto = None if cart else next((n for n in voci if os.path.isfile(os.path.join(cartella, n))
+                                          and re.sub(r'\.[a-z0-9]{2,5}$', '', n, flags=re.I).strip().lower() == chiave_n), None)
+        if prova:
+            righe.append(f"stampato {nome}: sposterei {cart or sciolto or '(non trovato)'}")
+            continue
+        try:
+            if not cart and not sciolto:
+                righe.append(f"stampato {nome}: già fuori da 1. Stampare")
+            elif cart and chiave_n in ct_nomi:
+                dest = os.path.join(cartella, cart)
+                sub = next((os.path.join(dest, n) for n in os.listdir(dest)
+                            if os.path.isdir(os.path.join(dest, n)) and n.strip().lower() == STAMPATO_NAS), os.path.join(dest, STAMPATO_NAS))
+                os.makedirs(sub, exist_ok=True)
+                k = 0
+                for n in sorted(os.listdir(dest)):   # conto terzi: i file sciolti nella cartella del cliente, come li copia lo script
+                    p = os.path.join(dest, n)
+                    if not salta(n) and os.path.isfile(p) and EXT.search(n):
+                        os.rename(p, nome_libero(sub, n, os.path.getsize(p)))
+                        k += 1
+                righe.append(f"conto terzi {nome}: {k} file in {cart}/{os.path.basename(sub)}")
+            else:
+                if not st_dir:
+                    st_dir = os.path.join(cartella, '00-Stampato')
+                    os.makedirs(st_dir, exist_ok=True)
+                if sciolto:
+                    p = os.path.join(cartella, sciolto)
+                    os.rename(p, nome_libero(st_dir, sciolto, os.path.getsize(p)))
+                    righe.append(f"stampato {nome}: {sciolto} in {os.path.basename(st_dir)}")
+                else:
+                    src = os.path.join(cartella, cart)
+                    fissa = base(cart).strip().lower() in NOMI_ORDINI_SITI
+                    if not fissa and not os.path.exists(os.path.join(st_dir, cart)):
+                        os.rename(src, os.path.join(st_dir, cart))
+                    else:
+                        sposta_dentro(src, os.path.join(st_dir, cart), cart, righe)
+                        if not fissa and not [x for x in os.listdir(src) if not salta(x)]:
+                            shutil.rmtree(src)
+                    righe.append(f"stampato {nome}: cartella {cart} in {os.path.basename(st_dir)}")
+        except OSError as e:
+            righe.append(f"ERRORE stampato {nome}: {e.strerror or e} (file aperto?)")
+            continue   # al prossimo giro si riprova
+        fatte[nome] = r['at']
+    for k in [k for k in fatte if k not in richieste]:
+        fatte.pop(k)
+    return righe
+
+
 # ── Conto terzi stampato: <cliente>/stampato sul NAS → STAMPATO su Drive, svuotata il venerdì alle 23:30 ──
 
 COPIE = os.path.join(DIR_DATI, 'ct_copie.json')   # file copiato sul NAS → file di Drive (id, cartella del mese)
@@ -1479,11 +1576,18 @@ def main():
     except Exception as e:
         print('conto terzi:', e, file=sys.stderr)
 
+    # Fatto dalla coda DTF-STAMPA: file stampati fuori da 1. Stampare (prima del conteggio del conto terzi)
+    try:
+        stampato_righe = sposta_stampati(dati.get('stampato_richieste'), a.cartella, dati.get('ct_clienti') or [], stato, a.prova)
+    except Exception as e:
+        stampato_righe = [f'ERRORE stampato: {e}']
+
     # Conto terzi: <cliente>/stampato → STAMPATO su Drive; il venerdì dalle 23:30 si svuota
     try:
         ct_righe = ct_stampato(cfg, a.cartella, dati.get('ct_clienti') or [], a.prova, stato)
     except Exception as e:
         ct_righe = [f'ERRORE conto terzi stampato: {e}']
+    ct_righe = stampato_righe + ct_righe
 
     # Ordini nuovi con DTF: file dalla cartella del cliente
     try:

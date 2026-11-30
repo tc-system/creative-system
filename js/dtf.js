@@ -513,10 +513,32 @@ async function dtfMarkPrinted(id) {
     const p = dtfPulsante();
     if (p?.intermedio) await Pulsanti.setMezzo(id, p, true);
     else await TCFactory.setStage(id, 'dtfPronti', true);
-    showToast(`"${o?.nome}": DTF stampato ✓`);
+    // La cartella dell'ordine in 1. Stampare va in 00-Stampato (la sposta il Mac mini)
+    const cartelle = (typeof DtfCartella !== 'undefined' ? DtfCartella.info()?.cartelle || [] : []).filter(c => c.ordine === id && c.dir);
+    const spostata = cartelle.length && await dtfStampatoRichiedi(cartelle.map(c => c.nome)).then(() => true, e => { console.error('[dtf stampato]', e); return false; });
+    showToast(`"${o?.nome}": DTF stampato ✓${spostata ? ' · la cartella va in 00-Stampato entro un minuto' : ''}`);
     dtfAfterHistoryChange(); renderOrderList();
     return true;
   } catch { showToast('Impossibile segnare come stampato', 'error'); return false; }
+}
+
+// Fatto dalla coda DTF-STAMPA (cartelle senza ordine, negozi, conto terzi, ordini): il Mac mini sposta i file
+// fuori da 1. Stampare, in 00-Stampato (conto terzi: in <cliente>/stampato, dove si contano). {nome cartella: {at}}
+const DTF_STAMPATO_KEY = 'dtf_stampato_richieste';
+const dtfStampatoRichieste = () => TCFactory._settings?.[DTF_STAMPATO_KEY] || {};
+// In attesa del Mac mini: richiesta più nuova della sua ultima lettura della cartella (al massimo 10 minuti)
+function dtfStampatoInCorso(nome) {
+  const r = dtfStampatoRichieste()[nome];
+  if (!r?.at || Date.now() - new Date(r.at).getTime() > 10 * 60 * 1000) return false;
+  const sv = typeof DtfCartella !== 'undefined' ? DtfCartella.server() : null;
+  return !(sv?.at && new Date(sv.at) > new Date(r.at));
+}
+async function dtfStampatoRichiedi(nomi) {
+  // Le richieste più vecchie di 7 giorni si tolgono
+  const tutte = Object.fromEntries(Object.entries(dtfStampatoRichieste()).filter(([, r]) => r?.at && Date.now() - new Date(r.at).getTime() < 7 * 864e5));
+  const at = new Date().toISOString();
+  nomi.forEach(n => { tutte[n] = { at }; });
+  await TCFactory.setSetting(DTF_STAMPATO_KEY, tutte);
 }
 
 async function dtfRestorePrinted(id) {

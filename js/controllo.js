@@ -96,7 +96,8 @@ function codaDtfRighe() {
   const proposta = (x) => typeof DtfPrep !== 'undefined' && ['proposta', 'approvato'].includes(DtfPrep.get(x.id)?.esito);
   return {
     file: coda.filter(x => senzaFile(x) && !proposta(x)).map(x => x.o),
-    stampa: coda.filter(x => !senzaFile(x)),
+    // Cartelle, negozi e conto terzi col Fatto appena premuto: via subito, il Mac mini sposta i file entro un minuto
+    stampa: coda.filter(x => !senzaFile(x) && !(x.kind !== 'order' && typeof dtfStampatoInCorso === 'function' && dtfStampatoInCorso(x.c.nome))),
   };
 }
 const TASK_TAG_ESCLUSI = new Set(['test']);
@@ -1562,8 +1563,21 @@ function renderCartellaRiga(c, pos) {
       </button>
       <div class="task-badges"><span class="td-tag" style="--c:#dc2626;">Senza ordine</span></div>
       <span class="task-time"></span>
-      <div class="task-actions"><button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')">Apri DTF interno</button></div>
+      <div class="task-actions">${codaStampatoBtn(c.nome, 'La cartella va in 00-Stampato')}<button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')">Apri DTF interno</button></div>
     </article>`;
+}
+
+// Fatto su cartelle, negozi e conto terzi della coda DTF-STAMPA: i file escono da 1. Stampare (li sposta il Mac mini)
+function codaStampatoBtn(nome, title) {
+  return `<button type="button" class="ctrl-btn" onclick="codaStampatoFatto(${escapeHtml(JSON.stringify(nome))})" title="${escapeHtml(title)}">${CtrlIcons.check()} <span>Fatto</span></button>`;
+}
+async function codaStampatoFatto(nome) {
+  try {
+    await dtfStampatoRichiedi([nome]);
+    showToast(DtfCartella.server() ? `«${nome}» stampato: il Mac mini sposta i file entro un minuto` : `«${nome}» segnato: i file si spostano quando il Mac mini è attivo`,
+      DtfCartella.server() ? 'success' : 'error');
+  } catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); }
+  refreshControlPage();
 }
 
 
@@ -1668,8 +1682,9 @@ function renderDtfTaskRiga(t) {
   const fatto = `<button type="button" class="ctrl-btn is-primary" onclick="taskSetStato('${t.id}', 'completato')" title="File salvati sul NAS">${CtrlIcons.check()} <span>Fatto</span></button>`;
   const azioni = archiviare ? copia + fatto : {
     proposta: `<button type="button" class="ctrl-btn" onclick="dtfPrepApri('${escapeHtml(rif)}')" title="Controlla file e pezzi, poi approva o rifiuta">${CtrlIcons.check()} <span>Controlla</span></button>`,
-    senza: (fuori ? `<button type="button" class="ctrl-btn" onclick="dtfTaskRipristina('${fuori.o.id}', ${fuori.tolto})" title="Rimette ${escapeHtml(fuori.o.nome)} tra gli ordini da stampare: la cartella si riabbina">${CtrlIcons.check()} <span>Ripristina</span></button>` : '')
-      + `<button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')" title="Apri la coda DTF interno">${fuori ? '' : `${CtrlIcons.check()} `}<span>Apri DTF interno</span></button>`,
+    senza: `<button type="button" class="ctrl-btn" onclick="dtfTaskCartellaFatto('${t.id}', ${escapeHtml(JSON.stringify(rif))})" title="Stampata: la cartella va in 00-Stampato e il task si chiude">${CtrlIcons.check()} <span>Fatto</span></button>`
+      + (fuori ? `<button type="button" class="ctrl-btn" onclick="dtfTaskRipristina('${fuori.o.id}', ${fuori.tolto})" title="Rimette ${escapeHtml(fuori.o.nome)} tra gli ordini da stampare: la cartella si riabbina">${CtrlIcons.check()} <span>Ripristina</span></button>` : '')
+      + `<button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')" title="Apri la coda DTF interno"><span>Apri DTF interno</span></button>`,
     mancante: `<button type="button" class="ctrl-btn" onclick="openOrderDetail('${escapeHtml(rif)}')">Apri ordine</button>
       <button type="button" class="ctrl-btn" onclick="dtfTaskStampato('${t.id}', '${escapeHtml(rif)}')" title="Segna il DTF come stampato">${CtrlIcons.check()} <span>Stampato</span></button>`,
     nome: copia,
@@ -1686,13 +1701,20 @@ function renderDtfTaskRiga(t) {
       <button type="button" class="task-main" onclick="${tipo === 'proposta' ? `dtfPrepApri('${escapeHtml(rif)}')` : tipo === 'mancante' ? `openOrderDetail('${escapeHtml(rif)}')` : `Nav.go('dtf', 'interno')`}">
         <span class="task-title">${escapeHtml(t.titolo)}</span>
         <span class="task-meta">${fuori
-          ? `<strong>${escapeHtml(fuori.o.nome)}</strong> è già ${fuori.tolto ? 'tolto dalla lista DTF' : 'segnato stampato'}: se manca ancora qualcosa premi <strong>Ripristina</strong>, se è tutto stampato sposta la cartella in 00 - Stampato.`
+          ? `<strong>${escapeHtml(fuori.o.nome)}</strong> è già ${fuori.tolto ? 'tolto dalla lista DTF' : 'segnato stampato'}: se manca ancora qualcosa premi <strong>Ripristina</strong>, se è tutto stampato premi <strong>Fatto</strong> (la cartella va in 00-Stampato).`
           : metaArch || ((metaTif || metaNomi) ? (metaTif || metaNomi) + nasRiga : escapeHtml(t.descrizione || ''))}</span>
       </button>
       <div class="task-badges">${t.priorita === 'urgente' ? `<span class="td-tag" style="--c:${pr.color};">Urgente</span>` : ''}</div>
       <span class="task-time"></span>
       <div class="task-actions">${azioni}${taskXBtn(t)}</div>
     </article>`;
+}
+
+// "Cartella senza ordine" → Fatto: la cartella va in 00-Stampato (Mac mini) e il task si chiude
+async function dtfTaskCartellaFatto(taskId, nome) {
+  try { await dtfStampatoRichiedi([nome]); }
+  catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); return; }
+  if (await taskSetStato(taskId, 'completato')) showToast(`«${nome}»: la cartella va in 00-Stampato entro un minuto`);
 }
 
 // "Controllare se stampato" → Stampato: la riga sparisce subito, poi ordine segnato e task chiuso
@@ -1723,6 +1745,7 @@ function renderCtRiga(r, pos) {
       </button>
       <div class="task-badges"><span class="td-tag" style="--c:#0ea5e9;">Conto terzi</span></div>
       <span class="task-time"></span>
+      <div class="task-actions">${codaStampatoBtn(r.c.nome, `I file vanno in ${r.c.dir || r.c.nome}/stampato e si contano nel conto terzi di oggi`)}</div>
     </article>`;
 }
 
@@ -1738,6 +1761,7 @@ function renderNegozioRiga(r, pos) {
       </button>
       <div class="task-badges"><span class="td-tag" style="--c:#ef4444;">Priorità negozi</span></div>
       <span class="task-time"></span>
+      <div class="task-actions">${codaStampatoBtn(r.c.nome, `${r.c.dir ? 'I file della cartella vanno' : 'Il file va'} in 00-Stampato`)}</div>
     </article>`;
 }
 
