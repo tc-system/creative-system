@@ -800,6 +800,50 @@ def incorpora_profilo(pdf, profilo):
 
 
 MAX_PAGINE_PDF = 20   # un PDF di stampa non supera le 20 pagine: se serve se ne fanno più d'uno
+# Calzini col file di Customily stampato solo nella metà alta (metà bassa vuota): due nello stesso PDF
+# vanno in una pagina sola, il secondo capovolto nella metà bassa
+DUE_PER_PAGINA = ('alzati e fattura',)
+
+
+def meta_bassa_vuota(im):
+    """True se la metà bassa del file è trasparente o bianca."""
+    w, h = im.size
+    giu = im.crop((0, h // 2, w, h))
+    if 'A' in giu.getbands() or 'transparency' in im.info:
+        giu = giu.convert('RGBA')
+        if giu.getchannel('A').getextrema()[1] == 0:
+            return True
+        bianco = Image.new('RGBA', giu.size, 'white')
+        bianco.alpha_composite(giu)
+        giu = bianco
+    return giu.convert('L').getextrema()[0] >= 250
+
+
+def accoppia(pagine, meta_sopra, cartella):
+    """I file con la sola metà alta si uniscono a due a due: la pagina del primo, con nella metà bassa il secondo
+    capovolto. Uno rimasto da solo resta com'è."""
+    uniti = {}
+    nuove = []
+    aperta = None   # indice in nuove del file in attesa del compagno
+    for f in pagine:
+        if f not in meta_sopra:
+            nuove.append(f)
+        elif aperta is None:
+            aperta = len(nuove)
+            nuove.append(f)
+        else:
+            chiave = (nuove[aperta], f)
+            if chiave not in uniti:
+                with Image.open(chiave[0]) as a, Image.open(f) as b:
+                    a.load()
+                    w, h = a.size
+                    b = b.convert(a.mode).resize(a.size).transpose(Image.Transpose.ROTATE_180)
+                    a.paste(b.crop((0, h // 2, w, h)), (0, h // 2))
+                    uniti[chiave] = Path(cartella) / f'unito-{len(uniti)}-{chiave[0].stem}-{f.stem}.png'
+                    a.save(uniti[chiave], 'PNG', compress_level=1)
+            nuove[aperta] = uniti[chiave]
+            aperta = None
+    return nuove
 
 
 def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
@@ -818,6 +862,7 @@ def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
 
 def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None):
     """I file di stampa in ordine di arrivo degli ordini, una pagina per ogni pezzo: 5 calzini uguali = 5 pagine.
+    I calzini di DUE_PER_PAGINA (grafica solo nella metà alta) vanno a due per pagina, il secondo capovolto.
     Si fanno PDF di al massimo MAX_PAGINE_PDF pagine; un ordine non si divide tra due PDF se ci sta intero.
     Con il profilo (Textile della SC-F500) le grafiche sono convertite e il profilo è incorporato nel PDF.
     Ritorna ([(file, pagine)], ordini non riusciti)."""
@@ -826,6 +871,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None):
     gia_scaricate = {}   # impronta del PNG → file: la stessa grafica si converte e si incorpora una volta sola
     per_ordine = []      # [ordine, [file, ...]] nell'ordine delle voci (= ordine di arrivo)
     trasformazioni = {}
+    meta_sopra = set()   # file di DUE_PER_PAGINA con la metà bassa vuota
     creati = []
     with tempfile.TemporaryDirectory() as tmp:
         for i, (ordine, titolo, url, pezzi, *resto) in enumerate(voci):
@@ -850,9 +896,13 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None):
                 else:
                     if abs(w / h - W / H) > 0.01:
                         raise ValueError(f'formato {w}x{h}, non 23x43')
+                    with Image.open(f) as im:
+                        solo_sopra = any(t in titolo.lower() for t in DUE_PER_PAGINA) and meta_bassa_vuota(im)
                     if profilo:
                         converti_al_profilo(f, profilo, trasformazioni)
                     gia_scaricate[impronta] = f
+                    if solo_sopra:
+                        meta_sopra.add(f)
                 if not per_ordine or per_ordine[-1][0] != ordine:
                     per_ordine.append([ordine, []])
                 per_ordine[-1][1].extend([f] * max(1, int(pezzi or 1)))
@@ -880,6 +930,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None):
             if nomi.count(nome) > 1:   # un ordine solo diviso in più PDF: "Ciucciami - 6373 parte 1.pdf"
                 nome = f'{Path(nome).stem} parte {nomi[:n_gruppo].count(nome) + 1}.pdf'
             tmp_pdf = nome_libero(cartella, f'{prefisso}.part')
+            pagine = accoppia(pagine, meta_sopra, tmp)
             try:
                 scrivi_pdf_stampa(tmp_pdf, pagine, profilo)   # qui: i file temporanei servono fino alla scrittura
                 # Il nome dice il primo e l'ultimo ordine del PDF
