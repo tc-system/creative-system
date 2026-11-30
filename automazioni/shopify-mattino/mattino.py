@@ -714,7 +714,7 @@ def disegna_riepilogo(c, oggi, generale, blocchi):
         c.line(X, y[0] - 6, X + LARGO, y[0] - 6)
         y[0] -= 24
 
-    scrivi(f'Riepilogo del {data_lunga(oggi)}', 'NotoB', 17.5, 22)
+    scrivi(f'File non generati del {data_lunga(oggi)}', 'NotoB', 17.5, 22)
     if generale:
         intestazione('Generale', '')
         for testo, urgente in generale:
@@ -722,7 +722,7 @@ def disegna_riepilogo(c, oggi, generale, blocchi):
     for nome, quanti, fare, info in blocchi:
         intestazione(nome, quanti)
         if not fare:
-            scrivi('Nessun problema', colore=GRIGIO, passo=16)
+            scrivi('Tutti i file generati', colore=GRIGIO, passo=16)
         for testo, urgente in fare:
             casella(testo, urgente)
         for titolo, voci in info:
@@ -1096,7 +1096,6 @@ def giro(args, applica, reg):
     # le richieste su ordini già stampati o senza numero d'ordine restano nei task del Centro di controllo
     in_stampa = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini + non_pagati[n['id']]}
     richieste = {}
-    modificare = {}   # righe della checklist: una per richiesta, anche se cita più ordini
     nomi = {n['id']: n['nome'] for n in negozi}
     for m in dati['modifiche']:
         testo = (m.get('descrizione') or m.get('titolo') or '').strip()
@@ -1105,9 +1104,6 @@ def giro(args, applica, reg):
             continue
         for num in dentro:
             richieste.setdefault((m['negozio'], num), []).append(testo)   # timbro su ogni DDT
-        # Una richiesta che cita più ordini va scritta una volta sola, sotto il primo ordine del PDF
-        altri = ', '.join(num for num in m['ordini'] if num != dentro[0])
-        modificare.setdefault(m['negozio'], []).append(f"Modificare {dentro[0]}: {testo}" + (f" (vale anche per {altri})" if altri else ''))
 
     # 4. File di stampa: esclusi gli ordini da modificare, per non stampare un file sbagliato
     voci_stampa = []
@@ -1191,27 +1187,23 @@ def giro(args, applica, reg):
             errori_negozio[n['id']] = errori[-1]
             problemi[n['id']].append(errori[-1])
 
-    # 5. PDF dei DDT, con il riepilogo in prima pagina: per negozio solo errori, richieste e note (niente "stampare...")
-    generale = [(f'Controllare la posta, potrebbero mancare richieste di modifica: {x}', True) for x in avvisi_mail]
+    # 5. PDF dei DDT, con il riepilogo in prima pagina: SOLO i file non generati, ognuno col perché accanto.
+    # Niente "stampare...", note o altro: quelle stanno sui DDT e nel registro
+    generale = []
     ordini_di = {n['id']: ordini for n, _, _, _, ordini in per_negozio}
     blocchi = []
     for n in negozi:
         i = n['id']
         ordini = ordini_di.get(i)
-        fare = [(f'Risolvere: {x}', True) for x in problemi[i] + avvisi_stampa[i]]
-        fare += [(f'Fare a mano: {x}', True) for x in dtf_a_mano[i]]
-        fare += [(f'File non prodotto: {x}', True) for x in senza_file[i]]
-        fare += [(x, True) for x in modificare.get(i, [])]
-        fare += [(f'Stampare a mano il file di {x} dopo la modifica (escluso dal PDF di stampa)', True) for x in esclusi[i]]
-        # Le note del cliente: le stesse sono sul DDT e nei task del Centro di controllo
-        for o in sorted((ordini or []) + non_pagati[i], key=lambda o: o['createdAt']):
-            if nota(o):
-                fare.append((f"Leggere la nota di {o['name']}: {' '.join(nota(o).split())}", True))
-        for o in non_pagati[i]:
-            fare.append((f"Non spedire {o['name']} finché non è pagato ({stato_pagamento(o)}): DDT nel PDF, niente tag né file di stampa", True))
-        info = [('Rimandati a domani', rimandati[i])]
+        fare = [(x, True) for x in problemi[i] + avvisi_stampa[i] + dtf_a_mano[i] + senza_file[i] + rimandati[i]]
+        for num in esclusi[i]:
+            testi = '; '.join(t for t in richieste.get((i, num), []) if t)
+            fare.append((f"{num}: file non generato, c'è una richiesta di modifica" + (f" ({testi})" if testi else ''), True))
+        if i in NEGOZI_FILE_STAMPA or i in NEGOZI_DTF:
+            for o in non_pagati[i]:
+                fare.append((f"{o['name']}: file non generato, ordine non pagato ({stato_pagamento(o)})", True))
         quanti = 'ordini non letti' if ordini is None else f"{len(ordini)} {'ordine' if len(ordini) == 1 else 'ordini'}"
-        blocchi.append((n['nome'], quanti, fare, info))
+        blocchi.append((n['nome'], quanti, fare, []))
 
     finale_ddt = nome_libero(cartella, 'DDT.pdf')
     tmp_ddt = finale_ddt.with_suffix('.part')
