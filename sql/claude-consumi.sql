@@ -29,11 +29,20 @@ create policy "Admin legge consumi Claude" on claude_consumi for select to authe
 revoke all on claude_consumi from anon, authenticated;
 grant select on claude_consumi to authenticated;
 
+-- cervello_consumi: la categoria la scrivono verifica task e solleciti (le altre si ricavano).
+-- Le righe vecchie della verifica task si riconoscono da task_verifiche (stesso costo, stesso momento).
+alter table cervello_consumi add column if not exists categoria text;
+update cervello_consumi c set categoria = 'verifica_task'
+  where c.categoria is null and c.evento_id is null and not c.prova
+    and exists (select 1 from task_verifiche v where v.costo_usd = c.costo_usd and v.modello = c.modello and abs(extract(epoch from v.at - c.at)) < 5);
+update cervello_consumi set categoria = 'solleciti' where categoria is null and evento_id is null and not prova;
+
 -- Ogni chiamata con la sua categoria
 create or replace view claude_consumi_categorie with (security_invoker = true) as
   select at, case
       when prova then 'Prove dei modelli'
-      when evento_id is null then 'Solleciti'
+      when categoria = 'verifica_task' then 'Verifica chiusura task'
+      when categoria = 'solleciti' or evento_id is null then 'Solleciti'
       when modello = 'claude-haiku-5-5' then 'Filtro mail (Haiku)'
       else 'Mail (cervello)' end as categoria,
     modello, costo_usd from cervello_consumi

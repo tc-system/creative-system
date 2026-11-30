@@ -90,7 +90,7 @@ async function scrivi(db: SupabaseClient, client: Anthropic, testo: string, mail
     system: SYSTEM,
     messages: [{ role: 'user', content: testo }],
   } as Anthropic.Beta.MessageCreateParamsNonStreaming);
-  await db.from('cervello_consumi').insert({ ...consumo(res.usage as Row), mail_id: mailId, prova: false });
+  await db.from('cervello_consumi').insert({ ...consumo(res.usage as Row), mail_id: mailId, prova: false, categoria: 'solleciti' });
   if (res.stop_reason === 'refusal') throw new Error('Il modello ha rifiutato');
   if (res.stop_reason === 'max_tokens') throw new Error('Risposta del modello troncata');
   const d = JSON.parse(res.content.flatMap(b => b.type === 'text' ? [b.text] : []).join(''));
