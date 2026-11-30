@@ -167,6 +167,10 @@ Deno.serve(async (req) => {
     return reply({ success: true, ordine });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail('Troppe richieste: riprova tra poco', 429);
+    if (e instanceof Anthropic.APIError && /usage limit/i.test(e.message)) {
+      console.error('Claude', e.status, e.message);
+      return fail('Raggiunto il limite di spesa mensile di Claude: la lettura dei file riprende il mese prossimo, oppure alza il limite su console.anthropic.com', 402);
+    }
     if (e instanceof Anthropic.BadRequestError && pdfs.length) {
       console.error('Claude', e.status, e.message);
       return fail('Il PDF non si apre: controlla che non sia protetto da password, danneggiato o troppo lungo', 422);
