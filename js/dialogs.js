@@ -7,6 +7,21 @@
 //   await uiAlert('Errore calendario: ...');
 //   const n = await uiScegli('Riduzione?', [{ value: 0, label: '0 px' }, …]);   // null se annullato
 
+// Clic sullo sfondo scuro = chiudi, ma solo se il clic è INIZIATO sullo sfondo.
+// Selezionando un testo nel modulo e rilasciando il mouse fuori, il browser
+// manda un click allo sfondo: senza questo controllo l'ordine si chiudeva.
+(() => {
+  let giu = null;
+  document.addEventListener('pointerdown', (e) => { giu = e.target; }, true);
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t instanceof Element && t.classList.contains('modal-overlay') && giu !== t) {
+      e.stopImmediatePropagation();
+    }
+    giu = null;
+  }, true);
+})();
+
 const UIDialog = {
   _resolve: null,
   _prevFocus: null,
