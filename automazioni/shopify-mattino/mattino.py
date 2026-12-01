@@ -1080,6 +1080,7 @@ def main():
     ap.add_argument('--rigenera', type=dt.date.fromisoformat, help="rifà la cartella di quel giorno (AAAA-MM-GG), senza tag né esito")
     ap.add_argument('--dal', help="con --rigenera: ordini creati da questo momento (ISO, es. 2026-11-12T04:00:00Z)")
     ap.add_argument('--al', help="con --rigenera: ordini creati prima di questo momento")
+    ap.add_argument('--negozio', action='append', help="con --rigenera: solo questo negozio (id, es. bienjugado); si può ripetere")
     ap.add_argument('--solo-ora', type=int, help="server: parte solo se a Roma è quest'ora (la programmazione in UTC copre l'ora legale)")
     ap.add_argument('--libreria-remota', action='store_true', help='server: prende la libreria DTF dal gestionale')
     args = ap.parse_args()
@@ -1137,6 +1138,8 @@ def giro(args, applica, reg):
     errori = []
     errori_negozio = {}
     dati = dati_gestionale()
+    if fascia and args.negozio:   # rigenerazione di un negozio solo: gli altri (e i loro fogli DTF sul NAS) non si toccano
+        dati['negozi'] = [n for n in dati['negozi'] if n['id'] in args.negozio]
     # Weekend, festivi e chiusure del Planner: il giorno del rientro fa tutto in un'unica sessione
     if not dati['lavorativo'] and not fascia:
         reg.scrivi(f"{oggi} giorno non lavorativo ({dati.get('motivo')}): nessun giro")
