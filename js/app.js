@@ -846,6 +846,8 @@ function previewOrderModule(orderId) {
         <div class="om-actions">
           <button class="btn btn-secondary btn-sm" onclick="printOrderModule('${order.id}')">${Icons.printer(14)} Stampa</button>
           <button class="btn btn-secondary btn-sm" onclick="downloadOrderModule('${order.id}')">${Icons.download(14)} Scarica</button>
+          <button class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa cliente</button>
+          <button class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica cliente</button>
           <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -1140,6 +1142,91 @@ function _generatePDF(D, stampa = false) {
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (stampa) return omStampaPdf(doc);
   doc.save(`ordine-${nomeFile}-${D.data || 'senza-data'}.pdf`);
+}
+
+// ── Riepilogo per il cliente ──
+// Solo ciò che riguarda il cliente: descrizione, colore, taglia, quantità, prezzi e totali.
+// Niente fornitore, codice, QR, lavorazioni, tipologia, arrivi, note interne né nomi delle nostre aziende.
+function downloadRiepilogoCliente(orderId, stampa = false) {
+  const D = orderModuleData(orderId);
+  if (!D) return;
+  if (!window.jspdf?.jsPDF) { showToast('PDF non disponibile: ricarica la pagina e riprova', 'error'); return; }
+  _generateRiepilogoCliente(D, stampa);
+}
+function printRiepilogoCliente(orderId) { downloadRiepilogoCliente(orderId, true); }
+
+function _generateRiepilogoCliente(D, stampa = false) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pw = doc.internal.pageSize.width, ph = doc.internal.pageSize.height;
+  const M = 14, avail = pw - 2 * M;
+  const INK = [34, 38, 44], MUTED = [111, 118, 134], LIGHT = [244, 246, 252], AMBER = [180, 83, 9];
+  const fitSize = (txt, maxW, size, min = 6) => {
+    for (; size > min; size -= 0.25) { doc.setFontSize(size); if (doc.getTextWidth(txt) <= maxW) return size; }
+    doc.setFontSize(min); return min;
+  };
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...MUTED);
+  doc.text('RIEPILOGO ORDINE', M, 16);
+  doc.setTextColor(...INK);
+  const cliTxt = D.cliente + (D.desc ? ` — ${D.desc}` : '');
+  fitSize(cliTxt, avail, 20);
+  doc.text(cliTxt, M, 25);
+  doc.setFontSize(9.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTED);
+  doc.text('Data ordine', M, 32);
+  doc.setFont('helvetica', 'bold'); doc.setTextColor(...INK); doc.text(omDate(D.data), M + 20, 32);
+
+  const head = [['Descrizione', 'Colore', 'Taglia', 'Q.tà', 'Prezzo', 'Totale']];
+  const rowToArr = r => {
+    const t = (parseFloat(r.qnt) || 0) * (parseFloat(r.prezzo) || 0);
+    return [r.descrizione || '', r.colore || '', r.tg || '', r.qnt || '', r.prezzo ? omEuro(r.prezzo) : '', t > 0 ? omEuro(t) : ''];
+  };
+  const base = {
+    margin: { left: M, right: M }, tableWidth: avail,
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 2.2, bottom: 2.2, left: 2, right: 2 },
+      textColor: INK, lineColor: [226, 229, 238], lineWidth: { bottom: 0.2 } },
+    headStyles: { fillColor: INK, textColor: 255, fontStyle: 'bold', fontSize: 8, lineWidth: 0 },
+    alternateRowStyles: { fillColor: LIGHT },
+    columnStyles: { 0: { cellWidth: 'auto' }, 1: { cellWidth: 32 }, 2: { cellWidth: 18, halign: 'center' },
+      3: { cellWidth: 14, halign: 'center' }, 4: { cellWidth: 22, halign: 'right' }, 5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' } },
+    didParseCell: (c) => { if (c.section === 'head') c.cell.styles.halign = [, , 'center', 'center', 'right', 'right'][c.column.index] || 'left'; },
+  };
+  let fy = 38;
+  const ensure = (h) => { if (fy + h > ph - 14) { doc.addPage(); fy = 16; } };
+  const groups = moduleGroups(D.rows);
+  if (!groups.length) {
+    doc.autoTable({ ...base, startY: fy, head, body: [['', '', '', '', '', '']] });
+    fy = doc.lastAutoTable.finalY + 6;
+  }
+  groups.forEach((m, k) => {
+    if (m.prev || k) {
+      ensure(18);
+      doc.setFont('helvetica', 'bold'); doc.setTextColor(...(m.prev ? AMBER : INK));
+      const sez = m.prev ? `${m.label.toUpperCase()} — DA APPROVARE · TOTALE ${omEuro(rowsTotal(m.rows))} (ESCLUSO DAL TOTALE ORDINE)` : m.label.toUpperCase();
+      fitSize(sez, avail, 9);
+      doc.text(sez, M, fy + 3);
+      fy += 5;
+    }
+    doc.autoTable({
+      ...base, startY: fy, head, body: m.rows.map(rowToArr),
+      ...(m.prev ? { headStyles: { ...base.headStyles, fillColor: AMBER }, alternateRowStyles: { fillColor: [255, 247, 237] } } : {}),
+    });
+    fy = doc.lastAutoTable.finalY + 6;
+  });
+
+  ensure(20);
+  doc.autoTable({
+    startY: fy, margin: { left: M, right: M }, theme: 'plain',
+    head: [['TOTALE PEZZI', 'TOTALE ORDINE', 'ACCONTO', 'SALDO']],
+    body: [[omPezzi(D.pezzi), omEuro(D.total), omEuro(D.acconto), omEuro(D.total - D.acconto)]],
+    styles: { font: 'helvetica', halign: 'center', cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 } },
+    headStyles: { fontSize: 7, fontStyle: 'bold', textColor: MUTED, fillColor: LIGHT },
+    bodyStyles: { fontSize: 12, fontStyle: 'bold', textColor: INK, fillColor: LIGHT },
+  });
+
+  const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (stampa) return omStampaPdf(doc);
+  doc.save(`riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`);
 }
 
 // Riserva se jsPDF non si carica: stessa struttura, stampata dal browser
@@ -1612,7 +1699,9 @@ function modPanelHtml(g) {
           <button type="button" class="btn btn-secondary btn-sm btn-solo" title="Aggiungi modulo d'ordine (integrazione)" aria-label="Aggiungi modulo d'ordine" onclick="event.stopPropagation();addFormModule()">${Icons.plus(13)}</button>
           <button type="button" class="btn btn-secondary btn-sm" title="Aggiungi un preventivo (da approvare, non si ordina)" onclick="event.stopPropagation();addFormModule(true)">${Icons.plus(13)} Preventivo</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();printOrderModule(null)">${Icons.printer(13)} Stampa</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>`}
+          <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>
+          <button type="button" class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa cliente</button>
+          <button type="button" class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica cliente</button>`}
           ${chevron}
         </div>
       </div>
