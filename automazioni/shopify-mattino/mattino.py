@@ -27,6 +27,7 @@ from PIL import Image, ImageCms
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
 from reportlab import rl_config
+from reportlab.graphics.barcode.code128 import Code128
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader, simpleSplit
@@ -573,8 +574,13 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         c.drawString(SX, H - 81, shop['name'].upper())
         c.setFont('Noto', CORPO)
         c.drawRightString(DX, H - 73, f"Ordine {o['name']}")
+        # Codice a barre del numero d'ordine senza "#": sparato in Qapla' QUICK stampa l'etichetta
+        codice = o['name'].lstrip('#').strip()
+        if codice:
+            barre = Code128(codice, barHeight=20, barWidth=1, humanReadable=False)
+            barre.drawOn(c, DX - barre.width + barre.rquiet, H - 99)
         creato = leggi_data(o['createdAt']).astimezone(ROMA)
-        c.drawRightString(DX, H - 86, data_lunga(creato))
+        c.drawRightString(DX, H - 112, data_lunga(creato))
 
     def intestazione_articoli(y):
         c.setFont('NotoB', 7.5)
