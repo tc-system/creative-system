@@ -13,6 +13,10 @@ tutti i PC, anche Windows, senza collegare niente nel browser.
   stato `numeri_tolti`); un numero messo a mano dopo resta e viene ignorato nell'abbinamento.
   Eccezioni volute (Riccardo, 2026-11-26): solo `1 - Ordini sito` e `1 - K1` (conto terzi) hanno l'1 davanti;
   lo script le crea così se mancano.
+- **Abbinamento con la descrizione** (dal 2026-12-02): se nessun ordine ha il nome della cartella, si guarda la
+  descrizione dell'ordine (ordine `CARMELO`, descrizione `DELFINO` → cartella `delfino`). La cartella viene poi
+  rinominata col nome dell'ordine davanti (`delfino` → `CARMELO - delfino`), così dopo si abbina per nome; solo con
+  file fermi da 2 minuti e se il nome nuovo è libero. Se la descrizione vale per più ordini → ambigua, niente rinomina.
 - Esclude le cartelle "Stampato"; i file sciolti si abbinano ma non si rinominano.
 - **COLLA NERA** (dal 2026-11-20): i file nelle cartelle degli ordini con `colla nera`, `leggings`, `short`,
   `soft shell`, `kway` (anche `k-way`), `windstopper` o `nylon` (dal 2026-11-20) nel nome (o in una sottocartella, es. `ducale/colla nera/`) vanno **sciolti** nella cartella
