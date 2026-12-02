@@ -93,7 +93,7 @@ function taskCoda(t) {
   return taskNegozio(t) ? 'negozi' : 'altre';
 }
 // Righe della coda DTF interno divise tra DTF-FILE (ordini senza file, tranne quelli con una proposta da
-// approvare: c'è già il task) e DTF-STAMPA (conto terzi, cartelle e ordini con i file)
+// approvare: c'è già il task) e DTF-STAMPA (cartelle e ordini con i file; negozi e conto terzi come K1 no, si sa)
 function codaDtfRighe() {
   const coda = typeof dtfCoda === 'function' ? dtfCoda() : [];
   const senzaFile = (x) => x.kind === 'order' && !dtfOrderStats(x.o).files;
@@ -104,8 +104,8 @@ function codaDtfRighe() {
   const controllo = new Set((Ctrl.tasks || []).filter(t => t.fonte === 'automazione' && TASK_APERTI.includes(t.stato)
     && /^(senza|mancante):/.test(String(t.fonte_rif?.dtf || ''))).map(t => String(t.fonte_rif.dtf)));
   const scad = (x) => daStampare[chiave(x)]?.scadenza || null;
-  let stampa = coda.filter(x => !senzaFile(x)
-    // Cartelle, negozi e conto terzi col Fatto appena premuto: via subito, il Mac mini sposta i file entro un minuto
+  let stampa = coda.filter(x => x.kind !== 'negozio' && x.kind !== 'ct' && !senzaFile(x)
+    // Cartelle col Fatto appena premuto: via subito, il Mac mini sposta i file entro un minuto
     && !(x.kind !== 'order' && typeof dtfStampatoInCorso === 'function' && dtfStampatoInCorso(x.c.nome))
     && !(controllo.has(chiave(x)) && !scad(x)));
   // Cartelle mandate da "Da controllare": al posto della loro scadenza, prima degli ordini che scadono dopo
@@ -1496,7 +1496,7 @@ function renderTaskQueue(coda, emptyText = '') {
     corpo = tagRow + codaParti('dtffile', parti, 'Niente da fare.');
   } else if (cat === 'dtfstampa') {
     n = list.length + righe.stampa.length;
-    const riga = (x, i) => x.kind === 'ct' ? renderCtRiga(x, i + 1) : x.kind === 'negozio' ? renderNegozioRiga(x, i + 1) : x.kind === 'cartella' ? renderCartellaRiga(x.c, i + 1, righe.scad(x)) : renderOrdineRiga(x.o, { pos: i + 1, dtf: true });
+    const riga = (x, i) => x.kind === 'cartella' ? renderCartellaRiga(x.c, i + 1, righe.scad(x)) : renderOrdineRiga(x.o, { pos: i + 1, dtf: true });
     corpo = codaParti('dtfstampa', [
       { id: 'controllare', label: 'Da controllare', n: list.length, html: () => ordinati(list).map(renderDtfTaskRiga).join('') },
       { id: 'stampare', label: 'Da stampare', n: righe.stampa.length, html: () => righe.stampa.map(riga).join('') },
@@ -1770,38 +1770,6 @@ async function dtfTaskStampato(taskId, ordineId) {
     refreshControlPage();
     if (e.message) showToast(e.message, 'error');
   }
-}
-
-// Riga del conto terzi (cartella del cliente copiata da Google Drive) in cima alla coda DTF
-function renderCtRiga(r, pos) {
-  const st = dtfCartellaStats(r.c);
-  return `
-    <article class="task-row is-task">
-      <span class="task-pos" aria-label="Posizione ${pos}">${pos}</span>
-      <button type="button" class="task-main" onclick="Nav.go('dtf', 'interno')" aria-label="Conto terzi ${escapeHtml(r.cliente.nome)}: apri DTF interno">
-        <span class="task-title">Conto terzi · ${escapeHtml(r.cliente.nome)}</span>
-        <span class="task-meta">cartella «${escapeHtml(r.c.dir || r.c.nome)}» in 1. Stampare<span aria-hidden="true"> · </span>${st.files} file · ${dtfMetri(st.metri)} m · metri già nel conto terzi</span>
-      </button>
-      <div class="task-badges"><span class="td-tag" style="--c:#0ea5e9;">Conto terzi</span></div>
-      <span class="task-time"></span>
-      <div class="task-actions">${codaStampatoBtn(r.c.nome, `I file vanno in ${r.c.dir || r.c.nome}/stampato e si contano nel conto terzi di oggi`)}</div>
-    </article>`;
-}
-
-// Lavorazione per i negozi in 1. Stampare ("ordine-bienjugado", "ordini-sito"…): prima di tutto
-function renderNegozioRiga(r, pos) {
-  const st = dtfCartellaStats(r.c);
-  return `
-    <article class="task-row is-task">
-      <span class="task-pos" aria-label="Posizione ${pos}">${pos}</span>
-      <button type="button" class="task-main" onclick="Nav.go('dtf', 'interno')" aria-label="Negozi ${escapeHtml(r.c.negozio)}: apri DTF interno">
-        <span class="task-title">Negozi · ${escapeHtml(r.c.negozio)}</span>
-        <span class="task-meta">${r.c.dir ? 'cartella' : 'file'} «${escapeHtml(r.c.dir || r.c.nome)}» in 1. Stampare<span aria-hidden="true"> · </span>${st.files} file · ${dtfMetri(st.metri)} m</span>
-      </button>
-      <div class="task-badges"><span class="td-tag" style="--c:#ef4444;">Priorità negozi</span></div>
-      <span class="task-time"></span>
-      <div class="task-actions">${codaStampatoBtn(r.c.nome, `${r.c.dir ? 'I file della cartella vanno' : 'Il file va'} in 00-Stampato`)}</div>
-    </article>`;
 }
 
 // Riga di un ordine (code File e DTF): si apre l'ordine
