@@ -257,6 +257,23 @@ const DtfCartella = {
       if (score > bestScore) { best = o; bestScore = score; pari = false; }
       else if (score === bestScore) pari = true;
     }
+    return pari ? 'ambiguo' : (best || this.abbinaDescr(nome, ordini));
+  },
+
+  // Nessun ordine col nome della cartella: la descrizione (ordine CARMELO, descrizione DELFINO → "delfino").
+  // Il Mac mini poi rinomina la cartella in "CARMELO - delfino"; da Chrome si legge soltanto.
+  abbinaDescr(nome, ordini) {
+    const fc = this._core(nome), ft = this._tokens(nome).filter(t => t !== 'crossfit');
+    if (fc.length < 4) return null;
+    let best = null, bestScore = 0, pari = false;
+    for (const o of ordini) {
+      const dc = this._core(orderDesc(o)), dt = new Set(this._tokens(orderDesc(o)));
+      if (dc.length < 4) continue;
+      const score = fc === dc ? 3 : fc.includes(dc) ? 2 : ft.every(t => dt.has(t)) ? 1 : 0;
+      if (!score) continue;
+      if (score > bestScore) { best = o; bestScore = score; pari = false; }
+      else if (score === bestScore) pari = true;
+    }
     return pari ? 'ambiguo' : best;
   },
 

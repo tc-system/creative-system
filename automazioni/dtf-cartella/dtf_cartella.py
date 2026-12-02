@@ -298,6 +298,52 @@ def abbina(nome, ordini):
     return 'ambiguo' if pari else best
 
 
+def abbina_descr(nome, ordini):
+    """Nessun ordine col nome della cartella: si guarda la descrizione dell'ordine
+    (ordine CARMELO, descrizione DELFINO → cartella "delfino"). None, ordine o 'ambiguo'."""
+    fc, ft = core(nome), [t for t in tokens(nome) if t != 'crossfit']
+    if len(fc) < 4:
+        return None
+    best, best_score, pari = None, 0, False
+    for o in ordini:
+        dc, dt = core(o.get('descr')), set(tokens(o.get('descr')))
+        if len(dc) < 4:
+            continue
+        if fc == dc:
+            score = 3
+        elif dc in fc:                                   # "delfino felpe" ↔ descrizione "Delfino"
+            score = 2
+        elif all(t in dt for t in ft):                   # "delfino" ↔ descrizione "Felpe Delfino 2026"
+            score = 1
+        else:
+            continue
+        if score > best_score:
+            best, best_score, pari = o, score, False
+        elif score == best_score:
+            pari = True
+    return 'ambiguo' if pari else best
+
+
+def nome_con_ordine(dir_name, nome_ordine):
+    """Nome corretto della cartella abbinata con la descrizione: "delfino" → "CARMELO - delfino"."""
+    return f"{nome_ordine.replace('/', '-').strip()} - {base(dir_name).strip()}"
+
+
+def rinomina_cartella(cartella, g, nome_ordine, prova):
+    """Mette il nome dell'ordine davanti alla cartella abbinata con la descrizione, così dopo si abbina
+    per nome. Solo con file fermi da 2 minuti e se il nome nuovo è libero. Ritorna 'vecchio → nuovo' o None."""
+    vecchio, nuovo = g['dir'], nome_con_ordine(g['dir'], nome_ordine)
+    src, dest = os.path.join(cartella, vecchio), os.path.join(cartella, nuovo)
+    if nuovo == vecchio or os.path.exists(dest):
+        return None
+    if any(time.time() - os.stat(fl['abs']).st_mtime < 120 for fl in g['files']):
+        return None
+    if not prova:
+        os.rename(src, dest)
+        g.update({'dir': nuovo, 'nome': base(nuovo), 'files': files_di(dest, nuovo)})
+    return f'{vecchio} → {nuovo}'
+
+
 def proprietario(nome_cartella, ordini, items_db, preparati):
     """Più ordini con lo stesso nome (es. due CROSSFIT MONZA): la cartella è dell'ordine per cui
     l'ha creata l'automazione, oppure di quello che ha già i suoi file. None se non si capisce."""
@@ -1642,6 +1688,7 @@ def main():
     except Exception as e:
         tiff_righe.append(f'ERRORE tiff: {e}')
     per_ordine, senza, ambigue = {}, [], []
+    descr_rinominate, descr_errori = [], []   # cartelle abbinate con la descrizione: nome dell'ordine davanti
     misure = stato.get('misure') or {}   # cache delle misure dei file senza ordine: percorso → [size, mtime, metri]
     ct_clienti = dati.get('ct_clienti') or []
     for g in gruppi:
@@ -1661,6 +1708,16 @@ def main():
             pari = [x for x in ordini_lista if len(core(x.get('nome'))) >= 4 and (core(x.get('nome')) in fc or fc in core(x.get('nome')))]
             oid = proprietario(g.get('dir') or g['nome'], pari, items_db, dati.get('preparati'))
             o = next((x for x in ordini_lista if x['id'] == oid), 'ambiguo')
+        if not o:   # nessun ordine con quel nome: la descrizione dell'ordine (CARMELO / DELFINO → "delfino")
+            o = abbina_descr(g['nome'], ordini_lista)
+            if o and o != 'ambiguo' and g.get('dir'):
+                try:
+                    r = rinomina_cartella(a.cartella, g, o['nome'], a.prova)
+                    if r:
+                        descr_rinominate.append(r)
+                        print(f'  cartella rinominata: {r}')
+                except OSError as e:
+                    descr_errori.append(f"{g['dir']} → {nome_con_ordine(g['dir'], o['nome'])}: {e.strerror}")
         g['ordine'] = o['id'] if o and o != 'ambiguo' else None
         g['pos'] = pos[o['id']] if g['ordine'] else pos.get('cartella:' + g['nome'])
         if o == 'ambiguo':
@@ -1712,7 +1769,7 @@ def main():
             print(f"  {nome}: {len(items)} file, {round(sum(x.get('metri') or 0 for x in items), 2)} m"
                   + (f', {n} nuovi' if n else ''))
 
-    errori = list(numeri_errori) + list(sciolti_errori) + list(colla_errori)
+    errori = list(numeri_errori) + list(sciolti_errori) + list(colla_errori) + descr_errori
 
     # Ordini che avevano la cartella (file con 'cartella') e ora non ce l'hanno più: controllare se stampati
     mancanti = [o['id'] for o in ordini_lista if o['id'] not in per_ordine
@@ -1755,7 +1812,7 @@ def main():
     esito = {'at': datetime.now(timezone.utc).isoformat(), 'abbinate': len(per_ordine), 'aggiunti': aggiunti,
              'collaNera': len(colla_spostati), 'raggruppati': len(sciolti_spostati), 'pdf': pdf,
              'nomi': nomi,
-             'senzaOrdine': senza, 'ambigue': ambigue, 'rinominate': len(rinominate),
+             'senzaOrdine': senza, 'ambigue': ambigue, 'rinominate': len(rinominate) + len(descr_rinominate),
              'errori': errori, 'cartelle': cartelle, 'mancanti': mancanti}
     for r in sciolti_spostati:
         print('  raggruppa', r)
