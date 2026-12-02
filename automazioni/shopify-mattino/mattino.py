@@ -93,6 +93,8 @@ NEGOZI_DDT_ARTICOLI = {'bienjugado'}
 # Bienjugado e Box Factory Lab: articoli in ordine di tipo (t-shirt, short, felpe, pantaloni, resto, calzini)
 # e una casella da spuntare accanto alla quantità
 NEGOZI_DDT_ORDINATI = {'bienjugado', 'boxfactorylab'}
+# Prefisso del numero d'ordine nelle integrazioni Qapla' (una per negozio): il codice a barre del DDT è «BJ-6373»
+PREFISSI_QAPLA = {'bienjugado': 'BJ-', 'ciucciamilcalzino': 'CIC-', 'boxfactorylab': 'BFL-', 'asteroidi': 'AS-'}
 ORDINE_ARTICOLI = ORDINE.replace('customAttributes{key value}}}', 'customAttributes{key value} variant{selectedOptions{name value}} product{tags productType}}}')
 NEGOZIO = '{shop{name contactEmail primaryDomain{host} billingAddress{address1 address2 zip city provinceCode country countryCodeV2}} currentAppInstallation{accessScopes{handle}}}'
 AGGIUNGI_TAG = 'mutation($id:ID!,$tags:[String!]!){tagsAdd(id:$id,tags:$tags){userErrors{message}}}'
@@ -545,7 +547,7 @@ def disegna_riga(c, x, y, pezzi, sfondo):
     c.setFont('Noto', CORPO)
 
 
-def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, ordinati=False):
+def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, ordinati=False, prefisso=''):
     """Stessa impaginazione del documento di trasporto di Shopify."""
     W, H = A4
     SX, DX = 84, 519
@@ -574,8 +576,9 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         c.drawString(SX, H - 81, shop['name'].upper())
         c.setFont('Noto', CORPO)
         c.drawRightString(DX, H - 73, f"Ordine {o['name']}")
-        # Codice a barre del numero d'ordine senza "#": sparato in Qapla' QUICK stampa l'etichetta
-        codice = o['name'].lstrip('#').strip()
+        # Codice a barre col prefisso Qapla' del negozio e il numero senza "#": sparato in QUICK stampa l'etichetta
+        numero = o['name'].lstrip('#').strip()
+        codice = prefisso + numero if numero else ''
         if codice:
             barre = Code128(codice, barHeight=20, barWidth=1, humanReadable=False)
             barre.drawOn(c, DX - barre.width + barre.rquiet, H - 99)
@@ -1316,7 +1319,7 @@ def giro(args, applica, reg):
         # Pagati e non pagati insieme, in ordine di data: i non pagati hanno la fascia in cima
         for o in sorted(ordini + non_pagati[n['id']], key=lambda o: o['createdAt']):
             disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
-                        n['id'] in NEGOZI_DDT_ORDINATI)
+                        n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''))
     pagine_ddt = c.getPageNumber() - 1
     c.save()
     conferma_pdf(tmp_ddt, finale_ddt, pagine_ddt)
