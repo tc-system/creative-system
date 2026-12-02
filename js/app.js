@@ -294,7 +294,11 @@ function renderOrderList() {
 
   const cmp = AppState.sortKey === 'scadenza' ? cmpScadenza : cmpDate;
   const dir = AppState.sortDir === 'desc' ? -1 : 1;
-  const sorted = [...filtered].sort((a, b) => dir * cmp(a, b));
+  // In cima gli ordini rossi (urgenti) con una deadline, dal più vicino alla scadenza; poi il resto nell'ordine scelto
+  const rossoConDeadline = (o) => !!o.deadline && isUrgentOrder(o);
+  const sorted = [...filtered].sort((a, b) =>
+    (rossoConDeadline(b) - rossoConDeadline(a))
+    || (rossoConDeadline(a) && rossoConDeadline(b) ? a.deadline.localeCompare(b.deadline) : dir * cmp(a, b)));
 
   // Intestazione cliccabile con freccia del verso attuale
   const sortHdr = (key, label, cls) => {
@@ -427,21 +431,26 @@ function setArchiveFilter(f) { AppState.filterArchive = f; renderOrderList(); }
 
 
 // Ordine segnato "Urgente" (priorità scelta a mano)
+// Deadline messa a mano a 3 giorni o meno (scadute comprese), ordine non ancora evaso
+function isNearDeadline(o) {
+  if (!o?.deadline || (typeof Pulsanti !== 'undefined' && Pulsanti.isEvaso(o))) return false;
+  return (new Date(o.deadline + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000 <= 3;
+}
+
+// Urgente: priorità scelta a mano, oppure in automatico a 3 giorni dalla deadline
 function isUrgentOrder(o) {
   const p = TCFactory.getPriority(o.priorityId);
-  return o.priorityId === 'urgente' || (p?.label || '').trim().toLowerCase() === 'urgente';
+  return o.priorityId === 'urgente' || (p?.label || '').trim().toLowerCase() === 'urgente' || isNearDeadline(o);
 }
 
 function renderOrderRow(o) {
   const view  = AppState.searchQuery.trim() ? 'search' : AppState.view;
 
-  // Scadenza: data impostata o automatica, senza colori; l'urgenza la decide la priorità scelta a mano
+  // Scadenza: data impostata o automatica; urgente se scelto a mano o a 3 giorni dalla deadline
   const dl = TCFactory.getEffectiveDeadline(o);
-  const p  = TCFactory.getPriority(o.priorityId);
   const isUrgent = isUrgentOrder(o);
   // Bordo rosso solo per scadenze impostate a mano, a 3 giorni o meno (scadute comprese)
-  const nearDeadline = dl && !dl.auto && !Pulsanti.isEvaso(o)
-    && (new Date(dl.date + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000 <= 3;
+  const nearDeadline = isNearDeadline(o);
 
   // Tag cliccabili
   const tagPills = o.tags.slice(0, 3).map(t => {
