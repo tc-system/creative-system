@@ -42,6 +42,8 @@ create table if not exists ordini_richieste_dati (
   risolta_at  timestamptz,
   created_at  timestamptz not null default now()
 );
+-- Seconda mail, 24 ore dopo la prima senza risposta (il task arriva 24 ore dopo questa)
+alter table ordini_richieste_dati add column if not exists sollecito_at timestamptz;
 create index if not exists ordini_richieste_aperte_idx on ordini_richieste_dati (risolta_at) where risolta_at is null;
 
 alter table ordini_richieste_dati enable row level security;
