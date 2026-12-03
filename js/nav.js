@@ -24,6 +24,7 @@ const NAV_ITEMS = [
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
   { id: 'clienti',      label: 'Clienti',       subtitle: 'Anagrafica clienti',            icon: () => Icons.users(19) },
   { id: 'cassa',        label: 'Cassa',         subtitle: 'Incassi e pagamenti',           icon: () => Icons.wallet(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
+  { id: 'corrispettivi', label: 'Corrispettivi', subtitle: 'Incassi giornalieri e totale del mese per brand', icon: () => Icons.receipt(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
   { id: 'impostazioni', label: 'Impostazioni',  subtitle: 'Preferenze, priorità, tag e staff', icon: () => Icons.settings(19) },
 ];
 
@@ -138,6 +139,7 @@ function renderCurrentView() {
     case 'prodotti':     renderProductsPage(); break;
     case 'clienti':      renderClientsPage(); break;
     case 'cassa':        renderCassaPage(); break;
+    case 'corrispettivi': renderCorrispettiviPage(); break;
     case 'impostazioni': renderSettingsPage(); break;
     case 'cestino':      renderCestinoPage(); break;
     case 'controllo':    openControlPage(); break;
@@ -324,7 +326,7 @@ setInterval(tickToolbarClock, 1000);
 // Gesto dell'icona nel titolo, per pagina (css/creative-system.css → ico-*); le lavorazioni nuove usano "tag"
 const TITLE_ICON_ANIM = {
   controllo: 'zap', mail: 'book', ordini: 'package', planner: 'calendar', dtf: 'printer', esterne: 'truck', prodotti: 'shirt',
-  clienti: 'users', cassa: 'wallet', impostazioni: 'gear', cestino: 'trash',
+  clienti: 'users', cassa: 'wallet', corrispettivi: 'wallet', impostazioni: 'gear', cestino: 'trash',
   interno: 'printer', terzi: 'users', uv: 'sun', laser: 'zap', stampa: 'image', fornitori: 'truck', 'da-inserire': 'plus',
 };
 
