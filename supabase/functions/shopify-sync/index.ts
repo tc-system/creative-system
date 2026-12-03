@@ -5,6 +5,8 @@
 //      viene salvato in shopify_tokens e riusato finché non sta per scadere)
 //   2. legge gli ordini aggiornati dopo l'ultimo cursore (sync_da), in ordine di aggiornamento
 //   3. li salva in shopify_orders e mette i nuovi in `eventi` per il cervello
+//   Con { store, vecchi: { aggiornati_da, creati_prima } }: rilettura una tantum degli ordini vecchi
+//   aggiornati dopo una data (es. rimborsi su ordini di mesi fa), senza toccare il cursore. Serve read_all_orders.
 //   4. per i corrispettivi legge i movimenti di vendita (agreements) degli ordini con vendite vuote:
 //      quelli appena aggiornati e, a poco a poco, i vecchi (sql/corrispettivi.sql)
 //
@@ -193,14 +195,17 @@ async function venditeStore(db: SupabaseClient, store: Store, deadline: number) 
 
 // ── Un negozio ──
 
-async function syncStore(db: SupabaseClient, store: Store, deadline: number) {
+type Vecchi = { aggiornati_da: string; creati_prima: string };
+
+async function syncStore(db: SupabaseClient, store: Store, deadline: number, vecchi?: Vecchi) {
   const primoSync = !store.sync_da;
-  const da = store.sync_da || new Date(Date.now() - FIRST_SYNC_DAYS * 86_400_000).toISOString();
+  const da = vecchi?.aggiornati_da || store.sync_da || new Date(Date.now() - FIRST_SYNC_DAYS * 86_400_000).toISOString();
+  const filtro = vecchi ? `updated_at:>='${da}' created_at:<'${vecchi.creati_prima}'` : `updated_at:>='${da}'`;
   const token = await getToken(db, store);
 
   let after: string | null = null, cursore = da, letti = 0, nuovi = 0, finito = false;
   while (Date.now() < deadline) {
-    const data = await gql(store, token, { first: PAGE, after, query: `updated_at:>='${da}'` });
+    const data = await gql(store, token, { first: PAGE, after, query: filtro });
     const page = data.orders;
     const rows = page.nodes.map((o: unknown) => toRow(store.id, o));
 
@@ -232,7 +237,7 @@ async function syncStore(db: SupabaseClient, store: Store, deadline: number) {
   }
 
   // Il cursore avanza solo fin dove si è letto: se il tempo è finito, si riprende da lì
-  await db.from('shopify_stores').update({
+  if (!vecchi) await db.from('shopify_stores').update({
     sync_da: finito && !letti ? store.sync_da || da : cursore,
     ultimo_sync_at: new Date().toISOString(),
     ultimo_errore: null,
@@ -267,7 +272,7 @@ Deno.serve(async (req) => {
     if (!me?.is_admin) return fail('Solo gli admin possono sincronizzare', 403);
   }
 
-  let body: { store?: string } = {};
+  let body: { store?: string; vecchi?: Vecchi } = {};
   try { body = await req.json(); } catch { /* corpo vuoto */ }
 
   let q = db.from('shopify_stores').select('id, nome, dominio, client_id, sync_da').eq('attivo', true).order('nome');
@@ -281,7 +286,7 @@ Deno.serve(async (req) => {
     // Il tempo rimasto si divide tra i negozi ancora da fare
     const quota = Date.now() + Math.max(5_000, (deadline - Date.now()) / Math.max(1, (stores as Store[]).length - risultati.length));
     try {
-      risultati.push(await syncStore(db, store, quota));
+      risultati.push(await syncStore(db, store, quota, body.store && body.vecchi ? body.vecchi : undefined));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await db.from('shopify_stores').update({ ultimo_errore: msg.slice(0, 500), ultimo_sync_at: new Date().toISOString() }).eq('id', store.id);
