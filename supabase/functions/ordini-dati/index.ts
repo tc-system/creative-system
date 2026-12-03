@@ -9,7 +9,7 @@
 //      il civico lo mette nella spedizione su Shopify e al cliente non si scrive.
 //   2. telefono dato dal cliente in una mail (clienti_memoria): lo scrive nell'ordine su Shopify
 //   3. dati arrivati nell'ordine, o ordine spedito o annullato: la richiesta si chiude, e il suo task
-//   4. un giorno lavorativo dopo la mail senza risposta: task per chiamare il cliente
+//   4. 24 ore dopo la mail senza risposta: seconda mail (dalle 8 alle 21); altre 24 ore senza risposta: task per contattarlo a mano
 //   5. riscontro degli ordini nuovi sulle mappe (sql/verifica-ordini.sql): la via esiste in quel comune?
 //      Se manca solo "Via"/"Piazza" la corregge su Shopify (in Automatica), gli altri dubbi li mostra la scheda Shop.
 //      Corregge anche le mail col dominio scritto male (iclou.com → icloud.com), anche su ordini già spediti
@@ -36,6 +36,7 @@ const MAX_INVII = 20;              // per giro: un errore nelle regole non scriv
 const VERIFICA_GIORNI = 14;        // ordini da riscontrare: quelli recenti
 const VERIFICA_MAX = 10;           // per giro: le mappe vogliono una domanda al secondo
 const VERIFICA_SECONDI = 60;
+const ORE_ATTESA = 24;            // senza risposta: seconda mail, poi task
 const MAIL_GIORNI = 45;           // mail sbagliate: anche ordini spediti, servono per tracking e resi
 
 const cors = {
@@ -50,7 +51,6 @@ const fail = (error: string, status = 400) => reply({ success: false, error }, s
 const COSA: Record<string, string> = { 'Manca il telefono': 'il telefono', 'Telefono incompleto': 'il telefono completo', 'Telefono non valido': 'un telefono valido', 'Manca il numero civico': 'il numero civico',
   'Manca il CAP': 'il CAP', 'CAP non valido': 'il CAP corretto', 'Manca la città': 'la città', 'Manca la provincia': 'la provincia' };
 const pagato = (o: Row) => ['PAID', 'PARTIALLY_REFUNDED'].includes(o.stato_pagamento);
-const giorno = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
 const fmtGiorno = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit' });
 const oraRoma = () => Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', hour12: false }));
 
@@ -369,9 +369,9 @@ Deno.serve(async (req) => {
   // Una richiesta sola per ordine, anche se quella di prima è chiusa
   const giaChieste = new Set(((await db.from('ordini_richieste_dati').select('ordine_id')).data || []).map((r: Row) => r.ordine_id));
   const [daOra, aOra] = ORE_INVIO;
+  const caselle = new Map(((await db.from('mail_caselle').select('*').eq('attivo', true)).data || []).map((c: Row) => [c.id, c]));
   if (oraRoma() >= daOra && oraRoma() < aOra) {
     const limite = Date.now() - GIORNI_RECENTI * 86_400_000;
-    const caselle = new Map(((await db.from('mail_caselle').select('*').eq('attivo', true)).data || []).map((c: Row) => [c.id, c]));
     for (let o of (ordini || []) as Row[]) {
       if (inviate + errori >= MAX_INVII) break;
       if (giaChieste.has(o.id) || !o.email || !pagato(o) || new Date(o.creato_at).getTime() < limite) continue;
@@ -413,23 +413,46 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── Nessuna risposta dopo un giorno lavorativo: task per chiamare ──
+  // ── Nessuna risposta: dopo 24 ore una seconda mail, dopo altre 24 ore il task per contattarlo a mano ──
+  const oreDa = (iso: string) => (Date.now() - new Date(iso).getTime()) / 3_600_000;
   const { data: inAttesa } = await db.from('ordini_richieste_dati').select('*').is('risolta_at', null).is('task_id', null).eq('esito', 'inviata');
   for (const r of (inAttesa || []) as Row[]) {
     const o = aperti.get(r.ordine_id);
     if (!o?.email) continue;
-    const { data: giorni } = await db.rpc('tc_giorni_lavorativi', { p_da: giorno(r.inviata_at), p_a: giorno(new Date().toISOString()) });
-    if ((giorni ?? 0) < 1) continue;
+    if (oreDa(r.sollecito_at || r.inviata_at) < ORE_ATTESA) continue;
     // Se il cliente ha risposto ci pensa il task della sua mail
     const { data: risposte } = await db.from('mail_messaggi').select('id').eq('direzione', 'in').ilike('da_email', o.email).gte('ricevuto_at', r.inviata_at).limit(1);
     if (risposte?.length) continue;
     const probs = problemiOrdine(o, !!telMemoria(o));
+    if (!probs.length) continue;
+    if (!r.sollecito_at) {
+      const casella = caselle.get(o.store_id);
+      if (!casella || inviate + errori >= MAX_INVII || oraRoma() < daOra || oraRoma() >= aOra) continue;
+      // Prenota: due giri in parallelo non mandano due solleciti
+      const ora = new Date().toISOString();
+      const { data: prenotato } = await db.from('ordini_richieste_dati').update({ sollecito_at: ora })
+        .eq('ordine_id', r.ordine_id).is('sollecito_at', null).select('ordine_id');
+      if (!prenotato?.length) continue;
+      const { data: verifica } = await db.from('ordini_verifiche').select('esito, suggerimento').eq('ordine_id', o.id).maybeSingle();
+      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, true);
+      try {
+        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, `${corpo}\n\n${casella.nome}`);
+        inviate++;
+        registro.push(`${o.numero} (${o.store_id}) · nessuna risposta in 24 ore: seconda mail inviata a ${o.email}`);
+      } catch (e) {
+        errori++;
+        await db.from('ordini_richieste_dati').update({ sollecito_at: null }).eq('ordine_id', r.ordine_id);
+        registro.push(`${o.numero} (${o.store_id}) · seconda mail non inviata: ${e instanceof Error ? e.message : e}`);
+      }
+      continue;
+    }
     const tel = String(o.telefono || '').replace(/\D/g, '').length >= 8 ? o.telefono : null;
     const voci = probs.map(p => COSA[p[1]] || p[1].toLowerCase());
     const cosa = voci.length > 1 ? `${voci.slice(0, -1).join(', ')} e ${voci[voci.length - 1]}` : voci[0];
+    const mail = `Il ${fmtGiorno(r.inviata_at)} abbiamo chiesto al cliente ${cosa}, il ${fmtGiorno(r.sollecito_at)} gli abbiamo riscritto e non ha risposto.`;
     const descrizione = tel
-      ? `Il ${fmtGiorno(r.inviata_at)} abbiamo chiesto al cliente ${cosa} e non ha risposto. Chiamalo al ${tel}, poi correggi l'ordine su Shopify. Non spedire finché i dati non sono a posto.`
-      : `Il ${fmtGiorno(r.inviata_at)} abbiamo chiesto al cliente ${cosa} e non ha risposto, e nell'ordine non c'è il telefono. Riscrivigli dalla scheda Shop (clic sull'etichetta rossa). Non spedire finché i dati non sono a posto.`;
+      ? `${mail} Chiamalo al ${tel}, poi correggi l'ordine su Shopify. Non spedire finché i dati non sono a posto.`
+      : `${mail} Nell'ordine non c'è il telefono: contattalo in un altro modo (WhatsApp, social, mail personale). Non spedire finché i dati non sono a posto.`;
     const { data: nuovo, error: e } = await db.from('tasks').insert({
       tipo_id: tipo?.id || null, titolo: `${tel ? 'CHIAMARE · ' : ''}Dati mancanti · ordine ${o.numero}${o.cliente ? ` · ${o.cliente}` : ''}`.slice(0, 200),
       descrizione, priorita: 'alta', macroarea: o.store_id, fonte: 'shopify', creato_da: 'cervello',
@@ -437,7 +460,7 @@ Deno.serve(async (req) => {
       analisi: {
         cliente: { nome: o.cliente, email: o.email, telefono: tel },
         ordini: [{ negozio: o.store_id, numero: o.numero }],
-        richiesta: { inviata_at: r.inviata_at, da: r.inviata_da, mancanti: probs.map(p => p[1]) },
+        richiesta: { inviata_at: r.inviata_at, sollecito_at: r.sollecito_at, da: r.inviata_da, mancanti: probs.map(p => p[1]) },
       },
     }).select('id').maybeSingle();
     if (e && e.code !== '23505') { errori++; registro.push(`${o.numero} · task non creato: ${e.message}`); continue; }

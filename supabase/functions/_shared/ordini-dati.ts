@@ -144,7 +144,8 @@ export function civicoDaFatturazione(sped: Row | null | undefined, fatt: Row | n
 }
 
 // Oggetto e testo, senza firma (la aggiunge chi invia). Corta: un punto per ogni cosa da sistemare
-export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row | null) {
+// sollecito: la seconda mail, 24 ore dopo la prima senza risposta
+export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row | null, sollecito = false) {
   const tel = probs.find(p => p[0] === 'tel')?.[1];
   const ind = probs.filter(p => p[0] === 'ind').map(p => p[1]);
   const senza = ind.includes(MANCA_INDIRIZZO);
@@ -159,10 +160,11 @@ export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row
   else if (tel) punti.push(`il numero di telefono (${o.telefono}) ${tel === 'Telefono incompleto' ? 'è incompleto' : 'non sembra valido'}`);
   const chiedi = [senza ? 'via, numero civico, CAP e città' : ind.length ? 'l\'indirizzo completo' : dubbio ? 'l\'indirizzo giusto' : '',
     tel ? 'un numero di telefono' : ''].filter(Boolean);
+  const apertura = sollecito ? `ti riscriviamo perché l'ordine ${o.numero} è ancora fermo. Per spedirlo ci serve un aiuto` : `per spedire l'ordine ${o.numero} ci serve un aiuto`;
   const righe = [`${nome ? `Ciao ${nome}` : 'Ciao'},`, '',
-    punti.length > 1 ? `per spedire l'ordine ${o.numero} ci serve un aiuto:\n${punti.map(p => `- ${p}`).join('\n')}` : `per spedire l'ordine ${o.numero} ci serve un aiuto: ${punti[0]}.`];
+    punti.length > 1 ? `${apertura}:\n${punti.map(p => `- ${p}`).join('\n')}` : `${apertura}: ${punti[0]}.`];
   if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${indirizzoTesto(o.indirizzo)}`);
   righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
   righe.push('', NOTA_SISTEMA);
-  return { oggetto: `Ordine ${o.numero}: ci servono dei dati per spedirlo`, corpo: righe.join('\n') };
+  return { oggetto: `${sollecito ? 'Promemoria · ' : ''}Ordine ${o.numero}: ci servono dei dati per spedirlo`, corpo: righe.join('\n') };
 }

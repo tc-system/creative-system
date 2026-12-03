@@ -194,6 +194,6 @@ async function registraRichiesta(db: any, ordineId: string, a: string, nickname:
   // Un sollecito a mano riparte da capo: nuova data, il task già aperto resta
   await db.from('ordini_richieste_dati').upsert({
     ordine_id: o.id, store_id: o.store_id, mancanti: probs.map(p => p[1]),
-    inviata_at: new Date().toISOString(), inviata_da: nickname, esito: 'inviata', risolta_at: null,
+    inviata_at: new Date().toISOString(), inviata_da: nickname, esito: 'inviata', risolta_at: null, sollecito_at: null,
   }, { onConflict: 'ordine_id' });
 }
