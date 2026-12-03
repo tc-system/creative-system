@@ -5,6 +5,8 @@
 //      viene salvato in shopify_tokens e riusato finché non sta per scadere)
 //   2. legge gli ordini aggiornati dopo l'ultimo cursore (sync_da), in ordine di aggiornamento
 //   3. li salva in shopify_orders e mette i nuovi in `eventi` per il cervello
+//   4. per i corrispettivi legge i movimenti di vendita (agreements) degli ordini con vendite vuote:
+//      quelli appena aggiornati e, a poco a poco, i vecchi (sql/corrispettivi.sql)
 //
 // Chi la può chiamare:
 //   • il cron del database ogni 5 minuti, con l'intestazione x-sync-key
@@ -23,6 +25,7 @@ const PAGE = 25;                    // ordini per richiesta (costo della query s
 const TIME_BUDGET_MS = 100_000;     // poi si ferma e riprende al giro successivo dal cursore
 const FIRST_SYNC_DAYS = 60;         // al primo collegamento: ordini degli ultimi 60 giorni
 const NEW_EVENT_HOURS = 24;         // solo gli ordini creati nelle ultime 24 ore diventano eventi
+const VENDITE_BLOCCO = 1;           // ordini per richiesta dei movimenti di vendita (costo della query)
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -69,12 +72,12 @@ function bandiereRiga(attr: any[] | null | undefined): string[] {
 
 // ── GraphQL con ripetizione se Shopify rallenta (THROTTLED) ──
 
-async function gql(store: Store, token: string, variables: Record<string, unknown>) {
+async function gql(store: Store, token: string, variables: Record<string, unknown>, query = ORDERS_QUERY) {
   for (let tentativo = 0; tentativo < 4; tentativo++) {
     const res = await fetch(`https://${store.dominio}/admin/api/${API_VERSION}/graphql.json`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
-      body: JSON.stringify({ query: ORDERS_QUERY, variables }),
+      body: JSON.stringify({ query, variables }),
     });
     if (res.status === 429 || res.status >= 500) { await new Promise(r => setTimeout(r, 1500 * (tentativo + 1))); continue; }
     const json = await res.json().catch(() => ({}));
@@ -125,7 +128,54 @@ function toRow(storeId: string, o: any) {
       || /ritiro\s+in\s+(sede|gara)/i.test(o.shippingLine?.title || ''),
     note: o.note || null,
     tags: o.tags || [],
+    vendite: null,          // ordine cambiato: i movimenti di vendita si rileggono (venditeStore)
   };
+}
+
+// ── Movimenti di vendita per i corrispettivi ──
+// Sono quelli del report «Vendite totali» di Shopify: vendita, modifica, rimborso, annullo, ognuno
+// con la sua data; le carte regalo non sono vendite. Ogni ordine: [{ at, importo }] (IVA compresa).
+
+const VENDITE_QUERY = `
+query Vendite($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Order { id
+    agreements(first: 10) { nodes { happenedAt sales(first: 25) { nodes { lineType totalAmount { shopMoney { amount } } } } } }
+  } }
+}`;
+
+async function venditeStore(db: SupabaseClient, store: Store, deadline: number) {
+  const token = await getToken(db, store);
+  let fatti = 0;
+  while (Date.now() < deadline) {
+    const { data: ordini, error } = await db.from('shopify_orders').select('id, shopify_id, creato_at, totale, annullato_at')
+      .eq('store_id', store.id).is('vendite', null).order('creato_at', { ascending: false }).limit(30);
+    if (error) throw new Error(`Ordini senza vendite: ${error.message}`);
+    if (!ordini?.length) break;
+    for (let i = 0; i < ordini.length && Date.now() < deadline; i += VENDITE_BLOCCO) {
+      const blocco = ordini.slice(i, i + VENDITE_BLOCCO);
+      const data = await gql(store, token, { ids: blocco.map((o) => o.shopify_id) }, VENDITE_QUERY);
+      for (const o of blocco) {
+        // deno-lint-ignore no-explicit-any
+        const n = (data.nodes || []).find((x: any) => x?.id === o.shopify_id);
+        // Ordine più vecchio di 60 giorni: Shopify non lo dà più (manca read_all_orders).
+        // Si tiene il totale nel giorno dell'ordine, segnato come stimato.
+        // deno-lint-ignore no-explicit-any
+        const vendite = !n ? (o.annullato_at ? [] : [{ at: o.creato_at, importo: Number(o.totale || 0), stimato: true }])
+          // deno-lint-ignore no-explicit-any
+          : (n.agreements?.nodes || []).map((a: any) => ({
+            at: a.happenedAt,
+            // deno-lint-ignore no-explicit-any
+            importo: Math.round((a.sales?.nodes || []).filter((x: any) => x.lineType !== 'GIFT_CARD')
+              // deno-lint-ignore no-explicit-any
+              .reduce((s: number, x: any) => s + Number(x.totalAmount?.shopMoney?.amount || 0), 0) * 100) / 100,
+          })).filter((v: { importo: number }) => v.importo !== 0);
+        const { error: e } = await db.from('shopify_orders').update({ vendite }).eq('id', o.id);
+        if (e) throw new Error(`Salvataggio vendite: ${e.message}`);
+        fatti++;
+      }
+    }
+  }
+  return fatti;
 }
 
 // ── Un negozio ──
@@ -175,7 +225,12 @@ async function syncStore(db: SupabaseClient, store: Store, deadline: number) {
     ultimo_errore: null,
   }).eq('id', store.id);
 
-  return { negozio: store.nome, letti, nuovi, completo: finito };
+  // Movimenti di vendita: col tempo che resta, prima gli ordini appena aggiornati
+  let vendite: number | string = 0;
+  try { vendite = await venditeStore(db, store, deadline); }
+  catch (e) { vendite = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  return { negozio: store.nome, letti, nuovi, vendite, completo: finito };
 }
 
 // ── Ingresso ──

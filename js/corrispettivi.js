@@ -1,7 +1,7 @@
 /**
  * T&C Factory — Corrispettivi
  * Incassi giornalieri di ogni brand, con totale del mese.
- * I negozi Shopify si calcolano dagli ordini pagati; Live Printing dai pagamenti Stripe.
+ * Negozi Shopify come «Vendite totali» di Shopify (movimenti di vendita); Live Printing dai pagamenti Stripe.
  */
 
 const CORR_BRAND = [
@@ -73,7 +73,7 @@ function renderCorrispettiviPage() {
         <h2>${titolo}</h2>
         <button type="button" class="btn btn-ghost btn-sm" onclick="corrCambiaMese(1)" aria-label="Mese successivo">›</button>
       </div>
-      <span class="corr-nota">Shopify: ordini pagati del giorno · Live Printing: pagamenti Stripe</span>
+      <span class="corr-nota">Shopify: vendite totali come nei report Shopify · Live Printing: pagamenti Stripe</span>
     </div>
 
     <div class="corr-totali">
@@ -165,6 +165,6 @@ function corrPdf(brandId) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
   doc.text(b.stripe
     ? 'Pagamenti Stripe riusciti nel giorno (ora italiana), esclusi quelli rimborsati.'
-    : 'Ordini Shopify pagati nel giorno (ora italiana), esclusi annullati, rimborsati e non pagati.', M, doc.lastAutoTable.finalY + 6);
+    : 'Come «Vendite totali» di Shopify (ora italiana): ordini del giorno, più modifiche, meno rimborsi e annulli nel giorno in cui avvengono; carte regalo escluse.', M, doc.lastAutoTable.finalY + 6);
   doc.save(`corrispettivi-${brandId}-${Corrispettivi.mese.slice(0, 7)}.pdf`);
 }
