@@ -113,6 +113,36 @@ export function dubbioVia(v?: Row | null): string | null {
   return null;
 }
 
+// In fondo a ogni richiesta: chi la riceve deve sapere che può rispondere
+export const NOTA_SISTEMA = 'Questa è una mail di sistema generata automaticamente, ma puoi rispondere direttamente qui: la leggiamo noi.';
+
+// ── Civico che manca nella spedizione ma c'è nella fatturazione ──
+// "Via Roma" spedizione + "Via Roma 12" fatturazione (stesso CAP, o stessa città se manca) → "Via Roma 12".
+// La via deve essere la stessa (tipo della via, maiuscole, accenti e punteggiatura non contano); il civico è preso dalla
+// fatturazione e attaccato alla via di spedizione così com'è. Restituisce la nuova riga 1 della spedizione, o null.
+const TIPI_VIA = /^(via|v|viale|vle|piazza|p\s*zza|pza|piazzale|corso|c\s*so|largo|vicolo|vico|strada|str|contrada|c\s*da|localita|loc|frazione|fraz|borgo|lungomare|salita|traversa|calle|rione)\b\s*/;
+const nomeVia = (t: string) => {
+  let x = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  while (TIPI_VIA.test(x)) x = x.replace(TIPI_VIA, '');
+  return x.replace(/\b(n|nr|num|numero|civico)$/, '').replace(/[^a-z]/g, '');
+};
+export function civicoDaFatturazione(sped: Row | null | undefined, fatt: Row | null | undefined): string | null {
+  const s1 = String(sped?.address1 || '').trim(), f1 = String(fatt?.address1 || '').trim();
+  if (!s1 || /\d/.test(s1) || /\d/.test(String(sped?.address2 || '')) || !/\d/.test(f1)) return null;
+  const paese = (a: Row) => String(a?.countryCodeV2 || a?.countryCode || '').toUpperCase();
+  if (paese(sped!) && paese(fatt!) && paese(sped!) !== paese(fatt!)) return null;
+  const zipS = String(sped?.zip || '').replace(/\s/g, ''), zipF = String(fatt?.zip || '').replace(/\s/g, '');
+  const cittaS = nomeVia(sped?.city), cittaF = nomeVia(fatt?.city);
+  if (zipS && zipF ? zipS !== zipF : !(cittaS && cittaS === cittaF)) return null;
+  // Via e civico della fatturazione: "Via Roma 12 int 3" oppure "12 Via Roma"
+  const inizio = f1.match(/^\s*(\d+\s*[a-z]?(?:\s*\/\s*[a-z0-9]+)?)\b[\s,]*(.*)$/i);
+  const civico = inizio ? inizio[1] : f1.slice(f1.search(/\d/)).trim();
+  const via = inizio ? inizio[2] : f1.slice(0, f1.search(/\d/));
+  const a = nomeVia(s1), b = nomeVia(via);
+  if (a.length < 3 || a !== b) return null;
+  return `${s1.replace(/[\s,]+$/, '')} ${civico.trim().replace(/\s+/g, ' ')}`;
+}
+
 // Oggetto e testo, senza firma (la aggiunge chi invia). Corta: un punto per ogni cosa da sistemare
 export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row | null) {
   const tel = probs.find(p => p[0] === 'tel')?.[1];
@@ -133,5 +163,6 @@ export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row
     punti.length > 1 ? `per spedire l'ordine ${o.numero} ci serve un aiuto:\n${punti.map(p => `- ${p}`).join('\n')}` : `per spedire l'ordine ${o.numero} ci serve un aiuto: ${punti[0]}.`];
   if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${indirizzoTesto(o.indirizzo)}`);
   righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
+  righe.push('', NOTA_SISTEMA);
   return { oggetto: `Ordine ${o.numero}: ci servono dei dati per spedirlo`, corpo: righe.join('\n') };
 }

@@ -4,7 +4,9 @@
 //   1. modalità automatica: una mail sola per ordine, dalla casella del negozio, dalle 8 alle 21,
 //      solo ordini pagati degli ultimi 7 giorni. Senza indirizzo non scrive; col ritiro in sede o in gara
 //      (metodo di spedizione) non c'è niente da chiedere.
-//      In prova la manda una persona, col clic sull'etichetta rossa (mail-send la registra).
+//      In prova la manda una persona, col clic sull'etichetta rossa (mail-send la registra); se manca il numero
+//      civico parte da sola anche in prova. Prima però guarda la fatturazione: se è la stessa via col civico,
+//      il civico lo mette nella spedizione su Shopify e al cliente non si scrive.
 //   2. telefono dato dal cliente in una mail (clienti_memoria): lo scrive nell'ordine su Shopify
 //   3. dati arrivati nell'ordine, o ordine spedito o annullato: la richiesta si chiude, e il suo task
 //   4. un giorno lavorativo dopo la mail senza risposta: task per chiamare il cliente
@@ -22,7 +24,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
-import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
+import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
 import { rigaConVia, verificaIndirizzo } from '../_shared/verifica-indirizzo.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -65,7 +67,8 @@ async function shopify(store: Store, token: string, query: string, variables: Ro
   return json.data;
 }
 const LEGGI = `query($id: ID!) { order(id: $id) { displayFulfillmentStatus cancelledAt
-  shippingAddress { firstName lastName company address1 address2 city zip provinceCode countryCodeV2 phone } } }`;
+  shippingAddress { firstName lastName company address1 address2 city zip provinceCode countryCodeV2 phone }
+  billingAddress { address1 address2 city zip countryCodeV2 } } }`;
 const AGGIORNA = `mutation($input: OrderInput!) { orderUpdate(input: $input) { userErrors { field message } } }`;
 
 // Negozio e token, una volta per giro
@@ -101,6 +104,26 @@ async function scriviTelefono(db: SupabaseClient, o: Row, telefono: string) {
   await aggiornaSpedizione(store, token, o, a, { phone: telefono });
   await db.from('shopify_orders').update({ telefono }).eq('id', o.id);
   return true;
+}
+
+// Civico che manca nella spedizione ma c'è nella fatturazione (stessa via): scritto su Shopify.
+// Restituisce l'ordine con la via nuova, o null se non c'era niente da prendere.
+const CIVICO = 'Manca il numero civico';
+async function civicoDallaFatturazione(db: SupabaseClient, o: Row, registro: string[]) {
+  const { store, token } = await negozio(db, o.store_id);
+  const { order } = await shopify(store, token, LEGGI, { id: o.shopify_id });
+  const a = order?.shippingAddress;
+  if (!order || !a || order.cancelledAt || order.displayFulfillmentStatus !== 'UNFULFILLED') return null;
+  const nuova = civicoDaFatturazione(a, order.billingAddress);
+  if (!nuova) return null;
+  await aggiornaSpedizione(store, token, o, a, { address1: nuova });
+  const dopo = (await shopify(store, token, LEGGI, { id: o.shopify_id })).order?.shippingAddress;
+  if (dopo?.address1 !== nuova) throw new Error(`Shopify non ha preso il civico: ora c'è "${dopo?.address1 || ''}"`);
+  await shopify(store, token, TAG, { id: o.shopify_id, tags: ['civico-da-fatturazione'] }).catch(() => null);
+  const indirizzo = { ...o.indirizzo, via: [dopo.address1, dopo.address2].filter(Boolean).join(', ') };
+  await db.from('shopify_orders').update({ indirizzo }).eq('id', o.id);
+  registro.push(`${o.numero} (${o.store_id}) · civico preso dalla fatturazione: "${a.address1}" → "${nuova}" (fatturazione: "${order.billingAddress.address1}")`);
+  return { ...o, indirizzo };
 }
 
 // ── Mail scritta male: corretta nell'ordine su Shopify ──
@@ -342,18 +365,30 @@ Deno.serve(async (req) => {
     if (r.task_id) await db.from('tasks').update({ stato: 'completato', motivo }).eq('id', r.task_id).not('stato', 'in', '(completato,non_completato)');
   }
 
-  // ── Nuove richieste (solo in automatico) ──
+  // ── Nuove richieste: in automatico tutte, in prova solo quelle col civico che manca ──
   // Una richiesta sola per ordine, anche se quella di prima è chiusa
   const giaChieste = new Set(((await db.from('ordini_richieste_dati').select('ordine_id')).data || []).map((r: Row) => r.ordine_id));
   const [daOra, aOra] = ORE_INVIO;
-  if (modo === 'automatica' && oraRoma() >= daOra && oraRoma() < aOra) {
+  if (oraRoma() >= daOra && oraRoma() < aOra) {
     const limite = Date.now() - GIORNI_RECENTI * 86_400_000;
     const caselle = new Map(((await db.from('mail_caselle').select('*').eq('attivo', true)).data || []).map((c: Row) => [c.id, c]));
-    for (const o of (ordini || []) as Row[]) {
+    for (let o of (ordini || []) as Row[]) {
       if (inviate + errori >= MAX_INVII) break;
       if (giaChieste.has(o.id) || !o.email || !pagato(o) || new Date(o.creato_at).getTime() < limite) continue;
-      const probs = problemiOrdine(o, !!telMemoria(o));
+      let probs = problemiOrdine(o, !!telMemoria(o));
       if (!probs.length || probs.some(p => p[1] === MANCA_INDIRIZZO)) continue;
+      if (probs.some(p => p[1] === CIVICO)) {
+        try {
+          const nuovo = await civicoDallaFatturazione(db, o, registro);
+          if (nuovo) { o = nuovo; probs = problemiOrdine(o, !!telMemoria(o)); }
+        } catch (e) {
+          errori++;
+          registro.push(`${o.numero} (${o.store_id}) · civico dalla fatturazione non scritto: ${e instanceof Error ? e.message : e}`);
+          continue;
+        }
+        if (!probs.length) continue;
+      }
+      if (modo !== 'automatica' && !probs.some(p => p[1] === CIVICO)) continue;
       const casella = caselle.get(o.store_id);
       if (!casella) continue;
       // Prenota: due giri in parallelo non mandano la stessa mail due volte
