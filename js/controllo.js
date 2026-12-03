@@ -3552,6 +3552,7 @@ function ordineRichiediDati(id) {
     punti.length > 1 ? `per spedire l'ordine ${o.numero} ci serve un aiuto:\n${punti.map(p => `- ${p}`).join('\n')}` : `per spedire l'ordine ${o.numero} ci serve un aiuto: ${punti[0]}.`];
   if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${ctrlIndirizzo(o.indirizzo)}`);
   righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
+  righe.push('', 'Questa è una mail di sistema generata automaticamente, ma puoi rispondere direttamente qui: la leggiamo noi.');
   ordineScriviMail(id, { oggetto: `Ordine ${o.numero}: ci servono dei dati per spedirlo`, corpo: righe.join('\n') });
 }
 
