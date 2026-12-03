@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
     const { data: perm } = await utente.rpc('tc_corrispettivi', { p_mese: mese });
     if (!perm?.success) return reply({ success: false, error: 'Non autorizzato' }, 403);
 
-    const chiave = Deno.env.get('STRIPE_SECRET_KEY_LIVEPRINTING');
+    const chiave = Deno.env.get('STRIPE_SECRET_KEY_LIVEPRINTING') || Deno.env.get('STRIPE_SECRET_KEY_LIVEPRINTIN');  // il secret è stato salvato anche senza la G
     if (!chiave) return reply({ success: false, error: 'Stripe non collegato' });
 
     const [a, m] = mese.split('-').map(Number);
