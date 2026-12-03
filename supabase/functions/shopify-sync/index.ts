@@ -25,7 +25,6 @@ const PAGE = 25;                    // ordini per richiesta (costo della query s
 const TIME_BUDGET_MS = 100_000;     // poi si ferma e riprende al giro successivo dal cursore
 const FIRST_SYNC_DAYS = 60;         // al primo collegamento: ordini degli ultimi 60 giorni
 const NEW_EVENT_HOURS = 24;         // solo gli ordini creati nelle ultime 24 ore diventano eventi
-const VENDITE_BLOCCO = 1;           // ordini per richiesta dei movimenti di vendita (costo della query)
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -136,12 +135,40 @@ function toRow(storeId: string, o: any) {
 // Sono quelli del report «Vendite totali» di Shopify: vendita, modifica, rimborso, annullo, ognuno
 // con la sua data; le carte regalo non sono vendite. Ogni ordine: [{ at, importo }] (IVA compresa).
 
+// Una pagina di movimenti di un ordine (un ordine alla volta: con 100 righe per movimento il costo resta basso)
 const VENDITE_QUERY = `
-query Vendite($ids: [ID!]!) {
-  nodes(ids: $ids) { ... on Order { id
-    agreements(first: 10) { nodes { happenedAt sales(first: 25) { nodes { lineType totalAmount { shopMoney { amount } } } } } }
-  } }
+query Vendite($id: ID!, $after: String) {
+  order(id: $id) {
+    agreements(first: 5, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { happenedAt sales(first: 100) { pageInfo { hasNextPage } nodes { lineType totalAmount { shopMoney { amount } } } } }
+    }
+  }
 }`;
+
+// Movimenti di un ordine: null se Shopify non lo dà (più vecchio di 60 giorni senza read_all_orders) o è troppo grande
+// deno-lint-ignore no-explicit-any
+async function venditeOrdine(store: Store, token: string, id: string): Promise<any[] | null> {
+  // deno-lint-ignore no-explicit-any
+  const vendite: any[] = [];
+  let after: string | null = null;
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const data = await gql(store, token, { id, after }, VENDITE_QUERY);
+    if (!data.order) return null;
+    const ag = data.order.agreements;
+    for (const a of ag?.nodes || []) {
+      if (a.sales?.pageInfo?.hasNextPage) return null;   // più di 100 righe in un movimento: resta il totale
+      // deno-lint-ignore no-explicit-any
+      const importo = Math.round((a.sales?.nodes || []).filter((x: any) => x.lineType !== 'GIFT_CARD')
+        // deno-lint-ignore no-explicit-any
+        .reduce((s: number, x: any) => s + Number(x.totalAmount?.shopMoney?.amount || 0), 0) * 100) / 100;
+      if (importo !== 0) vendite.push({ at: a.happenedAt, importo });
+    }
+    if (!ag?.pageInfo?.hasNextPage) break;
+    after = ag.pageInfo.endCursor;
+  }
+  return vendite;
+}
 
 async function venditeStore(db: SupabaseClient, store: Store, deadline: number) {
   const token = await getToken(db, store);
@@ -151,28 +178,14 @@ async function venditeStore(db: SupabaseClient, store: Store, deadline: number) 
       .eq('store_id', store.id).is('vendite', null).order('creato_at', { ascending: false }).limit(30);
     if (error) throw new Error(`Ordini senza vendite: ${error.message}`);
     if (!ordini?.length) break;
-    for (let i = 0; i < ordini.length && Date.now() < deadline; i += VENDITE_BLOCCO) {
-      const blocco = ordini.slice(i, i + VENDITE_BLOCCO);
-      const data = await gql(store, token, { ids: blocco.map((o) => o.shopify_id) }, VENDITE_QUERY);
-      for (const o of blocco) {
-        // deno-lint-ignore no-explicit-any
-        const n = (data.nodes || []).find((x: any) => x?.id === o.shopify_id);
-        // Ordine più vecchio di 60 giorni: Shopify non lo dà più (manca read_all_orders).
-        // Si tiene il totale nel giorno dell'ordine, segnato come stimato.
-        // deno-lint-ignore no-explicit-any
-        const vendite = !n ? (o.annullato_at ? [] : [{ at: o.creato_at, importo: Number(o.totale || 0), stimato: true }])
-          // deno-lint-ignore no-explicit-any
-          : (n.agreements?.nodes || []).map((a: any) => ({
-            at: a.happenedAt,
-            // deno-lint-ignore no-explicit-any
-            importo: Math.round((a.sales?.nodes || []).filter((x: any) => x.lineType !== 'GIFT_CARD')
-              // deno-lint-ignore no-explicit-any
-              .reduce((s: number, x: any) => s + Number(x.totalAmount?.shopMoney?.amount || 0), 0) * 100) / 100,
-          })).filter((v: { importo: number }) => v.importo !== 0);
-        const { error: e } = await db.from('shopify_orders').update({ vendite }).eq('id', o.id);
-        if (e) throw new Error(`Salvataggio vendite: ${e.message}`);
-        fatti++;
-      }
+    for (const o of ordini) {
+      if (Date.now() >= deadline) break;
+      const letti = await venditeOrdine(store, token, o.shopify_id);
+      // Movimenti non leggibili: si tiene il totale nel giorno dell'ordine, segnato come stimato
+      const vendite = letti ?? (o.annullato_at ? [] : [{ at: o.creato_at, importo: Number(o.totale || 0), stimato: true }]);
+      const { error: e } = await db.from('shopify_orders').update({ vendite }).eq('id', o.id);
+      if (e) throw new Error(`Salvataggio vendite: ${e.message}`);
+      fatti++;
     }
   }
   return fatti;
