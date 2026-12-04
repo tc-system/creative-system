@@ -2634,6 +2634,7 @@ async function submitOrderForm() {
     saved = true;
     ofPendingFromPhoto(payload.orderModule.rows, orderId);
     syncMerceArrivo(orderId).catch(e => console.error('[arrivo]', e));
+    Pulsanti.archivioDiretto(orderId, true).catch(e => console.error('[archivio diretto]', e));
   } catch(e) {
     console.error('[submit]', e);
     showToast('Ordine non salvato: ' + ofSaveErrorText(e), 'error');
