@@ -81,6 +81,8 @@ const PULSANTI_DEFAULT = () => [
   { id: 'spedito',             nome: 'Evaso',    colonna: 'spedizione',  ruolo: 'evade',        collegamento: '',          mostra: 'sempre' },
 ];
 const PULSANTI_FISSI = new Set(PULSANTI_DEFAULT().map(p => p.id));
+// Tag degli ordini che, lavorati, vanno subito in Archivio invece che in Evasione (deciso 2026-12-04)
+const ARCHIVIO_DIRETTO = new Set(['Salvatore']);
 
 const Pulsanti = {
   // ── Memoria dei calcoli ──
@@ -351,6 +353,16 @@ const Pulsanti = {
       await TCFactory.updateOrder(orderId, { paymentDone: false, paymentDate: null });
       await TCFactory.setArchived(orderId, false);
     }
+    await this.archivioDiretto(orderId);
+  },
+  // Ordini coi tag di ARCHIVIO_DIRETTO (es. Salvatore): lavorati (lavorazione chiusa con gli obbligatori)
+  // vanno subito in Archivio, senza passare da Evasione; tolta la spunta tornano fuori
+  async archivioDiretto(orderId) {
+    const o = TCFactory.getOrderById(orderId);
+    if (!o || !(o.tags || []).some(t => ARCHIVIO_DIRETTO.has(t))) return;
+    const lavorato = this.chiusa(o) && this.obbligatoriOk(o);
+    if (lavorato && !o.archived) await TCFactory.setArchived(orderId, true);
+    else if (!lavorato && o.archived && !this.isEvaso(o)) await TCFactory.setArchived(orderId, false);
   },
   // Pulsante che usa una certa fase dell'ordine (per il vecchio toggleStageInline)
   byStage(stageId) { return this.all().find(p => this.stageId(p) === stageId) || null; },
@@ -369,6 +381,7 @@ const Pulsanti = {
     const wasPaid = !!o.paymentDone, wasEvaso = this.isEvaso(o);
     await this.set(orderId, p, true);
     if (!wasEvaso && wasPaid && this.isEvaso(TCFactory.getOrderById(orderId))) await TCFactory.setArchived(orderId, true);
+    await this.archivioDiretto(orderId);
     return this.nome(p);
   },
 };
