@@ -387,6 +387,7 @@ function renderOrderList() {
         }).join('')}
         <div class="orc-evasione orc-hdr">Evasione</div>
         <div class="orc-payment orc-hdr">Pagamento</div>
+        <div class="orc-archivio orc-hdr" aria-label="Archivia"></div>
       </div>`;
 
   document.getElementById('orderlist-root').innerHTML = `
@@ -615,14 +616,17 @@ function renderOrderRow(o) {
   // Pulsanti di avanzamento, una colonna per etichetta (Impostazioni → Pulsanti ordine, js/pulsanti.js)
   const section = AppState.searchQuery.trim() ? AppState.sectionOf?.get(o.id) : '';
 
-  // Evasione: scatola (verde se evaso) o camioncino col tracking, archivia, numero di tracking
+  // Ultima colonna, dopo il pagamento: archivia / riporta tra gli attivi
+  const archivioCell = `<div class="orc-archivio">
+      <button type="button" class="evas-arch ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
+        title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(15) : Icons.archive(15)}</button>
+    </div>`;
+  // Evasione: scatola (verde se evaso) o camioncino col tracking, numero di tracking
   const evaso = isEvasoOrdine(o), trk = TrackingOrdini.numeroDi(o), trkAuto = !!o.stages?.tracking?.auto;
   const evasioneCell = `<div class="orc-evasione">
       <div class="evas-tasti">
         <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
           title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
-        <button type="button" class="evas-arch ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
-          title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(15) : Icons.archive(15)}</button>
       </div>
       <button type="button" class="evas-trk ${trk ? 'has' : ''}" onclick="event.stopPropagation();trackingClick('${o.id}')"
         title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS — clic per cambiarlo' : 'Clic per cambiarlo') : 'Aggiungi il numero di tracking'}">${trk ? escapeHtml(trk) : '+ Tracking'}</button>
@@ -642,6 +646,7 @@ function renderOrderRow(o) {
         ${gruppiCells}
         ${evasioneCell}
         ${paymentCell}
+        ${archivioCell}
       </div>
     </div>`;
 }
