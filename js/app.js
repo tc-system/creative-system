@@ -237,15 +237,13 @@ function toggleTagFilter(tag) {
 }
 
 function renderOrderList() {
-  // Niente più schede Attivi / Evasione / Da riscuotere: tutti gli ordini non archiviati sono nella
-  // lista; l'evasione è la colonna EVASIONE, l'archivio è la box quadrata in fondo alle lavorazioni.
+  // Niente più schede Attivi / Evasione / Da riscuotere. Tutti = ordini attivi (non evasi, non
+  // archiviati); Archivio (box quadrata in fondo alle lavorazioni) = archiviati + evasi, pagati o no.
   if (AppState.view !== 'archived') AppState.view = 'active';
-  const nArchived = TCFactory.getArchivedOrders().length;
+  const nArchived = ordiniArchivio().length;
   if (typeof TrackingOrdini !== 'undefined') TrackingOrdini.controlla();
 
-  let source = AppState.view === 'archived'
-    ? TCFactory.getArchivedOrders()
-    : TCFactory.getOrders().filter(o => !o.deletedAt && !o.archived);
+  let source = AppState.view === 'archived' ? ordiniArchivio() : ordiniAttivi();
 
   // Filtro archivio
   if (AppState.view === 'archived' && AppState.filterArchive !== 'all') {
@@ -263,7 +261,7 @@ function renderOrderList() {
         || (o.createdBy || '').toLowerCase().includes(q) || clientOf(o).toLowerCase().includes(q) || TCFactory.orderCode(o).includes(q))
     : source;
   // Scheda di ogni ordine, mostrata accanto al nome nei risultati della ricerca
-  AppState.sectionOf = q ? new Map(TCFactory.getArchivedOrders().map(o => [o.id, 'Archivio'])) : null;
+  AppState.sectionOf = q ? new Map(ordiniArchivio().map(o => [o.id, 'Archivio'])) : null;
 
   // Chi ha inserito almeno un ordine: il filtro compare solo se il dato esiste
   const creators = [...new Set(TCFactory.getOrders().filter(o => !o.deletedAt && o.createdBy).map(o => o.createdBy))]
@@ -300,7 +298,7 @@ function renderOrderList() {
   const archOn = AppState.view === 'archived';
   const lavBoxRow = `<div class="lav-boxes-wrap">
     <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
-      ${lavBox('', 'Tutti', 'Ordini', archOn ? TCFactory.getOrders().filter(o => !o.deletedAt && !o.archived).length : lavTotale)}
+      ${lavBox('', 'Tutti', 'Ordini', archOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
     </div>
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
@@ -452,6 +450,10 @@ function groupedRows(sorted, view) {
 }
 
 function setLavFilter(key) { AppState.filterLav = AppState.filterLav === key ? '' : key; renderOrderList(); }
+// Attivi = non evasi e non archiviati; Archivio = archiviati o evasi (pagati o no)
+const inArchivio = (o) => !!o.archived || isEvasoOrdine(o);
+const ordiniAttivi = () => TCFactory.getOrders().filter(o => !o.deletedAt && !inArchivio(o));
+const ordiniArchivio = () => TCFactory.getOrders().filter(o => !o.deletedAt && inArchivio(o));
 // Tutti: lista completa (esce anche dall'archivio)
 function setOrdiniTutti() { AppState.filterLav = ''; AppState.view = 'active'; renderOrderList(); }
 function setOrdiniArchivio() { AppState.view = AppState.view === 'archived' ? 'active' : 'archived'; renderOrderList(); }
@@ -491,7 +493,7 @@ async function evasioneClick(id) {
   const o = TCFactory.getOrderById(id);
   if (!o) return;
   try {
-    if (!isEvasoOrdine(o)) await setEvasoOrdine(id, true);
+    if (!isEvasoOrdine(o)) { await setEvasoOrdine(id, true); if (AppState.view !== 'archived') showToast(`${o.nome}: evaso, ora è nell'Archivio`); }
     else {
       const t = TrackingOrdini.numeroDi(o);
       if (!(await uiConfirm(`Togliere «evaso» da ${o.nome}?${t ? `\n\nSi toglie anche il tracking ${t}.` : ''}`, { ok: 'Togli' }))) return;
@@ -515,12 +517,24 @@ async function trackingClick(id) {
   catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
   renderApp();
 }
+// Archivia / riporta tra gli attivi. Un ordine evaso torna attivo solo togliendo l'evaso (e il tracking).
 async function archivioClick(id) {
   const o = TCFactory.getOrderById(id);
   if (!o) return;
   try {
-    await TCFactory.setArchived(id, !o.archived);
-    showToast(o.archived ? `${o.nome}: tolto dall'archivio` : `${o.nome}: archiviato`);
+    if (!inArchivio(o)) {
+      await TCFactory.setArchived(id, true);
+      showToast(`${o.nome}: archiviato`);
+    } else {
+      if (isEvasoOrdine(o)) {
+        const t = TrackingOrdini.numeroDi(o);
+        if (!(await uiConfirm(`Riportare ${o.nome} tra gli ordini attivi?\n\nSi toglie anche «evaso»${t ? ` e il tracking ${t}` : ''}.`, { ok: 'Riporta' }))) return;
+        await setTrackingOrdine(id, '');
+        await setEvasoOrdine(id, false);
+      }
+      if (TCFactory.getOrderById(id)?.archived) await TCFactory.setArchived(id, false);
+      showToast(`${o.nome}: di nuovo tra gli attivi`);
+    }
   } catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
   renderApp();
 }
@@ -607,8 +621,8 @@ function renderOrderRow(o) {
       <div class="evas-tasti">
         <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
           title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
-        <button type="button" class="evas-arch ${o.archived ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
-          title="${o.archived ? 'Togli dall\'archivio' : 'Archivia'}" aria-label="${o.archived ? 'Togli dall\'archivio' : 'Archivia'}">${o.archived ? Icons.archiveRestore(15) : Icons.archive(15)}</button>
+        <button type="button" class="evas-arch ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
+          title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(15) : Icons.archive(15)}</button>
       </div>
       <button type="button" class="evas-trk ${trk ? 'has' : ''}" onclick="event.stopPropagation();trackingClick('${o.id}')"
         title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS — clic per cambiarlo' : 'Clic per cambiarlo') : 'Aggiungi il numero di tracking'}">${trk ? escapeHtml(trk) : '+ Tracking'}</button>
