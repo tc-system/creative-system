@@ -81,6 +81,8 @@ const PULSANTI_DEFAULT = () => [
   { id: 'spedito',             nome: 'Evaso',    colonna: 'spedizione',  ruolo: 'evade',        collegamento: '',          mostra: 'sempre' },
 ];
 const PULSANTI_FISSI = new Set(PULSANTI_DEFAULT().map(p => p.id));
+// Tag degli ordini che, lavorati, vanno subito in Archivio invece che in Evasione (deciso 2026-12-04)
+const ARCHIVIO_DIRETTO = new Set(['Salvatore']);
 
 const Pulsanti = {
   // ── Memoria dei calcoli ──
@@ -358,6 +360,18 @@ const Pulsanti = {
       await TCFactory.updateOrder(orderId, { paymentDone: false, paymentDate: null });
       await TCFactory.setArchived(orderId, false);
     }
+    await this.archivioDiretto(orderId);
+  },
+  // Ordini coi tag di ARCHIVIO_DIRETTO (es. Salvatore): lavorati (lavorazione chiusa con gli obbligatori)
+  // vanno subito in Archivio, senza passare da Evasione; tolta la spunta tornano fuori
+  // Anche i neutri (senza lavorazione), che altrimenti andrebbero dritti in Evasione.
+  // soloArchivia: dal salvataggio dell'ordine si archivia soltanto, non si tira mai fuori dall'Archivio
+  async archivioDiretto(orderId, soloArchivia = false) {
+    const o = TCFactory.getOrderById(orderId);
+    if (!o || o.deletedAt || !(o.tags || []).some(t => ARCHIVIO_DIRETTO.has(t))) return;
+    const lavorato = TCFactory.isNeutro(o) || (this.chiusa(o) && this.obbligatoriOk(o));
+    if (lavorato && !o.archived) await TCFactory.setArchived(orderId, true);
+    else if (!soloArchivia && !lavorato && o.archived && !this.isEvaso(o)) await TCFactory.setArchived(orderId, false);
   },
   // Pulsante che usa una certa fase dell'ordine (per il vecchio toggleStageInline)
   byStage(stageId) { return this.all().find(p => this.stageId(p) === stageId) || null; },
@@ -376,6 +390,7 @@ const Pulsanti = {
     const wasPaid = !!o.paymentDone, wasEvaso = this.isEvaso(o);
     await this.set(orderId, p, true);
     if (!wasEvaso && wasPaid && this.isEvaso(TCFactory.getOrderById(orderId))) await TCFactory.setArchived(orderId, true);
+    await this.archivioDiretto(orderId);
     return this.nome(p);
   },
 };
