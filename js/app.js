@@ -242,6 +242,7 @@ function renderOrderList() {
   if (AppState.view !== 'archived') AppState.view = 'active';
   const nArchived = ordiniArchivio().length;
   if (typeof TrackingOrdini !== 'undefined') TrackingOrdini.controlla();
+  if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
 
   let source = AppState.view === 'archived' ? ordiniArchivio() : ordiniAttivi();
 
@@ -612,7 +613,12 @@ function renderOrderRow(o) {
   const scadenzaCell = `<div class="orc-deadline">${dl
     ? `<span class="deadline-date">${TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</span>`
     : '<span style="color:var(--text-muted);">—</span>'}</div>`;
-  const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}</div>`;
+  // Bozze (PDF dal NAS): maglietta cliccabile se ci sono, grigia altrimenti
+  const nBozze = BozzeOrdini.di(o.id).length;
+  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn" ${nBozze ? '' : 'disabled'}
+      onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
+      aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
+  const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
 
   // Pulsanti di avanzamento, una colonna per etichetta (Impostazioni → Pulsanti ordine, js/pulsanti.js)
   const section = AppState.searchQuery.trim() ? AppState.sectionOf?.get(o.id) : '';
@@ -3664,6 +3670,7 @@ const Icons = {
   paperclip: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`,
   archive: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`,
   archiveRestore: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><path d="M9 13l3-3 3 3"/><line x1="12" y1="10" x2="12" y2="17"/></svg>`,
+  maglietta: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`,
   pacco: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/><line x1="7.5" y1="5.5" x2="16.5" y2="10.5"/></svg>`,
   truck: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
   trash: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>`,

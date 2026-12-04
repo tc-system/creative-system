@@ -837,4 +837,14 @@ html.dark .pay-data { color: #4ADE80; }
 .list-shell .order-row-item { padding-left: 12px; padding-right: 12px; }
 .list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { letter-spacing: 0.04em !important; }
 .list-shell .orc-pills .stage-pill { padding-left: 10px; padding-right: 10px; }
-.evas-trk { width: 116px; }
+.evas-trk { width: 106px; }
+
+/* Colonna ORDINE: maglietta delle bozze (colorata se ci sono, grigia e ferma se no) */
+.file-quick-btn.bozze-btn { color: #2563EB; }
+html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
+.file-quick-btn.bozze-btn:disabled { color: var(--text-muted); opacity: 0.4; cursor: default; box-shadow: none; transform: none; }
+.file-quick-btn.bozze-btn:disabled:hover { border-color: var(--border); background: none; }
+/* Tastini della colonna ORDINE un filo più compatti (ora sono fino a quattro) */
+.list-shell .orc-files { gap: 4px; }
+.list-shell .orc-files .file-quick-btn { min-width: 34px; min-height: 34px; padding: 5px 6px; font-size: 1.05rem; display: inline-flex; align-items: center; justify-content: center; }
+.list-shell .orc-tag { padding: 5px 9px; }

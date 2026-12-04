@@ -150,12 +150,12 @@ const Pulsanti = {
     return `grid-template-columns: ${this._cols(n ? Array(n).fill('max-content') : [], 'max-content')};`;
   },
   // Dopo le etichette: Evasione (scatola/camioncino, tracking), Pagamento e Archivia
-  _cols(gruppi, ordine = '62px') { return ['160px', '130px', '128px', '112px', ordine, ...gruppi, '182px', '150px', '62px'].join(' '); },
+  _cols(gruppi, ordine = '62px') { return ['150px', '138px', '128px', '108px', ordine, ...gruppi, '170px', '150px', '62px'].join(' '); },
   // Colonne finali elastiche: ognuna parte dalla sua larghezza minima e si divide lo spazio libero
   // dello schermo (il nome ne prende di più), così sugli schermi grandi la riga usa tutta la larghezza.
   _colsFluide(gruppi, ordine) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
-    return [fr(160, 2.4), fr(130, 1.3), fr(128, 0.9), fr(112, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(182, 0.8), fr(150, 0.8), '62px'].join(' ');
+    return [fr(150, 2.4), fr(138, 1.3), fr(128, 0.9), fr(108, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), '62px'].join(' ');
   },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
