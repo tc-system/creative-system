@@ -794,12 +794,17 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 .evas-btn.done { background: #22c55e; color: #fff; box-shadow: 0 1px 2px rgba(21, 128, 61, 0.2), 0 6px 14px -6px rgba(21, 128, 61, 0.6); }
 .evas-arch.on { background: var(--lq-pill-active); color: var(--lq-pill-active-fg); }
 .evas-trk {
-  border: none; background: none; padding: 0; cursor: pointer; white-space: nowrap;
-  font-size: 0.7rem; font-weight: 700; color: var(--text-muted); text-decoration: underline dotted; text-underline-offset: 3px;
+  width: 128px; height: 34px; padding: 0 10px; border: none; border-radius: 10px; corner-shape: squircle;
+  font-family: inherit; font-size: 0.84rem; font-weight: 800; letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
+  text-transform: uppercase; color: var(--text-primary); background: var(--bg-card);
+  box-shadow: inset 0 0 0 1.5px var(--border), inset 0 1px 2px rgba(34, 44, 80, 0.08);
+  transition: box-shadow .2s, background-color .2s;
 }
-.evas-trk.has { font-size: 0.74rem; font-weight: 800; color: #15803D; text-decoration: none; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.evas-trk::placeholder { color: var(--text-muted); font-weight: 600; text-transform: none; letter-spacing: 0; }
+.evas-trk:hover { box-shadow: inset 0 0 0 1.5px var(--text-muted); }
+.evas-trk:focus { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ink, #2F6FCB), 0 0 0 3px color-mix(in srgb, var(--accent, #8DB6F0) 40%, transparent); }
+.evas-trk.has { color: #15803D; background: color-mix(in srgb, #22c55e 10%, var(--bg-card)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #22c55e 45%, transparent); }
 html.dark .evas-trk.has { color: #4ADE80; }
-.evas-trk:hover { color: var(--text-primary); }
 
 /* Intestazioni delle colonne della lista ordini: tutte maiuscole */
 .list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { text-transform: uppercase !important; letter-spacing: 0.06em !important; }
@@ -818,6 +823,18 @@ html.dark .evas-trk.has { color: #4ADE80; }
 .pay-cifra { font-size: 0.92rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pay-data { font-size: 0.68rem; font-weight: 700; color: #15803D; }
 html.dark .pay-data { color: #4ADE80; }
-.orc-archivio .evas-arch { width: 40px; height: 40px; border-radius: 13px; }
+.arch-btn {
+  width: 54px; height: 48px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: none; border-radius: 14px; corner-shape: squircle; cursor: pointer; color: var(--text-secondary);
+  background: repeating-linear-gradient(135deg, var(--bg-secondary) 0 6px, var(--bg-card) 6px 12px);
+  box-shadow: inset 0 0 0 1.5px var(--border), var(--shadow-sm);
+  transition: transform .15s, box-shadow .2s, background-color .2s, color .2s;
+}
+.arch-btn span { font-size: 0.56rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+.arch-btn:hover { transform: translateY(-1px); color: var(--text-primary); box-shadow: inset 0 0 0 1.5px var(--text-muted), var(--shadow-md); }
+.arch-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.arch-btn.on { background: var(--lq-pill-active); color: var(--lq-pill-active-fg); box-shadow: 0 8px 16px -8px rgba(34, 38, 44, 0.7); }
 .list-shell .order-row-item { padding-left: 12px; padding-right: 12px; }
 .list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { letter-spacing: 0.04em !important; }
+.list-shell .orc-pills .stage-pill { padding-left: 10px; padding-right: 10px; }
+.evas-trk { width: 116px; }

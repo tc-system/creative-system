@@ -505,17 +505,16 @@ async function evasioneClick(id) {
   } catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
   renderApp();
 }
-async function trackingClick(id) {
+// Campo tracking nella riga: Invio o uscita dal campo salvano; vuoto toglie il tracking
+async function trackingInput(id, valore) {
   const o = TCFactory.getOrderById(id);
   if (!o) return;
-  const cur = TrackingOrdini.numeroDi(o);
-  const v = await uiPrompt(cur ? 'Numero di tracking (lascia vuoto per toglierlo)' : 'Numero di tracking: l\'ordine diventa evaso',
-    { title: o.nome, value: cur, placeholder: 'es. LU660935082', ok: 'Salva' });
-  if (v == null) return;
-  const n = String(v).trim().toUpperCase().replace(/\s+/g, '');
-  if (n === cur) return;
-  try { await setTrackingOrdine(id, n); }
-  catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
+  const n = String(valore || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (n === TrackingOrdini.numeroDi(o)) return renderApp();
+  try {
+    await setTrackingOrdine(id, n);
+    if (n && AppState.view !== 'archived') showToast(`${o.nome}: tracking salvato, ora è nell'Archivio`);
+  } catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
   renderApp();
 }
 // Archivia / riporta tra gli attivi. Un ordine evaso torna attivo solo togliendo l'evaso (e il tracking).
@@ -621,8 +620,8 @@ function renderOrderRow(o) {
 
   // Ultima colonna, dopo il pagamento: archivia / riporta tra gli attivi
   const archivioCell = `<div class="orc-archivio">
-      <button type="button" class="evas-arch ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
-        title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(20) : Icons.archive(20)}</button>
+      <button type="button" class="arch-btn ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
+        title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(18) : Icons.archive(18)}<span>${inArchivio(o) ? 'Riporta' : 'Archivia'}</span></button>
     </div>`;
   // Evasione: scatola (verde se evaso) o camioncino col tracking, numero di tracking
   const evaso = isEvasoOrdine(o), trk = TrackingOrdini.numeroDi(o), trkAuto = !!o.stages?.tracking?.auto;
@@ -631,8 +630,10 @@ function renderOrderRow(o) {
         <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
           title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
       </div>
-      <button type="button" class="evas-trk ${trk ? 'has' : ''}" onclick="event.stopPropagation();trackingClick('${o.id}')"
-        title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS — clic per cambiarlo' : 'Clic per cambiarlo') : 'Aggiungi il numero di tracking'}">${trk ? escapeHtml(trk) : '+ Tracking'}</button>
+      <input type="text" class="evas-trk ${trk ? 'has' : ''}" value="${escapeHtml(trk)}" placeholder="Tracking" maxlength="40" spellcheck="false" autocomplete="off"
+        aria-label="Numero di tracking di ${escapeHtml(o.nome)}" title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS' : 'Numero di tracking') : 'Scrivi il numero di tracking: l\'ordine diventa evaso'}"
+        onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
+        onchange="trackingInput('${o.id}', this.value)">
     </div>`;
   const gruppiCells = Pulsanti.gruppiVista(view).map(g =>
     `<div class="orc-lav orc-pills orc-gruppo">${pulsantiPills(o, g.id)}</div>`).join('');
