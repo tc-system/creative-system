@@ -488,8 +488,8 @@ function renderOrderRow(o) {
   const tagPills = o.tags.slice(0, 3).map(t => {
     const c = TCFactory.getTagColor(t);
     const active = AppState.filterTags.includes(t);
-    return `<button class="chip chip-btn" onclick="event.stopPropagation();toggleTagFilter('${escapeHtml(t)}')"
-      style="background:${active ? c : `color-mix(in srgb, ${c} 14%, transparent)`};color:${active ? '#fff' : c};padding:2px 6px;cursor:pointer;font-size:0.68rem;">
+    return `<button class="chip chip-btn orc-tag" onclick="event.stopPropagation();toggleTagFilter('${escapeHtml(t)}')"
+      style="background:${active ? c : `color-mix(in srgb, ${c} 14%, transparent)`};color:${active ? '#fff' : c};--tag:${c};">
       <span class="chip-dot" style="background:${active ? '#fff' : c};"></span>${escapeHtml(t)}
     </button>`;
   }).join('');
