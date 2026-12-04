@@ -1061,18 +1061,22 @@ def conferma_pdf(temporaneo, finale, pagine_attese):
     return len(PdfReader(str(finale)).pages) == pagine_attese
 
 
+def inizio_settimana(oggi):
+    """Lunedì della settimana di oggi: la pulizia cancella tutto quello che viene prima."""
+    return oggi - dt.timedelta(days=oggi.weekday())
+
+
 def pulisci(base, oggi, reg):
-    """Pulizia della domenica sera: tocca solo le cartelle con il nome a data e tiene l'ultima."""
+    """Pulizia della domenica sera: tocca solo le cartelle con il nome a data e cancella quelle delle
+    settimane precedenti (domenica 6/12 cancella fino al 29/11 compreso, tiene dal 30/11 al 6/12)."""
     cancellate = 0
     if not base.is_dir():
         reg.scrivi('Cartella non trovata: niente da cancellare')
         return cancellate
+    limite = inizio_settimana(oggi).isoformat()
     cartelle = [p for p in sorted(base.iterdir())
-                if not p.is_symlink() and p.is_dir() and re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.name)]
-    # L'ultima generazione (di solito il venerdì) si stampa ancora il lunedì: resta fino alla pulizia successiva
-    if cartelle:
-        reg.scrivi(f'{oggi} pulizia: {cartelle[-1].name} tenuta, è l\'ultima generata')
-        cartelle = cartelle[:-1]
+                if not p.is_symlink() and p.is_dir() and re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.name) and p.name < limite]
+    reg.scrivi(f'{oggi} pulizia: si tengono le cartelle dal {limite} in poi')
     for p in cartelle:
         # La libreria DTF (grafiche, bandiere, mappa) non si cancella mai, anche se qualcuno la sposta in una cartella con la data
         if any(x.name in (CARTELLA_PROTETTA, 'mappa-prodotti.csv') for x in p.rglob('*')):
@@ -1108,8 +1112,8 @@ def main():
             # Stessa regola nella scheda "File del mattino" del gestionale
             stato = 'ok'
             try:
-                g = chiama_file_mattino('pulisci')
-                reg.scrivi(f"Gestionale: tenuta {g['tenuta'] or 'nessuna'}, cancellate {', '.join(g['cancellate']) or 'nessuna'}")
+                g = chiama_file_mattino('pulisci', prima_del=inizio_settimana(dt.datetime.now(ROMA).date()).isoformat())
+                reg.scrivi(f"Gestionale: tenute dal {g['tenuta']}, cancellate {', '.join(g['cancellate']) or 'nessuna'}")
             except Exception as e:
                 reg.scrivi(f'ATTENZIONE: pulizia dei file nel gestionale non riuscita ({type(e).__name__}: {str(e)[:120]})')
                 stato = 'errore'

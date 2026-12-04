@@ -4,8 +4,8 @@
 // 'automazione_mattino_key') chiede qui
 //   { chiave, azione: 'carica', percorsi: ['2026-11-16/DDT.pdf', ...] } → un link di caricamento per file
 //   { chiave, azione: 'scarica', percorso } → link per scaricare (agente di stampa, automazioni/stampa)
-//   { chiave, azione: 'pulisci' } → cancella le cartelle dei giorni, tranne l'ultima (come sul Mac in sede),
-//       anche dentro prova-server/
+//   { chiave, azione: 'pulisci', prima_del: 'AAAA-MM-GG' } → cancella le cartelle dei giorni delle settimane
+//       precedenti (prima del lunedì della settimana in corso, come sul Mac in sede), anche dentro prova-server/
 //   { chiave, azione: 'libreria' } → elenco della libreria DTF (bucket dtf-libreria) con peso, data e link
 //       per scaricarla: la usa il server del mattino, che non ha la cartella del Mac in sede (sql/dtf-libreria.sql)
 //   { chiave, azione: 'bozze-carica', percorsi: ['00411/ab12cd34-fronte.jpg', ...] } → link di caricamento nel bucket
@@ -50,13 +50,18 @@ async function elenca(prefisso: string, bucket = BUCKET): Promise<Voce[]> {
   }
 }
 
-// Le cartelle dei giorni di una radice ('' o prova-server), tranne l'ultima generata
-async function pulisci(radice: string) {
+// Lunedì della settimana in corso (ora italiana)
+function inizioSettimana(): string {
+  const oggi = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Rome' }));
+  oggi.setDate(oggi.getDate() - ((oggi.getDay() + 6) % 7));
+  return `${oggi.getFullYear()}-${String(oggi.getMonth() + 1).padStart(2, '0')}-${String(oggi.getDate()).padStart(2, '0')}`;
+}
+
+// Le cartelle dei giorni di una radice ('' o prova-server) prima di `limite`: domenica 6/12 cancella fino al 29/11
+async function pulisci(radice: string, limite: string) {
   const { data, error } = await db.storage.from(BUCKET).list(radice, { limit: 1000 });
   if (error) throw error;
-  const giorni = (data || []).filter(x => !x.id && GIORNO.test(x.name)).map(x => x.name).sort();
-  // L'ultima generazione (di solito il venerdì) si stampa ancora il lunedì
-  const tenuta = giorni.pop() ?? null;
+  const giorni = (data || []).filter(x => !x.id && GIORNO.test(x.name) && x.name < limite).map(x => x.name).sort();
   const cancellate: string[] = [];
   for (const g of giorni) {
     const cartella = radice ? `${radice}/${g}` : g;
@@ -68,7 +73,7 @@ async function pulisci(radice: string) {
     await db.from('file_mattino_stampe').delete().like('percorso', `${cartella}/%`);
     cancellate.push(cartella);
   }
-  return { tenuta, cancellate };
+  return { cancellate };
 }
 
 Deno.serve(async (req) => {
@@ -104,9 +109,11 @@ Deno.serve(async (req) => {
 
   if (body.azione === 'pulisci') {
     try {
-      const veri = await pulisci('');
-      const prova = await pulisci(PROVA);
-      return reply({ success: true, tenuta: veri.tenuta, cancellate: [...veri.cancellate, ...prova.cancellate] });
+      const p = (body as { prima_del?: unknown }).prima_del;
+      const limite = typeof p === 'string' && GIORNO.test(p) ? p : inizioSettimana();
+      const veri = await pulisci('', limite);
+      const prova = await pulisci(PROVA, limite);
+      return reply({ success: true, tenuta: limite, cancellate: [...veri.cancellate, ...prova.cancellate] });
     } catch (e) {
       return fail((e as Error).message, 500);
     }
