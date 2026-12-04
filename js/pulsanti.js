@@ -149,12 +149,13 @@ const Pulsanti = {
     const n = this.gruppiVista(view).length;
     return `grid-template-columns: ${this._cols(n ? Array(n).fill('max-content') : [], 'max-content')};`;
   },
-  _cols(gruppi, ordine = '62px') { return ['200px', '150px', '112px', '104px', ordine, ...gruppi, '90px'].join(' '); },
+  // Dopo le etichette: Evasione (scatola/camioncino, archivia, tracking) e Pagamento
+  _cols(gruppi, ordine = '62px') { return ['200px', '150px', '112px', '104px', ordine, ...gruppi, '130px', '90px'].join(' '); },
   // Colonne finali elastiche: ognuna parte dalla sua larghezza minima e si divide lo spazio libero
   // dello schermo (il nome ne prende di più), così sugli schermi grandi la riga usa tutta la larghezza.
   _colsFluide(gruppi, ordine) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
-    return [fr(200, 2.4), fr(150, 1.3), fr(112, 0.9), fr(104, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(90, 0.8)].join(' ');
+    return [fr(200, 2.4), fr(150, 1.3), fr(112, 0.9), fr(104, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(130, 0.8), fr(90, 0.8)].join(' ');
   },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)

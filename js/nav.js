@@ -157,7 +157,7 @@ function renderCurrentView() {
 
 function navBadges() {
   return {
-    ordini:  TCFactory.getActiveOrders().length,
+    ordini:  TCFactory.getOrders().filter(o => !o.deletedAt && !o.archived && !isEvasoOrdine(o)).length,   // ancora da evadere
     cestino: TCFactory.getTrashedOrders().length,
     tasks: Ctrl.badge,                                       // miei task ancora aperti fino a oggi
     comunicazione: Comun.badge,                              // mail e messaggi social da leggere dei negozi
