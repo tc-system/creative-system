@@ -319,11 +319,10 @@ function renderOrderList() {
 
   const cmp = AppState.sortKey === 'scadenza' ? cmpScadenza : cmpDate;
   const dir = AppState.sortDir === 'desc' ? -1 : 1;
-  // In cima gli ordini rossi (urgenti) con una deadline, dal più vicino alla scadenza; poi il resto nell'ordine scelto
-  const rossoConDeadline = (o) => !!o.deadline && isUrgentOrder(o);
-  const sorted = [...filtered].sort((a, b) =>
-    (rossoConDeadline(b) - rossoConDeadline(a))
-    || (rossoConDeadline(a) && rossoConDeadline(b) ? a.deadline.localeCompare(b.deadline) : dir * cmp(a, b)));
+  // Solo l'ordinamento scelto (gli urgenti si riconoscono dal rosso, non vengono più messi in cima);
+  // a parità, l'altro criterio
+  const cmp2 = AppState.sortKey === 'scadenza' ? cmpDate : cmpScadenza;
+  const sorted = [...filtered].sort((a, b) => dir * cmp(a, b) || cmp2(a, b));
 
   // Intestazione cliccabile con freccia del verso attuale
   const sortHdr = (key, label, cls) => {
