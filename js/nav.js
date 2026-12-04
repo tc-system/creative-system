@@ -24,7 +24,7 @@ const NAV_ITEMS = [
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
   { id: 'clienti',      label: 'Clienti',       subtitle: 'Anagrafica clienti',            icon: () => Icons.users(19) },
   { id: 'cassa',        label: 'Cassa',         subtitle: 'Incassi e pagamenti',           icon: () => Icons.wallet(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
-  { id: 'corrispettivi', label: 'Corrispettivi', subtitle: 'Incassi giornalieri e totale del mese per brand', icon: () => Icons.receipt(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
+  { id: 'corrispettivi', label: 'Corrispettivi', subtitle: 'Incassi giornalieri e totale del mese per brand', icon: () => Icons.receipt(19), allowed: () => TCAuth.canViewCorrispettivi(), note: 'Serve anche la gestione economica o il permesso Corrispettivi' },
   { id: 'impostazioni', label: 'Impostazioni',  subtitle: 'Preferenze, priorità, tag e staff', icon: () => Icons.settings(19) },
 ];
 
