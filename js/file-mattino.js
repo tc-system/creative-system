@@ -3,7 +3,7 @@
  *
  * DDT, file di stampa e fogli DTF che lo script del mattino carica ogni giorno nel bucket privato
  * file-mattino (AAAA-MM-GG/..., con la sottocartella DTF). Qui si elencano per giorno e si scaricano
- * con un link firmato. La pulizia della domenica tiene solo l'ultima cartella generata (sql/file-mattino.sql).
+ * con un link firmato. La pulizia della domenica cancella le cartelle delle settimane precedenti e tiene la settimana in corso (sql/file-mattino.sql).
  * Il DDT non si scarica: "Stampa" apre la finestra di stampa del browser. Gli altri file hanno "Scarica".
  * Entrambi segnano il file (file_mattino_stampe): il bottone diventa verde con data, ora e operatore,
  * e un nuovo clic chiede conferma.
