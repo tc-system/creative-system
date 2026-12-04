@@ -779,7 +779,7 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 @media (max-width: 700px) { .lav-box-archivio { width: 72px; height: 72px; } }
 
 /* ── Ordini: colonna EVASIONE ── */
-.orc-evasione { flex-direction: column; justify-content: center; align-items: flex-start !important; gap: 5px; }
+.orc-evasione { flex-direction: row; justify-content: flex-start; align-items: center !important; gap: 10px; }
 .evas-tasti { display: flex; align-items: center; gap: 6px; }
 .evas-btn, .evas-arch {
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border: none;
@@ -809,3 +809,15 @@ html.dark .evas-trk.has { color: #4ADE80; }
 .list-shell .order-row-grid > div { padding-left: 8px; padding-right: 8px; }
 .list-shell .orc-hdr { padding-left: 8px !important; padding-right: 8px !important; }
 .list-shell .order-row-grid > .orc-archivio { padding-right: 0; }
+
+/* Evasione e pagamento su una riga, centrati come gli altri pulsanti; archivia più grande */
+.orc-payment { flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 10px !important; }
+.pay-tasti { display: flex; gap: 4px; }
+.pay-tasti .stage-pill { font-size: 0.85rem !important; padding: 5px 9px !important; }
+.pay-importo { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.pay-cifra { font-size: 0.92rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pay-data { font-size: 0.68rem; font-weight: 700; color: #15803D; }
+html.dark .pay-data { color: #4ADE80; }
+.orc-archivio .evas-arch { width: 40px; height: 40px; border-radius: 13px; }
+.list-shell .order-row-item { padding-left: 12px; padding-right: 12px; }
+.list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { letter-spacing: 0.04em !important; }

@@ -592,9 +592,10 @@ function renderOrderRow(o) {
   const impColor = payDone ? '#22c55e' : (importo > 0 ? '#ef4444' : 'var(--text-muted)');
   const impStr   = importo > 0 ? `€ ${importo.toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2})}` : '';
 
+  // Pagamento su una riga: fattura, €, poi l'importo (grande) con la data del pagamento sotto
   const paymentCell = `
-    <div class="orc-payment" style="flex-direction:column;align-items:center;gap:3px;">
-      <div style="display:flex;gap:4px;">
+    <div class="orc-payment">
+      <div class="pay-tasti">
         <button class="stage-pill ${invConf?'done':''}"
           onclick="event.stopPropagation();toggleInvoiceConfirmed('${o.id}',${!invConf})"
           title="${invConf ? 'Fattura confermata' : 'Conferma fattura'}"
@@ -604,8 +605,10 @@ function renderOrderRow(o) {
           title="${payDone ? 'Pagato' : 'Segna come pagato'}"
           style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
-      ${impStr ? `<span style="font-size:0.68rem;font-weight:700;color:${impColor};white-space:nowrap;">${impStr}</span>` : ''}
-      ${payDone && payDate ? `<span style="font-size:0.6rem;color:#22c55e;">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
+      ${impStr || (payDone && payDate) ? `<div class="pay-importo">
+        ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
+        ${payDone && payDate ? `<span class="pay-data">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
+      </div>` : ''}
     </div>`;
 
   const scadenzaCell = `<div class="orc-deadline">${dl
@@ -619,7 +622,7 @@ function renderOrderRow(o) {
   // Ultima colonna, dopo il pagamento: archivia / riporta tra gli attivi
   const archivioCell = `<div class="orc-archivio">
       <button type="button" class="evas-arch ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
-        title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(15) : Icons.archive(15)}</button>
+        title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(20) : Icons.archive(20)}</button>
     </div>`;
   // Evasione: scatola (verde se evaso) o camioncino col tracking, numero di tracking
   const evaso = isEvasoOrdine(o), trk = TrackingOrdini.numeroDi(o), trkAuto = !!o.stages?.tracking?.auto;
