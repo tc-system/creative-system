@@ -357,12 +357,14 @@ const Pulsanti = {
   },
   // Ordini coi tag di ARCHIVIO_DIRETTO (es. Salvatore): lavorati (lavorazione chiusa con gli obbligatori)
   // vanno subito in Archivio, senza passare da Evasione; tolta la spunta tornano fuori
-  async archivioDiretto(orderId) {
+  // Anche i neutri (senza lavorazione), che altrimenti andrebbero dritti in Evasione.
+  // soloArchivia: dal salvataggio dell'ordine si archivia soltanto, non si tira mai fuori dall'Archivio
+  async archivioDiretto(orderId, soloArchivia = false) {
     const o = TCFactory.getOrderById(orderId);
-    if (!o || !(o.tags || []).some(t => ARCHIVIO_DIRETTO.has(t))) return;
-    const lavorato = this.chiusa(o) && this.obbligatoriOk(o);
+    if (!o || o.deletedAt || !(o.tags || []).some(t => ARCHIVIO_DIRETTO.has(t))) return;
+    const lavorato = TCFactory.isNeutro(o) || (this.chiusa(o) && this.obbligatoriOk(o));
     if (lavorato && !o.archived) await TCFactory.setArchived(orderId, true);
-    else if (!lavorato && o.archived && !this.isEvaso(o)) await TCFactory.setArchived(orderId, false);
+    else if (!soloArchivia && !lavorato && o.archived && !this.isEvaso(o)) await TCFactory.setArchived(orderId, false);
   },
   // Pulsante che usa una certa fase dell'ordine (per il vecchio toggleStageInline)
   byStage(stageId) { return this.all().find(p => this.stageId(p) === stageId) || null; },
