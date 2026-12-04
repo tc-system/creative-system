@@ -235,7 +235,6 @@ function toggleTagFilter(tag) {
   }
   renderOrderList();
 }
-function clearTagFilters() { AppState.filterTags = []; renderOrderList(); }
 
 function renderOrderList() {
   if (AppState.view === 'parziali') AppState.view = 'active';   // scheda Parziali tolta: i suoi ordini sono in Attivi
@@ -279,6 +278,7 @@ function renderOrderList() {
   if (AppState.filterCreator && !creators.includes(AppState.filterCreator)) AppState.filterCreator = '';
   if (AppState.filterCreator && !q) filtered = filtered.filter(o => o.createdBy === AppState.filterCreator);
 
+  const primaDeiTag = filtered;   // per il numero di ordini su ogni tag
   if (AppState.filterTags.length > 0 && !q) {
     filtered = filtered.filter(o => AppState.filterTags.every(t => o.tags.includes(t)));
   }
@@ -339,17 +339,20 @@ function renderOrderList() {
 
 
   const allTags = TCFactory.getTags();
+  // Tag come tasti grandi (sezioni): colore del tag, pieno quando è scelto. Il numero segue
+  // la scheda, l'autore e la box di lavorazione (non gli altri tag).
+  const perTag = lavSel ? primaDeiTag.filter(o => hasLav(o, lavSel)) : primaDeiTag;
+  const tagCount = (name) => perTag.filter(o => o.tags.includes(name)).length;
   const tagFilterRow = allTags.length > 0 ? `
-    <div style="padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-      <span style="font-size:0.72rem;color:var(--text-muted);font-weight:600;flex-shrink:0;">Tag:</span>
+    <div class="tag-sezioni" role="group" aria-label="Filtra per tag">
       ${allTags.map(t => {
         const active = AppState.filterTags.includes(t.name);
-        return `<button class="chip chip-btn" onclick="toggleTagFilter('${escapeHtml(t.name)}')"
-          style="background:${active ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`};color:${active ? '#fff' : t.color};cursor:pointer;">
-          <span class="chip-dot" style="background:${active ? '#fff' : t.color};"></span>${escapeHtml(t.name)}
+        const n = tagCount(t.name), off = !n && !active;
+        return `<button type="button" class="tag-sezione ${active ? 'active' : ''}" aria-pressed="${active}" ${off ? 'disabled title="Nessun ordine con questo tag qui"' : ''} onclick="toggleTagFilter('${escapeHtml(t.name)}')"
+          style="--tag:${t.color};">
+          <span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(t.name)}</span><span class="tag-sezione-n">${n}</span>
         </button>`;
       }).join('')}
-      ${AppState.filterTags.length > 0 ? `<button class="btn btn-ghost btn-sm" onclick="clearTagFilters()" style="font-size:0.72rem;">× rimuovi filtri</button>` : ''}
     </div>` : '';
 
   const archiveFilterRow = AppState.view === 'archived' ? `
