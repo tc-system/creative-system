@@ -14,6 +14,7 @@ const AppState = {
   sortDir: 'asc',
   groupBy: '',             // id dell'etichetta per cui raggruppare gli ordini ('' = nessun raggruppamento)          // 'asc' | 'desc' — si inverte cliccando l'intestazione della colonna
   filterTags: [],
+  filterLav: '',           // box di lavorazione scelta negli Ordini ('kind:id'; '' = Tutti)
   filterCreator: '',       // nickname di chi ha inserito l'ordine ('' = tutti)
   calYear: new Date().getFullYear(),
   calMonth: -1, // -1 = annual, 0-11 = specific month
@@ -282,6 +283,30 @@ function renderOrderList() {
     filtered = filtered.filter(o => AppState.filterTags.every(t => o.tags.includes(t)));
   }
 
+  // Box di lavorazione: Tutti + una per ogni lavorazione delle Impostazioni. Un ordine con più
+  // lavorazioni compare in ognuna. Il conteggio segue la scheda e i filtri di tag/autore.
+  const lavBoxes = [...getLavInterne().map(l => ({ kind: 'interne', ...l })), ...getLavEsterne().map(l => ({ kind: 'esterne', ...l }))]
+    .map(l => ({ ...l, key: `${l.kind}:${l.id}` }));
+  if (AppState.filterLav && !lavBoxes.some(l => l.key === AppState.filterLav)) AppState.filterLav = '';
+  const hasLav = (o, l) => orderLavTipi(o).some(t => t.kind === l.kind && t.id === l.id);
+  const lavCount = new Map(lavBoxes.map(l => [l.key, filtered.filter(o => hasLav(o, l)).length]));
+  const lavTotale = filtered.length;
+  const lavSel = !q && lavBoxes.find(l => l.key === AppState.filterLav);
+  if (lavSel) filtered = filtered.filter(o => hasLav(o, lavSel));
+  const lavBox = (key, nome, sotto, n) => {
+    const on = (AppState.filterLav || '') === key;
+    return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}"
+      onclick="setLavFilter('${escapeHtml(key)}')" title="${key ? `Solo gli ordini con ${escapeHtml(nome)}` : 'Tutti gli ordini della scheda'}">
+      <span class="lav-box-sotto">${sotto}</span>
+      <span class="lav-box-nome">${escapeHtml(nome)}</span>
+      <span class="lav-box-n">${n}</span>
+    </button>`;
+  };
+  const lavBoxRow = `<div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
+      ${lavBox('', 'Tutti', 'Ordini', lavTotale)}
+      ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
+    </div>`;
+
   // Data: dal più vecchio al più recente, nient'altro.
   // Scadenza: scadenza più vicina prima (deadline, oppure quella automatica), anche se l'ordine è più recente.
   const NO_DATE = '9999-12-31';
@@ -339,7 +364,7 @@ function renderOrderList() {
     </div>` : '';
 
   const emptyMsg =
-    q || AppState.filterTags.length > 0 || AppState.filterCreator ? 'Nessun risultato.' :
+    q || AppState.filterTags.length > 0 || AppState.filterCreator || lavSel ? 'Nessun risultato.' :
     AppState.view === 'archived'       ? 'Nessun ordine archiviato.' :
     AppState.view === 'evasione'       ? 'Nessun ordine in evasione.' :
     AppState.view === 'dariscuotere'   ? 'Nessun ordine da riscuotere.' :
@@ -393,6 +418,7 @@ function renderOrderList() {
           </select>
         </div>
       </div>
+      ${q ? '' : lavBoxRow}
       ${q ? '' : tagFilterRow}
       ${q ? '' : archiveFilterRow}
       <div class="order-rows">
@@ -427,6 +453,7 @@ function groupedRows(sorted, view) {
   return sections.join('');
 }
 
+function setLavFilter(key) { AppState.filterLav = AppState.filterLav === key ? '' : key; renderOrderList(); }
 function setArchiveFilter(f) { AppState.filterArchive = f; renderOrderList(); }
 
 
