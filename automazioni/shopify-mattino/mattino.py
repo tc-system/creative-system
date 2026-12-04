@@ -577,7 +577,11 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         c.setFont('Noto', CORPO)
         c.drawRightString(DX, H - 73, f"Ordine {o['name']}")
         # Codice a barre col prefisso Qapla' del negozio e il numero senza "#": sparato in QUICK stampa l'etichetta
+        # Il nome Shopify può contenere già il prefisso (#BJ-1234): si toglie e si rimette una volta sola
         numero = o['name'].lstrip('#').strip()
+        lettere = prefisso.rstrip('-')
+        if lettere:
+            numero = re.sub(rf'^(?:{re.escape(lettere)}[-\s]?)+', '', numero, flags=re.I).lstrip('-# ')
         codice = prefisso + numero if numero else ''
         if codice:
             barre = Code128(codice, barHeight=20, barWidth=1, humanReadable=False)
