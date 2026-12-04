@@ -15,6 +15,7 @@
 const SchedaOrdine = {
   id: null,
   bozze: [],          // [{ nome, percorso, tipo, peso, url }]
+  sel: 0,             // bozza mostrata in grande (se l'ordine ne ha più di una)
   stato: undefined,   // { cartella, suggerito } dal Mac mini; undefined = non ancora controllato, 'errore'
   _carico: 0,
 
@@ -35,7 +36,7 @@ const SchedaOrdine = {
     const o = TCFactory.getOrderById(id);
     if (!o) { showToast(`Ordine ${id} non trovato`, 'error'); return; }
     this.id = id;
-    this.bozze = []; this.stato = undefined;
+    this.bozze = []; this.stato = undefined; this.sel = 0;
     migrateModPreviewChecks(id);
     this.render();
     await this._caricaBozze(id);
@@ -113,11 +114,11 @@ const SchedaOrdine = {
         <button type="button" class="btn-icon so-chiudi" onclick="SchedaOrdine.chiudi()" aria-label="Chiudi">${Icons.x()}</button>
       </header>
       <div class="so-corpo">
-        <section class="so-sez">
+        <section class="so-sez so-bozze-sez" id="so-bozze">${this._bozzeHtml(o)}</section>
+        <section class="so-sez so-fasi-sez">
           <h3>Fasi</h3>
           ${this._fasi(o)}
         </section>
-        <section class="so-sez" id="so-bozze">${this._bozzeHtml(o)}</section>
         <section class="so-sez so-modulo">
           <h3>Modulo d'ordine</h3>
           ${(o.orderModule?.rows || []).length ? omCorpoHtml(D, { approva: false }) : '<p class="so-vuoto">Modulo d\'ordine vuoto.</p>'}
@@ -166,23 +167,32 @@ const SchedaOrdine = {
     else if (!this.bozze.length) stato = this.stato === undefined
       ? `Il Mac mini non ha ancora cercato la bozza di questo ordine (entro 5 minuti).`
       : `Manca la bozza: salva sul NAS <strong>${escapeHtml(nomeFile)}</strong>${this.stato.suggerito ? ` in <strong>${escapeHtml(this.stato.suggerito)}</strong>` : ' nella cartella del cliente, anno corrente'}.`;
-    const bozza = (b) => `
+    const nomeBreve = (n) => String(n || '').split('/').pop().replace(/\.pdf$/i, '');
+    const sel = Math.min(this.sel, Math.max(0, this.bozze.length - 1));
+    const b = this.bozze[sel];
+    // La bozza scelta in grande: le pagine come immagini una sotto l'altra, o il PDF se le immagini non ci sono
+    const grande = !b ? '' : `
       <div class="so-bozza-file">
-        <a class="so-bozza-apri" href="${escapeHtml(b.url)}" target="_blank" rel="noopener">${escapeHtml(b.nome)} · apri PDF</a>
+        <a class="so-bozza-apri" href="${escapeHtml(b.url)}" target="_blank" rel="noopener">${escapeHtml(nomeBreve(b.nome))} · apri il PDF</a>
         ${b.pagineUrl.length ? `<div class="so-bozze">${b.pagineUrl.map((u, k) => `
           <a class="so-bozza" href="${escapeHtml(b.url)}#page=${k + 1}" target="_blank" rel="noopener" title="Pagina ${k + 1}">
             <img src="${escapeHtml(u)}" alt="Bozza, pagina ${k + 1}" loading="lazy">
-          </a>`).join('')}</div>` : ''}
+          </a>`).join('')}</div>`
+        : b.url ? `<iframe class="so-bozza-pdf-grande" src="${escapeHtml(b.url)}" title="Bozza ${escapeHtml(nomeBreve(b.nome))}"></iframe>` : ''}
       </div>`;
     return `
       <h3>Bozze${this.bozze.length > 1 ? ` <span class="so-conta">${this.bozze.length}</span>` : ''}</h3>
-      ${this.bozze.map(bozza).join('')}
+      ${this.bozze.length > 1 ? `<div class="so-bozze-tab" role="tablist">${this.bozze.map((x, i) => `
+        <button type="button" role="tab" aria-selected="${i === sel}" class="${i === sel ? 'on' : ''}" onclick="SchedaOrdine.scegliBozza(${i})">${escapeHtml(nomeBreve(x.nome))}</button>`).join('')}
+      </div>` : ''}
+      ${grande}
       ${this.bozze.length && this.stato?.cartella ? `<p class="so-nota">Dal NAS: ${escapeHtml(this.stato.cartella)}</p>` : ''}
       ${stato ? `<p class="so-vuoto">${stato}</p>` : ''}
       ${allegati.length ? `<div class="so-allegati"><div class="so-gruppo-nome">Allegati dell'ordine</div>
         ${allegati.map((f, i) => `<button type="button" class="td-file" onclick="taskApriAllegato('${o.id}', ${i})">${f.type?.startsWith('image/') ? '🖼' : f.type === 'application/pdf' ? '📄' : '📎'} <span>${escapeHtml(f.name || 'Allegato')}</span></button>`).join('')}
       </div>` : ''}`;
   },
+  scegliBozza(i) { this.sel = i; this._rendiBozze(); },
   _rendiBozze() {
     const s = document.getElementById('so-bozze');
     const o = TCFactory.getOrderById(this.id);

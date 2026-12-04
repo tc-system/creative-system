@@ -157,7 +157,7 @@ function renderCurrentView() {
 
 function navBadges() {
   return {
-    ordini:  TCFactory.getActiveOrders().length,
+    ordini:  TCFactory.getOrders().filter(o => !o.deletedAt && !o.archived && !isEvasoOrdine(o)).length,   // ancora da evadere
     cestino: TCFactory.getTrashedOrders().length,
     tasks: Ctrl.badge,                                       // miei task ancora aperti fino a oggi
     comunicazione: Comun.badge,                              // mail e messaggi social da leggere dei negozi
@@ -379,7 +379,7 @@ function renderHeader() {
   // Stessa pagina (aggiornamento in tempo reale): cambiano solo le azioni, così l'animazione del titolo non si interrompe
   if (root.querySelector('#toolbar-title')?.textContent === title) {
     root.querySelector('.app-header-actions').innerHTML = actions;
-    root.querySelector('.toolbar-center').innerHTML = controlDayNav();
+    if (!root.querySelector('#ordini-tb')?.contains(document.activeElement)) root.querySelector('.toolbar-center').innerHTML = controlDayNav() + ordiniToolbarHtml();
     return;
   }
   root.innerHTML = `
@@ -390,7 +390,7 @@ function renderHeader() {
         <h1 id="toolbar-title" tabindex="-1">${title}</h1>
       </div>
     </div>
-    <div class="toolbar-center">${controlDayNav()}</div>
+    <div class="toolbar-center">${controlDayNav()}${ordiniToolbarHtml()}</div>
     <div class="toolbar-clock" aria-hidden="true">
       <span class="toolbar-clock-date"></span><b></b>:<b></b>:<b></b>
     </div>

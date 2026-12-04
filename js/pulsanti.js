@@ -151,7 +151,14 @@ const Pulsanti = {
     const n = this.gruppiVista(view).length;
     return `grid-template-columns: ${this._cols(n ? Array(n).fill('max-content') : [], 'max-content')};`;
   },
-  _cols(gruppi, ordine = '62px') { return ['200px', '130px', '112px', '104px', ordine, ...gruppi, '90px'].join(' '); },
+  // Dopo le etichette: Evasione (scatola/camioncino, tracking), Pagamento e Archivia
+  _cols(gruppi, ordine = '62px') { return ['150px', '138px', '128px', '108px', ordine, ...gruppi, '170px', '150px', '62px'].join(' '); },
+  // Colonne finali elastiche: ognuna parte dalla sua larghezza minima e si divide lo spazio libero
+  // dello schermo (il nome ne prende di più), così sugli schermi grandi la riga usa tutta la larghezza.
+  _colsFluide(gruppi, ordine) {
+    const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
+    return [fr(150, 2.4), fr(138, 1.3), fr(128, 0.9), fr(108, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), '62px'].join(' ');
+  },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
   adattaColonne(root) {
@@ -168,7 +175,7 @@ const Pulsanti = {
         widths[i] = Math.max(widths[i] || 0, Math.ceil(c.getBoundingClientRect().width));
       });
     });
-    const cols = this._cols(widths.map(w => `${w}px`), `${ordine}px`);
+    const cols = this._colsFluide(widths, ordine);
     grids.forEach(g => { g.style.gridTemplateColumns = cols; });
   },
   dtfLavId() { return typeof interneLavId === 'function' ? interneLavId('interno') : 'li-dtf'; },

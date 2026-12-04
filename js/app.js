@@ -14,6 +14,7 @@ const AppState = {
   sortDir: 'asc',
   groupBy: '',             // id dell'etichetta per cui raggruppare gli ordini ('' = nessun raggruppamento)          // 'asc' | 'desc' — si inverte cliccando l'intestazione della colonna
   filterTags: [],
+  filterLav: '',           // box di lavorazione scelta negli Ordini ('kind:id'; '' = Tutti)
   filterCreator: '',       // nickname di chi ha inserito l'ordine ('' = tutti)
   calYear: new Date().getFullYear(),
   calMonth: -1, // -1 = annual, 0-11 = specific month
@@ -220,7 +221,7 @@ function setSearchQuery(v) {
   AppState.searchQuery = v;
   renderOrderList();
   // Re-focalizza il campo cerca dopo il re-render
-  const el = document.querySelector('.search-box input[type="text"]');
+  const el = document.querySelector('#ordini-tb input[type="text"]');
   if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
 }
 
@@ -234,20 +235,16 @@ function toggleTagFilter(tag) {
   }
   renderOrderList();
 }
-function clearTagFilters() { AppState.filterTags = []; renderOrderList(); }
 
 function renderOrderList() {
-  if (AppState.view === 'parziali') AppState.view = 'active';   // scheda Parziali tolta: i suoi ordini sono in Attivi
-  const nActive   = TCFactory.getActiveOrders().length;
-  const nEvasione = TCFactory.getEvasioneOrders().length;
-  const nDaRisc   = TCFactory.getDaRiscuotereOrders().length;
-  const nArchived = TCFactory.getArchivedOrders().length;
+  // Niente più schede Attivi / Evasione / Da riscuotere. Tutti = ordini attivi (non evasi, non
+  // archiviati); Archivio (box quadrata in fondo alle lavorazioni) = archiviati + evasi, pagati o no.
+  if (AppState.view !== 'archived') AppState.view = 'active';
+  const nArchived = ordiniArchivio().length;
+  if (typeof TrackingOrdini !== 'undefined') TrackingOrdini.controlla();
+  if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
 
-  let source =
-    AppState.view === 'active'       ? TCFactory.getActiveOrders()       :
-    AppState.view === 'evasione'     ? TCFactory.getEvasioneOrders()     :
-    AppState.view === 'dariscuotere' ? TCFactory.getDaRiscuotereOrders() :
-                                       TCFactory.getArchivedOrders();
+  let source = AppState.view === 'archived' ? ordiniArchivio() : ordiniAttivi();
 
   // Filtro archivio
   if (AppState.view === 'archived' && AppState.filterArchive !== 'all') {
@@ -265,12 +262,7 @@ function renderOrderList() {
         || (o.createdBy || '').toLowerCase().includes(q) || clientOf(o).toLowerCase().includes(q) || TCFactory.orderCode(o).includes(q))
     : source;
   // Scheda di ogni ordine, mostrata accanto al nome nei risultati della ricerca
-  AppState.sectionOf = q ? new Map([
-    ...TCFactory.getActiveOrders().map(o => [o.id, 'Attivi']),
-    ...TCFactory.getEvasioneOrders().map(o => [o.id, 'Evasione']),
-    ...TCFactory.getDaRiscuotereOrders().map(o => [o.id, 'Da riscuotere']),
-    ...TCFactory.getArchivedOrders().map(o => [o.id, 'Archivio']),
-  ]) : null;
+  AppState.sectionOf = q ? new Map(ordiniArchivio().map(o => [o.id, 'Archivio'])) : null;
 
   // Chi ha inserito almeno un ordine: il filtro compare solo se il dato esiste
   const creators = [...new Set(TCFactory.getOrders().filter(o => !o.deletedAt && o.createdBy).map(o => o.createdBy))]
@@ -278,9 +270,43 @@ function renderOrderList() {
   if (AppState.filterCreator && !creators.includes(AppState.filterCreator)) AppState.filterCreator = '';
   if (AppState.filterCreator && !q) filtered = filtered.filter(o => o.createdBy === AppState.filterCreator);
 
+  const primaDeiTag = filtered;   // per il numero di ordini su ogni tag
   if (AppState.filterTags.length > 0 && !q) {
     filtered = filtered.filter(o => AppState.filterTags.every(t => o.tags.includes(t)));
   }
+
+  // Box di lavorazione: Tutti + una per ogni lavorazione delle Impostazioni. Un ordine con più
+  // lavorazioni compare in ognuna. Il conteggio segue la scheda e i filtri di tag/autore.
+  const lavBoxes = [...getLavInterne().map(l => ({ kind: 'interne', ...l })), ...getLavEsterne().map(l => ({ kind: 'esterne', ...l }))]
+    .map(l => ({ ...l, key: `${l.kind}:${l.id}` }));
+  if (AppState.filterLav && !lavBoxes.some(l => l.key === AppState.filterLav)) AppState.filterLav = '';
+  const hasLav = (o, l) => orderLavTipi(o).some(t => t.kind === l.kind && t.id === l.id);
+  const lavCount = new Map(lavBoxes.map(l => [l.key, filtered.filter(o => hasLav(o, l)).length]));
+  const lavTotale = filtered.length;
+  const lavSel = !q && lavBoxes.find(l => l.key === AppState.filterLav);
+  if (lavSel) filtered = filtered.filter(o => hasLav(o, lavSel));
+  const lavBox = (key, nome, sotto, n) => {
+    const on = (AppState.filterLav || '') === key && (key || AppState.view !== 'archived');
+    // Senza ordini è grigia e non si clicca (se era già scelta resta cliccabile per toglierla)
+    const off = !n && !on;
+    return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
+      onclick="${key ? `setLavFilter('${escapeHtml(key)}')` : 'setOrdiniTutti()'}" title="${off ? `Nessun ordine con ${escapeHtml(nome)} in questa scheda` : key ? `Solo gli ordini con ${escapeHtml(nome)}` : 'Tutti gli ordini della scheda'}">
+      <span class="lav-box-sotto">${sotto}</span>
+      <span class="lav-box-nome">${escapeHtml(nome)}</span>
+      <span class="lav-box-n">${n}</span>
+    </button>`;
+  };
+  const archOn = AppState.view === 'archived';
+  const lavBoxRow = `<div class="lav-boxes-wrap">
+    <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
+      ${lavBox('', 'Tutti', 'Ordini', archOn ? ordiniAttivi().length : lavTotale)}
+      ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
+    </div>
+    <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
+      title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">
+      ${Icons.archive(22)}<span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span>
+    </button>
+  </div>`;
 
   // Data: dal più vecchio al più recente, nient'altro.
   // Scadenza: scadenza più vicina prima (deadline, oppure quella automatica), anche se l'ordine è più recente.
@@ -294,11 +320,10 @@ function renderOrderList() {
 
   const cmp = AppState.sortKey === 'scadenza' ? cmpScadenza : cmpDate;
   const dir = AppState.sortDir === 'desc' ? -1 : 1;
-  // In cima gli ordini rossi (urgenti) con una deadline, dal più vicino alla scadenza; poi il resto nell'ordine scelto
-  const rossoConDeadline = (o) => !!o.deadline && isUrgentOrder(o);
-  const sorted = [...filtered].sort((a, b) =>
-    (rossoConDeadline(b) - rossoConDeadline(a))
-    || (rossoConDeadline(a) && rossoConDeadline(b) ? a.deadline.localeCompare(b.deadline) : dir * cmp(a, b)));
+  // Solo l'ordinamento scelto (gli urgenti si riconoscono dal rosso, non vengono più messi in cima);
+  // a parità, l'altro criterio
+  const cmp2 = AppState.sortKey === 'scadenza' ? cmpDate : cmpScadenza;
+  const sorted = [...filtered].sort((a, b) => dir * cmp(a, b) || cmp2(a, b));
 
   // Intestazione cliccabile con freccia del verso attuale
   const sortHdr = (key, label, cls) => {
@@ -312,17 +337,20 @@ function renderOrderList() {
 
 
   const allTags = TCFactory.getTags();
+  // Tag come tasti grandi (sezioni): colore del tag, pieno quando è scelto. Il numero segue
+  // la scheda, l'autore e la box di lavorazione (non gli altri tag).
+  const perTag = lavSel ? primaDeiTag.filter(o => hasLav(o, lavSel)) : primaDeiTag;
+  const tagCount = (name) => perTag.filter(o => o.tags.includes(name)).length;
   const tagFilterRow = allTags.length > 0 ? `
-    <div style="padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-      <span style="font-size:0.72rem;color:var(--text-muted);font-weight:600;flex-shrink:0;">Tag:</span>
+    <div class="tag-sezioni" role="group" aria-label="Filtra per tag">
       ${allTags.map(t => {
         const active = AppState.filterTags.includes(t.name);
-        return `<button class="chip chip-btn" onclick="toggleTagFilter('${escapeHtml(t.name)}')"
-          style="background:${active ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`};color:${active ? '#fff' : t.color};cursor:pointer;">
-          <span class="chip-dot" style="background:${active ? '#fff' : t.color};"></span>${escapeHtml(t.name)}
+        const n = tagCount(t.name), off = !n && !active;
+        return `<button type="button" class="tag-sezione ${active ? 'active' : ''}" aria-pressed="${active}" ${off ? 'disabled title="Nessun ordine con questo tag qui"' : ''} onclick="toggleTagFilter('${escapeHtml(t.name)}')"
+          style="--tag:${t.color};">
+          <span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(t.name)}</span><span class="tag-sezione-n">${n}</span>
         </button>`;
       }).join('')}
-      ${AppState.filterTags.length > 0 ? `<button class="btn btn-ghost btn-sm" onclick="clearTagFilters()" style="font-size:0.72rem;">× rimuovi filtri</button>` : ''}
     </div>` : '';
 
   const archiveFilterRow = AppState.view === 'archived' ? `
@@ -339,14 +367,12 @@ function renderOrderList() {
     </div>` : '';
 
   const emptyMsg =
-    q || AppState.filterTags.length > 0 || AppState.filterCreator ? 'Nessun risultato.' :
+    q || AppState.filterTags.length > 0 || AppState.filterCreator || lavSel ? 'Nessun risultato.' :
     AppState.view === 'archived'       ? 'Nessun ordine archiviato.' :
-    AppState.view === 'evasione'       ? 'Nessun ordine in evasione.' :
-    AppState.view === 'dariscuotere'   ? 'Nessun ordine da riscuotere.' :
-    'Nessun ordine attivo.';
+    'Nessun ordine.';
 
   // Header colonne: una per ogni etichetta dei pulsanti che compare in questa scheda
-  const rowView = q ? 'search' : AppState.view;
+  const rowView = ordiniVistaColonne();
   const hdrGrid = `<div class="order-row-grid" style="${Pulsanti.gridStyle(rowView)}">
         <div class="orc-name orc-hdr">Nome</div>
         <div class="orc-tags orc-hdr">Tipologia</div>
@@ -359,40 +385,17 @@ function renderOrderList() {
           return `<div class="orc-lav orc-hdr orc-gruppo"><button type="button" class="sort-hdr ${on ? 'active' : ''}" aria-pressed="${on}"
             onclick="event.stopPropagation();toggleGroupBy('${escapeHtml(g.id)}')" title="${on ? 'Togli il raggruppamento' : `Raggruppa gli ordini per lavorazione di ${escapeHtml(g.nome)}`}">${escapeHtml(g.nome)} <span class="sort-arrow" aria-hidden="true">${on ? '▤' : '☰'}</span></button></div>`;
         }).join('')}
+        <div class="orc-evasione orc-hdr">Evasione</div>
         <div class="orc-payment orc-hdr">Pagamento</div>
+        <div class="orc-archivio orc-hdr" aria-label="Archivia"></div>
       </div>`;
 
+  // Ricerca, autore e ordinamento stanno nella barra in alto, accanto al titolo (ordiniToolbarHtml)
+  AppState._ordiniTb = { creators, nRisultati: q ? filtered.length : null };
+  aggiornaOrdiniToolbar();
   document.getElementById('orderlist-root').innerHTML = `
     <div class="glass-card list-shell">
-      <div class="list-card-header">
-        <div class="list-title-group">
-          <div class="list-title">
-            <h2>Ordini</h2>
-            <p>${q ? `${filtered.length} ${filtered.length === 1 ? 'risultato' : 'risultati'} in tutti gli ordini` : `${filtered.length} di ${source.length}`}</p>
-          </div>
-          <div class="view-tabs">
-            <button class="view-tab ${AppState.view==='active'?'active':''}"        onclick="setView('active')">Attivi · ${nActive}</button>
-            <button class="view-tab ${AppState.view==='evasione'?'active':''}"      onclick="setView('evasione')">Evasione · ${nEvasione}</button>
-            <button class="view-tab ${AppState.view==='dariscuotere'?'active':''}"  onclick="setView('dariscuotere')" style="${AppState.view==='dariscuotere'?'':'color:#ef4444;'}">€ Da riscuotere · ${nDaRisc}</button>
-            <button class="view-tab ${AppState.view==='archived'?'active':''}"      onclick="setView('archived')">${Icons.archive(12)} Archivio · ${nArchived}</button>
-          </div>
-        </div>
-        <div class="list-controls">
-          <div class="search-box">
-            ${Icons.search()}
-            <input type="text" placeholder="Cerca in tutti gli ordini…" aria-label="Cerca in tutti gli ordini: nome, cliente, tag, autore" value="${escapeHtml(AppState.searchQuery)}" oninput="setSearchQuery(this.value)">
-          </div>
-          ${creators.length ? `
-          <select class="form-select" style="width:auto;" aria-label="Inserito da" onchange="AppState.filterCreator=this.value;renderOrderList()">
-            <option value="">Autore: tutti</option>
-            ${creators.map(c => `<option value="${escapeHtml(c)}" ${AppState.filterCreator === c ? 'selected' : ''}>Autore: ${escapeHtml(c)}</option>`).join('')}
-          </select>` : ''}
-          <select class="form-select" style="width:auto;" aria-label="Ordina per" onchange="setSortKey(this.value)">
-            <option value="data"        ${AppState.sortKey==='data'?'selected':''}>Data</option>
-            <option value="scadenza"    ${AppState.sortKey==='scadenza'?'selected':''}>Scadenza</option>
-          </select>
-        </div>
-      </div>
+      ${q ? '' : lavBoxRow}
       ${q ? '' : tagFilterRow}
       ${q ? '' : archiveFilterRow}
       <div class="order-rows">
@@ -427,6 +430,132 @@ function groupedRows(sorted, view) {
   return sections.join('');
 }
 
+// Controlli degli Ordini nella barra in alto (js/nav.js li mette in .toolbar-center accanto al titolo)
+function ordiniToolbarHtml() {
+  if (typeof Nav === 'undefined' || Nav.current !== 'ordini') return '';
+  const { creators = [], nRisultati = null } = AppState._ordiniTb || {};
+  return `<div class="ordini-tb" id="ordini-tb">
+      <label class="ordini-tb-cerca">
+        ${Icons.search()}
+        <input type="text" placeholder="Cerca in tutti gli ordini…" aria-label="Cerca in tutti gli ordini: nome, cliente, tag, autore" value="${escapeHtml(AppState.searchQuery)}" oninput="setSearchQuery(this.value)">
+        ${nRisultati != null ? `<span class="ordini-tb-n">${nRisultati} ${nRisultati === 1 ? 'risultato' : 'risultati'}</span>` : ''}
+      </label>
+      ${creators.length ? `
+      <select class="ordini-tb-sel" aria-label="Inserito da" onchange="AppState.filterCreator=this.value;renderOrderList()">
+        <option value="">Autore: tutti</option>
+        ${creators.map(c => `<option value="${escapeHtml(c)}" ${AppState.filterCreator === c ? 'selected' : ''}>Autore: ${escapeHtml(c)}</option>`).join('')}
+      </select>` : ''}
+      <select class="ordini-tb-sel" aria-label="Ordina per" onchange="setSortKey(this.value)">
+        <option value="data" ${AppState.sortKey === 'data' ? 'selected' : ''}>Ordina: data</option>
+        <option value="scadenza" ${AppState.sortKey === 'scadenza' ? 'selected' : ''}>Ordina: scadenza</option>
+      </select>
+    </div>`;
+}
+// Ridisegna i controlli nella barra; mentre si scrive nella ricerca aggiorna solo il numero dei risultati
+function aggiornaOrdiniToolbar() {
+  const box = document.getElementById('ordini-tb');
+  const centro = document.querySelector('#header-root .toolbar-center');
+  if (!centro || (typeof Nav !== 'undefined' && Nav.current !== 'ordini')) return;
+  if (box && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') {
+    const n = AppState._ordiniTb?.nRisultati;
+    let el = box.querySelector('.ordini-tb-n');
+    if (n == null) { el?.remove(); return; }
+    if (!el) { el = document.createElement('span'); el.className = 'ordini-tb-n'; box.querySelector('.ordini-tb-cerca').appendChild(el); }
+    el.textContent = `${n} ${n === 1 ? 'risultato' : 'risultati'}`;
+    return;
+  }
+  const html = ordiniToolbarHtml();
+  if (box) box.outerHTML = html; else centro.insertAdjacentHTML('beforeend', html);
+}
+
+function setLavFilter(key) { AppState.filterLav = AppState.filterLav === key ? '' : key; renderOrderList(); }
+// Attivi = non evasi e non archiviati; Archivio = archiviati o evasi (pagati o no)
+const inArchivio = (o) => !!o.archived || isEvasoOrdine(o);
+const ordiniAttivi = () => TCFactory.getOrders().filter(o => !o.deletedAt && !inArchivio(o));
+const ordiniArchivio = () => TCFactory.getOrders().filter(o => !o.deletedAt && inArchivio(o));
+// Tutti: lista completa (esce anche dall'archivio)
+function setOrdiniTutti() { AppState.filterLav = ''; AppState.view = 'active'; renderOrderList(); }
+function setOrdiniArchivio() { AppState.view = AppState.view === 'archived' ? 'active' : 'archived'; renderOrderList(); }
+// Colonne dei pulsanti: quelle della scheda Attivi (anche nella ricerca: la spedizione ora è la colonna EVASIONE)
+function ordiniVistaColonne() { return AppState.view === 'archived' && !AppState.searchQuery.trim() ? 'archived' : 'active'; }
+
+// ── Evasione: tasto scatola (verde = evaso), camioncino quando c'è il tracking, archivia ──
+// Evaso = i pulsanti "Evade l'ordine" (Impostazioni → Pulsanti) spuntati; senza, la fase "spedito".
+// Il tracking sta in stages.tracking = { numero, auto, date, spedita }; { numero: '', manuale: true }
+// quando è stato tolto a mano, così il tracking automatico non lo rimette.
+function isEvasoOrdine(o) {
+  if (!o) return false;
+  return Pulsanti._ruolo(o, 'evade').length ? Pulsanti.isEvaso(o) : !!o.stages?.spedito?.done;
+}
+async function setEvasoOrdine(id, done) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  const ps = Pulsanti._ruolo(o, 'evade');
+  if (ps.length) { for (const p of ps) if (Pulsanti.stato(TCFactory.getOrderById(id), p).done !== done) await Pulsanti.set(id, p, done); }
+  else await TCFactory.setStage(id, 'spedito', done, 'Evaso');
+  // Evaso e già pagato → Archivio, come prima
+  const now = TCFactory.getOrderById(id);
+  if (done && now?.paymentDone && !now.archived) await TCFactory.setArchived(id, true);
+}
+async function setTrackingOrdine(id, numero, info = {}) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  const { tracking: _, ...stages } = o.stages || {};
+  stages.tracking = numero
+    ? { numero, auto: !!info.auto, date: localISODate(new Date()), ...(info.spedita ? { spedita: info.spedita } : {}) }
+    : { numero: '', manuale: true, date: localISODate(new Date()) };
+  await TCFactory.updateOrder(id, { stages });
+  TCFactory._log(numero ? `🚚 Tracking ${numero}${info.auto ? ' (automatico)' : ''}` : 'Tracking tolto', id, o.nome);
+  if (numero && !isEvasoOrdine(TCFactory.getOrderById(id))) await setEvasoOrdine(id, true);
+}
+async function evasioneClick(id) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  try {
+    if (!isEvasoOrdine(o)) { await setEvasoOrdine(id, true); if (AppState.view !== 'archived') showToast(`${o.nome}: evaso, ora è nell'Archivio`); }
+    else {
+      const t = TrackingOrdini.numeroDi(o);
+      if (!(await uiConfirm(`Togliere «evaso» da ${o.nome}?${t ? `\n\nSi toglie anche il tracking ${t}.` : ''}`, { ok: 'Togli' }))) return;
+      await setTrackingOrdine(id, '');
+      await setEvasoOrdine(id, false);
+      if (TCFactory.getOrderById(id)?.archived) await TCFactory.setArchived(id, false);
+    }
+  } catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
+  renderApp();
+}
+// Campo tracking nella riga: Invio o uscita dal campo salvano; vuoto toglie il tracking
+async function trackingInput(id, valore) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  const n = String(valore || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (n === TrackingOrdini.numeroDi(o)) return renderApp();
+  try {
+    await setTrackingOrdine(id, n);
+    if (n && AppState.view !== 'archived') showToast(`${o.nome}: tracking salvato, ora è nell'Archivio`);
+  } catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
+  renderApp();
+}
+// Archivia / riporta tra gli attivi. Un ordine evaso torna attivo solo togliendo l'evaso (e il tracking).
+async function archivioClick(id) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  try {
+    if (!inArchivio(o)) {
+      await TCFactory.setArchived(id, true);
+      showToast(`${o.nome}: archiviato`);
+    } else {
+      if (isEvasoOrdine(o)) {
+        const t = TrackingOrdini.numeroDi(o);
+        if (!(await uiConfirm(`Riportare ${o.nome} tra gli ordini attivi?\n\nSi toglie anche «evaso»${t ? ` e il tracking ${t}` : ''}.`, { ok: 'Riporta' }))) return;
+        await setTrackingOrdine(id, '');
+        await setEvasoOrdine(id, false);
+      }
+      if (TCFactory.getOrderById(id)?.archived) await TCFactory.setArchived(id, false);
+      showToast(`${o.nome}: di nuovo tra gli attivi`);
+    }
+  } catch (e) { showToast('Errore — riprova', 'error'); console.error(e); }
+  renderApp();
+}
 function setArchiveFilter(f) { AppState.filterArchive = f; renderOrderList(); }
 
 
@@ -439,12 +568,13 @@ function isNearDeadline(o) {
 
 // Urgente: priorità scelta a mano, oppure in automatico a 3 giorni dalla deadline
 function isUrgentOrder(o) {
+  if (isEvasoOrdine(o)) return false;   // evaso: non è più urgente (niente rosso, non va in cima)
   const p = TCFactory.getPriority(o.priorityId);
   return o.priorityId === 'urgente' || (p?.label || '').trim().toLowerCase() === 'urgente' || isNearDeadline(o);
 }
 
 function renderOrderRow(o) {
-  const view  = AppState.searchQuery.trim() ? 'search' : AppState.view;
+  const view  = ordiniVistaColonne();
 
   // Scadenza: data impostata o automatica; urgente se scelto a mano o a 3 giorni dalla deadline
   const dl = TCFactory.getEffectiveDeadline(o);
@@ -456,8 +586,8 @@ function renderOrderRow(o) {
   const tagPills = o.tags.slice(0, 3).map(t => {
     const c = TCFactory.getTagColor(t);
     const active = AppState.filterTags.includes(t);
-    return `<button class="chip chip-btn" onclick="event.stopPropagation();toggleTagFilter('${escapeHtml(t)}')"
-      style="background:${active ? c : `color-mix(in srgb, ${c} 14%, transparent)`};color:${active ? '#fff' : c};padding:2px 6px;cursor:pointer;font-size:0.68rem;">
+    return `<button class="chip chip-btn orc-tag" onclick="event.stopPropagation();toggleTagFilter('${escapeHtml(t)}')"
+      style="background:${active ? c : `color-mix(in srgb, ${c} 14%, transparent)`};color:${active ? '#fff' : c};--tag:${c};">
       <span class="chip-dot" style="background:${active ? '#fff' : c};"></span>${escapeHtml(t)}
     </button>`;
   }).join('');
@@ -479,9 +609,10 @@ function renderOrderRow(o) {
   const impColor = payDone ? '#22c55e' : (importo > 0 ? '#ef4444' : 'var(--text-muted)');
   const impStr   = importo > 0 ? `€ ${importo.toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2})}` : '';
 
+  // Pagamento su una riga: fattura, €, poi l'importo (grande) con la data del pagamento sotto
   const paymentCell = `
-    <div class="orc-payment" style="flex-direction:column;align-items:center;gap:3px;">
-      <div style="display:flex;gap:4px;">
+    <div class="orc-payment">
+      <div class="pay-tasti">
         <button class="stage-pill ${invConf?'done':''}"
           onclick="event.stopPropagation();toggleInvoiceConfirmed('${o.id}',${!invConf})"
           title="${invConf ? 'Fattura confermata' : 'Conferma fattura'}"
@@ -491,17 +622,42 @@ function renderOrderRow(o) {
           title="${payDone ? 'Pagato' : 'Segna come pagato'}"
           style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
-      ${impStr ? `<span style="font-size:0.68rem;font-weight:700;color:${impColor};white-space:nowrap;">${impStr}</span>` : ''}
-      ${payDone && payDate ? `<span style="font-size:0.6rem;color:#22c55e;">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
+      ${impStr || (payDone && payDate) ? `<div class="pay-importo">
+        ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
+        ${payDone && payDate ? `<span class="pay-data">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
+      </div>` : ''}
     </div>`;
 
   const scadenzaCell = `<div class="orc-deadline">${dl
     ? `<span class="deadline-date">${TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</span>`
     : '<span style="color:var(--text-muted);">—</span>'}</div>`;
-  const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}</div>`;
+  // Bozze (PDF dal NAS): maglietta cliccabile se ci sono, grigia altrimenti
+  const nBozze = BozzeOrdini.di(o.id).length;
+  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn" ${nBozze ? '' : 'disabled'}
+      onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
+      aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
+  const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
 
   // Pulsanti di avanzamento, una colonna per etichetta (Impostazioni → Pulsanti ordine, js/pulsanti.js)
-  const section = view === 'search' ? AppState.sectionOf?.get(o.id) : '';
+  const section = AppState.searchQuery.trim() ? AppState.sectionOf?.get(o.id) : '';
+
+  // Ultima colonna, dopo il pagamento: archivia / riporta tra gli attivi
+  const archivioCell = `<div class="orc-archivio">
+      <button type="button" class="arch-btn ${inArchivio(o) ? 'on' : ''}" onclick="event.stopPropagation();archivioClick('${o.id}')"
+        title="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}" aria-label="${inArchivio(o) ? 'Riporta tra gli attivi' : 'Archivia'}">${inArchivio(o) ? Icons.archiveRestore(18) : Icons.archive(18)}<span>${inArchivio(o) ? 'Riporta' : 'Archivia'}</span></button>
+    </div>`;
+  // Evasione: scatola (verde se evaso) o camioncino col tracking, numero di tracking
+  const evaso = isEvasoOrdine(o), trk = TrackingOrdini.numeroDi(o), trkAuto = !!o.stages?.tracking?.auto;
+  const evasioneCell = `<div class="orc-evasione">
+      <div class="evas-tasti">
+        <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
+          title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
+      </div>
+      <input type="text" class="evas-trk ${trk ? 'has' : ''}" value="${escapeHtml(trk)}" placeholder="Tracking" maxlength="40" spellcheck="false" autocomplete="off"
+        aria-label="Numero di tracking di ${escapeHtml(o.nome)}" title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS' : 'Numero di tracking') : 'Scrivi il numero di tracking: l\'ordine diventa evaso'}"
+        onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
+        onchange="trackingInput('${o.id}', this.value)">
+    </div>`;
   const gruppiCells = Pulsanti.gruppiVista(view).map(g =>
     `<div class="orc-lav orc-pills orc-gruppo">${pulsantiPills(o, g.id)}</div>`).join('');
 
@@ -515,7 +671,9 @@ function renderOrderRow(o) {
         ${scadenzaCell}
         ${ordineCell}
         ${gruppiCells}
+        ${evasioneCell}
         ${paymentCell}
+        ${archivioCell}
       </div>
     </div>`;
 }
@@ -3536,6 +3694,8 @@ const Icons = {
   paperclip: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`,
   archive: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`,
   archiveRestore: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><path d="M9 13l3-3 3 3"/><line x1="12" y1="10" x2="12" y2="17"/></svg>`,
+  maglietta: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`,
+  pacco: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/><line x1="7.5" y1="5.5" x2="16.5" y2="10.5"/></svg>`,
   truck: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
   trash: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>`,
   edit: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
