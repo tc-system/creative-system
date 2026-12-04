@@ -221,7 +221,7 @@ function setSearchQuery(v) {
   AppState.searchQuery = v;
   renderOrderList();
   // Re-focalizza il campo cerca dopo il re-render
-  const el = document.querySelector('.search-box input[type="text"]');
+  const el = document.querySelector('#ordini-tb input[type="text"]');
   if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
 }
 
@@ -390,31 +390,11 @@ function renderOrderList() {
         <div class="orc-archivio orc-hdr" aria-label="Archivia"></div>
       </div>`;
 
+  // Ricerca, autore e ordinamento stanno nella barra in alto, accanto al titolo (ordiniToolbarHtml)
+  AppState._ordiniTb = { creators, nRisultati: q ? filtered.length : null };
+  aggiornaOrdiniToolbar();
   document.getElementById('orderlist-root').innerHTML = `
     <div class="glass-card list-shell">
-      <div class="list-card-header">
-        <div class="list-title-group">
-          <div class="list-title">
-            <h2>${archOn && !q ? 'Archivio' : 'Ordini'}</h2>
-            <p>${q ? `${filtered.length} ${filtered.length === 1 ? 'risultato' : 'risultati'} in tutti gli ordini` : `${filtered.length} di ${source.length}`}</p>
-          </div>
-        </div>
-        <div class="list-controls">
-          <div class="search-box">
-            ${Icons.search()}
-            <input type="text" placeholder="Cerca in tutti gli ordini…" aria-label="Cerca in tutti gli ordini: nome, cliente, tag, autore" value="${escapeHtml(AppState.searchQuery)}" oninput="setSearchQuery(this.value)">
-          </div>
-          ${creators.length ? `
-          <select class="form-select" style="width:auto;" aria-label="Inserito da" onchange="AppState.filterCreator=this.value;renderOrderList()">
-            <option value="">Autore: tutti</option>
-            ${creators.map(c => `<option value="${escapeHtml(c)}" ${AppState.filterCreator === c ? 'selected' : ''}>Autore: ${escapeHtml(c)}</option>`).join('')}
-          </select>` : ''}
-          <select class="form-select" style="width:auto;" aria-label="Ordina per" onchange="setSortKey(this.value)">
-            <option value="data"        ${AppState.sortKey==='data'?'selected':''}>Data</option>
-            <option value="scadenza"    ${AppState.sortKey==='scadenza'?'selected':''}>Scadenza</option>
-          </select>
-        </div>
-      </div>
       ${q ? '' : lavBoxRow}
       ${q ? '' : tagFilterRow}
       ${q ? '' : archiveFilterRow}
@@ -448,6 +428,44 @@ function groupedRows(sorted, view) {
   const senza = sorted.filter(o => !pulsanti.some(p => Pulsanti.visibile(o, p)));
   if (senza.length) sections.push(head(`Senza ${g.nome.toLowerCase()}`, senza.length) + senza.map(o => renderOrderRow(o)).join(''));
   return sections.join('');
+}
+
+// Controlli degli Ordini nella barra in alto (js/nav.js li mette in .toolbar-center accanto al titolo)
+function ordiniToolbarHtml() {
+  if (typeof Nav === 'undefined' || Nav.current !== 'ordini') return '';
+  const { creators = [], nRisultati = null } = AppState._ordiniTb || {};
+  return `<div class="ordini-tb" id="ordini-tb">
+      <label class="ordini-tb-cerca">
+        ${Icons.search()}
+        <input type="text" placeholder="Cerca in tutti gli ordini…" aria-label="Cerca in tutti gli ordini: nome, cliente, tag, autore" value="${escapeHtml(AppState.searchQuery)}" oninput="setSearchQuery(this.value)">
+        ${nRisultati != null ? `<span class="ordini-tb-n">${nRisultati} ${nRisultati === 1 ? 'risultato' : 'risultati'}</span>` : ''}
+      </label>
+      ${creators.length ? `
+      <select class="ordini-tb-sel" aria-label="Inserito da" onchange="AppState.filterCreator=this.value;renderOrderList()">
+        <option value="">Autore: tutti</option>
+        ${creators.map(c => `<option value="${escapeHtml(c)}" ${AppState.filterCreator === c ? 'selected' : ''}>Autore: ${escapeHtml(c)}</option>`).join('')}
+      </select>` : ''}
+      <select class="ordini-tb-sel" aria-label="Ordina per" onchange="setSortKey(this.value)">
+        <option value="data" ${AppState.sortKey === 'data' ? 'selected' : ''}>Ordina: data</option>
+        <option value="scadenza" ${AppState.sortKey === 'scadenza' ? 'selected' : ''}>Ordina: scadenza</option>
+      </select>
+    </div>`;
+}
+// Ridisegna i controlli nella barra; mentre si scrive nella ricerca aggiorna solo il numero dei risultati
+function aggiornaOrdiniToolbar() {
+  const box = document.getElementById('ordini-tb');
+  const centro = document.querySelector('#header-root .toolbar-center');
+  if (!centro || (typeof Nav !== 'undefined' && Nav.current !== 'ordini')) return;
+  if (box && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') {
+    const n = AppState._ordiniTb?.nRisultati;
+    let el = box.querySelector('.ordini-tb-n');
+    if (n == null) { el?.remove(); return; }
+    if (!el) { el = document.createElement('span'); el.className = 'ordini-tb-n'; box.querySelector('.ordini-tb-cerca').appendChild(el); }
+    el.textContent = `${n} ${n === 1 ? 'risultato' : 'risultati'}`;
+    return;
+  }
+  const html = ordiniToolbarHtml();
+  if (box) box.outerHTML = html; else centro.insertAdjacentHTML('beforeend', html);
 }
 
 function setLavFilter(key) { AppState.filterLav = AppState.filterLav === key ? '' : key; renderOrderList(); }

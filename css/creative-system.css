@@ -848,3 +848,45 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 .list-shell .orc-files { gap: 4px; }
 .list-shell .orc-files .file-quick-btn { min-width: 34px; min-height: 34px; padding: 5px 6px; font-size: 1.05rem; display: inline-flex; align-items: center; justify-content: center; }
 .list-shell .orc-tag { padding: 5px 9px; }
+
+/* ── Ordini: ricerca, autore e ordinamento nella barra in alto, accanto al titolo ──
+   Stessa altezza e stesso vetro del titolo, con più ombra: si vedono e si capiscono come comandi */
+.toolbar-center:has(.ordini-tb) { justify-content: flex-start; margin-left: 12px; }
+.ordini-tb { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.ordini-tb-cerca, .ordini-tb-sel {
+  height: 54px; border-radius: 19px; corner-shape: squircle;
+  background: var(--lq-fill), var(--bg-card); color: var(--text-primary);
+  box-shadow: var(--lq-rim), inset 0 0 0 1.5px var(--border), 0 2px 4px rgba(34, 44, 80, 0.08), 0 14px 26px -14px rgba(34, 44, 80, 0.45);
+  transition: box-shadow .2s;
+}
+.ordini-tb-cerca {
+  display: flex; align-items: center; gap: 10px; width: clamp(220px, 24vw, 380px); padding: 0 16px; cursor: text;
+}
+.ordini-tb-cerca svg { width: 20px; height: 20px; flex: none; color: var(--text-secondary); }
+.ordini-tb-cerca input {
+  flex: 1; min-width: 0; border: none; background: none; outline: none;
+  font: inherit; font-size: 0.98rem; font-weight: 700; color: var(--text-primary);
+}
+.ordini-tb-cerca input::placeholder { color: var(--text-muted); font-weight: 600; }
+.ordini-tb-cerca:focus-within { box-shadow: var(--lq-rim), inset 0 0 0 2px var(--accent-ink, #2F6FCB), 0 14px 26px -14px rgba(34, 44, 80, 0.45); }
+.ordini-tb-n { flex: none; font-size: 0.75rem; font-weight: 800; color: var(--text-secondary); background: var(--bg-secondary); padding: 4px 9px; border-radius: 999px; }
+.ordini-tb-sel {
+  appearance: none; -webkit-appearance: none; border: none; cursor: pointer;
+  padding: 0 44px 0 18px; font: inherit; font-size: 0.95rem; font-weight: 800;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235C5F75' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"), var(--lq-fill), linear-gradient(var(--bg-card), var(--bg-card));
+  background-repeat: no-repeat; background-position: right 16px center, 0 0, 0 0;
+}
+.ordini-tb-sel:hover, .ordini-tb-cerca:hover { box-shadow: var(--lq-rim), inset 0 0 0 1.5px var(--text-muted), 0 2px 4px rgba(34, 44, 80, 0.1), 0 18px 30px -14px rgba(34, 44, 80, 0.5); }
+.ordini-tb-sel:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (max-width: 1100px) { .ordini-tb-cerca { width: 200px; } .ordini-tb-sel { padding-left: 14px; } }
+@media (max-width: 700px) {
+  .toolbar-center:has(.ordini-tb) { order: 10; flex-basis: 100%; margin-left: 0; }
+  .ordini-tb { width: 100%; }
+  .ordini-tb-cerca { flex: 1 1 100%; width: auto; height: 46px; }
+  .ordini-tb-sel { flex: 1; height: 44px; }
+}
+.app-toolbar:has(.ordini-tb) .toolbar-title { flex: 0 0 auto; }
+.ordini-tb { flex-wrap: nowrap; }
+@media (max-width: 1250px) { .app-toolbar:has(.ordini-tb) .toolbar-clock { display: none; } }
+@media (max-width: 700px) { .ordini-tb { flex-wrap: wrap; } }
+.ordini-tb-cerca input:focus, .ordini-tb-cerca input:focus-visible { outline: none !important; box-shadow: none !important; border: none !important; background: none !important; }
