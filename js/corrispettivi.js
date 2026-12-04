@@ -50,7 +50,7 @@ function corrCambiaMese(delta) {
 function renderCorrispettiviPage() {
   const root = document.getElementById('corrispettivi-root');
   if (!root) return;
-  if (!TCAuth.canViewEconomics()) { root.innerHTML = ''; return; }
+  if (!TCAuth.canViewCorrispettivi()) { root.innerHTML = ''; return; }
   if (Corrispettivi.caricato !== Corrispettivi.mese) corrCarica();
 
   const [anno, mese] = Corrispettivi.mese.split('-').map(Number);

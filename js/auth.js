@@ -33,13 +33,14 @@ const TCAuth = {
 
   async _loadProfile(user) {
     const profile = (cols) => supabaseClient.from('app_users').select(cols).eq('auth_id', user.id).maybeSingle();
-    const { data, error } = await profile('nickname, is_admin, can_view_economics, schede');
+    const { data, error } = await profile('nickname, is_admin, can_view_economics, vede_corrispettivi, schede');
     if (error || !data) { this._session = null; return null; }
     // Schede null = tutte
     this._session = {
       nickname: data.nickname,
       isAdmin: !!data.is_admin,
       canViewEconomics: !!data.can_view_economics,
+      vedeCorrispettivi: !!data.vede_corrispettivi,
       schede: data.schede,
       authId: user.id,
     };
@@ -51,6 +52,8 @@ const TCAuth = {
   isLoggedIn()         { return !!this._session; },
   isAdmin()            { return !!this._session?.isAdmin; },
   canViewEconomics()   { return !!this._session?.canViewEconomics || !!this._session?.isAdmin; },
+  // Corrispettivi: con la gestione economica o col permesso a parte
+  canViewCorrispettivi() { return this.canViewEconomics() || !!this._session?.vedeCorrispettivi; },
   canSeeSection(id)    { const s = this._session; return !!s && (s.isAdmin || !Array.isArray(s.schede) || s.schede.includes(id)); },
 
   async login(nickname, password) {
@@ -90,7 +93,7 @@ const TCAuth = {
 
   async listUsers() {
     const { data, error } = await supabaseClient.from('app_users')
-      .select('nickname, is_admin, can_view_economics, schede, created_at').order('created_at');
+      .select('nickname, is_admin, can_view_economics, vede_corrispettivi, schede, created_at').order('created_at');
     if (error) throw error;
     return data || [];
   },
@@ -108,10 +111,10 @@ const TCAuth = {
   },
 
   // Schede visibili (null = tutte) e gestione economica dell'account
-  async setUserAccess(targetNickname, { schede = null, economia = false }) {
+  async setUserAccess(targetNickname, { schede = null, economia = false, corrispettivi = false }) {
     if (!this.isAdmin()) throw new Error('Non autorizzato');
     const { data, error } = await supabaseClient.rpc('tc_set_user_access', {
-      p_nickname: targetNickname, p_schede: schede, p_economia: !!economia,
+      p_nickname: targetNickname, p_schede: schede, p_economia: !!economia, p_corrispettivi: !!corrispettivi,
     });
     if (error) throw new Error('Errore di connessione');
     if (!data?.success) throw new Error(data?.error || 'Errore');
