@@ -3,7 +3,7 @@
 //
 // Le bozze sono i PDF «<nome ordine> [- lavorazione] bozza.pdf» che il Mac mini trova sul NAS e carica
 // nel bucket "bozze" (tabella ordini_bozze, sql/bozze-pdf-task.sql). Qui si legge solo quali ordini ne
-// hanno (ogni 5 minuti, come il giro del Mac mini); il clic apre il PDF, con più bozze la scheda dell'ordine.
+// hanno (ogni 5 minuti, come il giro del Mac mini); il clic apre la scheda dell'ordine con la bozza in grande.
 // ─────────────────────────────────────────────
 
 const BozzeOrdini = {
@@ -33,13 +33,12 @@ const BozzeOrdini = {
   },
 };
 
-// Una bozza: si apre il PDF. Più bozze (es. una per lavorazione): la scheda dell'ordine, che le mostra
-// tutte con le anteprime delle pagine.
+// Clic sulla maglietta: la scheda dell'ordine con la bozza in grande, le fasi in colonna accanto e il
+// modulo d'ordine sotto (js/scheda-ordine.js). Senza la scheda caricata, il PDF della prima bozza.
 async function apriBozzeOrdine(orderId) {
   const bozze = BozzeOrdini.di(orderId);
   if (!bozze.length) return;
-  if (bozze.length > 1 && typeof SchedaOrdine !== 'undefined') { SchedaOrdine.apri(orderId); return; }
-  // La finestra si apre subito (dentro il clic), poi le si dà il link firmato: così il browser non la blocca
+  if (typeof SchedaOrdine !== 'undefined') { SchedaOrdine.apri(orderId); return; }
   const w = window.open('', '_blank');
   try {
     const { data, error } = await supabaseClient.storage.from('bozze').createSignedUrl(bozze[0].percorso, 3600);
