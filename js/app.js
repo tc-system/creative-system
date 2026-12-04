@@ -295,8 +295,10 @@ function renderOrderList() {
   if (lavSel) filtered = filtered.filter(o => hasLav(o, lavSel));
   const lavBox = (key, nome, sotto, n) => {
     const on = (AppState.filterLav || '') === key;
-    return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}"
-      onclick="setLavFilter('${escapeHtml(key)}')" title="${key ? `Solo gli ordini con ${escapeHtml(nome)}` : 'Tutti gli ordini della scheda'}">
+    // Senza ordini è grigia e non si clicca (se era già scelta resta cliccabile per toglierla)
+    const off = !n && !on;
+    return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
+      onclick="setLavFilter('${escapeHtml(key)}')" title="${off ? `Nessun ordine con ${escapeHtml(nome)} in questa scheda` : key ? `Solo gli ordini con ${escapeHtml(nome)}` : 'Tutti gli ordini della scheda'}">
       <span class="lav-box-sotto">${sotto}</span>
       <span class="lav-box-nome">${escapeHtml(nome)}</span>
       <span class="lav-box-n">${n}</span>
