@@ -1015,11 +1015,11 @@ function previewOrderModule(orderId) {
         ${(() => { const lp = modLavParti(order); return lp.length ? `<div class="om-lav"><div class="om-lav-label">Lavorazioni</div>${lp.map(t => `<div class="om-lav-item">${escapeHtml(t)}</div>`).join('')}</div>` : ''; })()}
         ${(() => { const q = omQr(schedaOrdineUrl(order.id)); return q ? `<a class="om-qr" href="${schedaOrdineUrl(order.id)}" target="_blank" rel="noopener" title="QR dell'ordine: scansionato apre fasi, modulo e bozze">${q.svg()}<span>${escapeHtml(order.id)}</span></a>` : ''; })()}
         <div class="om-actions">
-          <button class="btn btn-secondary btn-sm" onclick="printOrderModule('${order.id}')">${Icons.printer(14)} Stampa</button>
-          <button class="btn btn-secondary btn-sm" onclick="downloadOrderModule('${order.id}')">${Icons.download(14)} Scarica</button>
-          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa riepilogo</button>
-          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica riepilogo</button>
-          <button class="btn btn-secondary btn-sm" title="Documento di trasporto" onclick="Ddt.apri('${order.id}')">🚚 DDT</button>
+          <span class="mod-docs" role="group" aria-label="Documenti">
+            <button class="btn btn-sm mod-doc mod-doc-ordine" onclick="downloadOrderModule('${order.id}','anteprima')">${Icons.printer(14)} Ordine</button>
+            <button class="btn btn-sm mod-doc mod-doc-riep" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}','anteprima')">${Icons.printer(14)} Riepilogo</button>
+            <button class="btn btn-sm mod-doc mod-doc-ddt" title="Documento di trasporto" onclick="Ddt.apri('${order.id}')">🚚 DDT</button>
+          </span>
           <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -1145,6 +1145,37 @@ function omStampaPdf(doc) {
   };
   document.body.appendChild(frame);
 }
+
+// Anteprima di un PDF (Ordine, Riepilogo) con Scarica e Stampa in alto
+const DocAnteprima = {
+  _doc: null, _nome: '', _url: '',
+  mostra(doc, nome, titolo, tono = '') {
+    this.chiudi();
+    this._doc = doc; this._nome = nome;
+    this._url = URL.createObjectURL(doc.output('blob'));
+    document.body.insertAdjacentHTML('beforeend', `
+      <div class="modal-overlay active doc-anteprima-overlay" id="doc-anteprima" onclick="if(event.target===this)DocAnteprima.chiudi()">
+        <div class="modal doc-anteprima doc-tono-${tono}" role="dialog" aria-labelledby="doc-anteprima-titolo">
+          <div class="modal-header">
+            <h2 id="doc-anteprima-titolo">${escapeHtml(titolo)}</h2>
+            <div class="of-header-actions">
+              <button class="btn btn-secondary" onclick="DocAnteprima.scarica()">${Icons.download(15)} Scarica</button>
+              <button class="btn btn-primary" onclick="DocAnteprima.stampa()">${Icons.printer(15)} Stampa</button>
+              <button class="btn-icon" onclick="DocAnteprima.chiudi()" aria-label="Chiudi">${Icons.x()}</button>
+            </div>
+          </div>
+          <iframe class="doc-anteprima-pdf" src="${this._url}#toolbar=0&navpanes=0" title="${escapeHtml(titolo)}"></iframe>
+        </div>
+      </div>`);
+  },
+  scarica() { this._doc?.save(this._nome); },
+  stampa() { if (this._doc) omStampaPdf(this._doc); },
+  chiudi() {
+    document.getElementById('doc-anteprima')?.remove();
+    if (this._url) URL.revokeObjectURL(this._url);
+    this._url = '';
+  },
+};
 
 const omRgb = (hex) => { const h = String(hex || '').replace('#', ''); return /^[0-9a-f]{6}$/i.test(h) ? [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)) : [34, 38, 44]; };
 
@@ -1312,6 +1343,7 @@ function _generatePDF(D, stampa = false) {
   }
 
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (stampa === 'anteprima') return DocAnteprima.mostra(doc, `ordine-${nomeFile}-${D.data || 'senza-data'}.pdf`, `Ordine — ${D.cliente || ''}`, 'ordine');
   if (stampa) return omStampaPdf(doc);
   doc.save(`ordine-${nomeFile}-${D.data || 'senza-data'}.pdf`);
 }
@@ -1397,6 +1429,7 @@ function _generateRiepilogoCliente(D, stampa = false) {
   });
 
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (stampa === 'anteprima') return DocAnteprima.mostra(doc, `riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`, `Riepilogo — ${D.cliente || ''}`, 'riep');
   if (stampa) return omStampaPdf(doc);
   doc.save(`riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`);
 }
@@ -1884,15 +1917,11 @@ function modPanelHtml(g) {
             : `<button type="button" class="btn btn-secondary btn-sm" title="Trasforma in preventivo: le righe non si ordinano fino all'approvazione" onclick="event.stopPropagation();toggleFormPreventivo(${g})">📝 Preventivo</button>`}
           ${g ? `<button type="button" class="btn-icon" style="color:var(--priority-urgent);" title="Elimina ${prev ? 'preventivo' : 'integrazione'}" onclick="event.stopPropagation();removeFormModule(${g})">${Icons.trash(13)}</button>` : `
           <button type="button" class="btn btn-secondary btn-sm" title="Aggiungi un modulo d'ordine di integrazione (con «Preventivo» diventa un preventivo da approvare)" onclick="event.stopPropagation();addFormModule()">${Icons.plus(13)} Integrazione</button>
-          <span class="mod-coppia" role="group" aria-label="Modulo d'ordine">
-            <button type="button" class="btn btn-sm" title="Stampa il modulo d'ordine" onclick="event.stopPropagation();printOrderModule(null)">${Icons.printer(13)} Stampa</button>
-            <button type="button" class="btn btn-sm" title="Scarica il modulo d'ordine (PDF)" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>
-          </span>
-          <span class="mod-coppia mod-coppia-riep" role="group" aria-label="Riepilogo per il cliente">
-            <button type="button" class="btn btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa riepilogo</button>
-            <button type="button" class="btn btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica riepilogo</button>
-          </span>
-          <button type="button" class="btn btn-sm mod-ddt-btn" title="Documento di trasporto: numero progressivo, mittente, destinatario, merce senza prezzi" onclick="event.stopPropagation();Ddt.apri(null)">🚚 DDT</button>`}
+          <span class="mod-docs" role="group" aria-label="Documenti">
+            <button type="button" class="btn btn-sm mod-doc mod-doc-ordine" title="Modulo d'ordine: anteprima, poi scarica o stampa" onclick="event.stopPropagation();downloadOrderModule(null,'anteprima')">${Icons.printer(13)} Ordine</button>
+            <button type="button" class="btn btn-sm mod-doc mod-doc-riep" title="Riepilogo per il cliente (senza fornitori, codici, QR e lavorazioni): anteprima, poi scarica o stampa" onclick="event.stopPropagation();downloadRiepilogoCliente(null,'anteprima')">${Icons.printer(13)} Riepilogo</button>
+            <button type="button" class="btn btn-sm mod-doc mod-doc-ddt" title="Documento di trasporto" onclick="event.stopPropagation();Ddt.apri(null)">🚚 DDT</button>
+          </span>`}
           ${chevron}
         </div>
       </div>

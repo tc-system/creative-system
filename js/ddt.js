@@ -65,10 +65,14 @@ const Ddt = {
 
     const html = `
     <div class="modal-overlay active" id="ddt-modal" onclick="if(event.target===this)Ddt.chiudi()">
-      <div class="modal ddt-modal" role="dialog" aria-labelledby="ddt-titolo">
+      <div class="modal ddt-modal doc-tono-ddt" role="dialog" aria-labelledby="ddt-titolo">
         <div class="modal-header">
           <h2 id="ddt-titolo">DDT — ${escapeHtml(this._D.cliente || 'Ordine')}</h2>
-          <button class="btn-icon" onclick="Ddt.chiudi()" aria-label="Chiudi">${Icons.x()}</button>
+          <div class="of-header-actions">
+            <button class="btn btn-secondary" id="ddt-crea-scarica" title="Crea il DDT col numero successivo e scaricalo" onclick="Ddt.crea('scarica')">${Icons.download(15)} Scarica</button>
+            <button class="btn btn-primary" id="ddt-crea-stampa" title="Crea il DDT col numero successivo e stampalo" onclick="Ddt.crea('stampa')">${Icons.printer(15)} Stampa</button>
+            <button class="btn-icon" onclick="Ddt.chiudi()" aria-label="Chiudi">${Icons.x()}</button>
+          </div>
         </div>
         <div class="modal-body ddt-body">
           <div id="ddt-esistenti"></div>
@@ -116,11 +120,6 @@ const Ddt = {
               <div class="ddt-merce"><span>${escapeHtml(r.descrizione)}</span><span>${escapeHtml(r.colore)}</span><span>${escapeHtml(r.taglia)}</span><strong>${escapeHtml(String(r.qnt))}</strong></div>`).join('')}</div>`
               : '<p class="ddt-nota">Nessuna riga nel modulo d\'ordine: il DDT uscirebbe vuoto.</p>'}
           </section>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" onclick="Ddt.chiudi()">Annulla</button>
-          <button class="btn btn-secondary" id="ddt-crea-scarica" onclick="Ddt.crea('scarica')">${Icons.download(14)} Crea e scarica</button>
-          <button class="btn btn-primary" id="ddt-crea-stampa" onclick="Ddt.crea('stampa')">${Icons.printer(14)} Crea e stampa</button>
         </div>
       </div>
     </div>`;
