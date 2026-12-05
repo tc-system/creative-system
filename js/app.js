@@ -376,7 +376,7 @@ function renderOrderList() {
   const hdrGrid = `<div class="order-row-grid" style="${Pulsanti.gridStyle(rowView)}">
         <div class="orc-name orc-hdr">Nome</div>
         <div class="orc-tags orc-hdr">Tipologia</div>
-        ${sortHdr('data', 'Data creazione', 'orc-date')}
+        ${sortHdr('data', 'Creazione', 'orc-date')}
         ${sortHdr('scadenza', 'Scadenza', 'orc-deadline')}
         <div class="orc-files orc-hdr">Ordine</div>
         ${Pulsanti.gruppiVista(rowView).map(g => {
