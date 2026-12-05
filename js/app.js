@@ -1017,8 +1017,9 @@ function previewOrderModule(orderId) {
         <div class="om-actions">
           <button class="btn btn-secondary btn-sm" onclick="printOrderModule('${order.id}')">${Icons.printer(14)} Stampa</button>
           <button class="btn btn-secondary btn-sm" onclick="downloadOrderModule('${order.id}')">${Icons.download(14)} Scarica</button>
-          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa DDT</button>
-          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica DDT</button>
+          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa riepilogo</button>
+          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica riepilogo</button>
+          <button class="btn btn-secondary btn-sm" title="Documento di trasporto" onclick="Ddt.apri('${order.id}')">🚚 DDT</button>
           <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -1887,10 +1888,11 @@ function modPanelHtml(g) {
             <button type="button" class="btn btn-sm" title="Stampa il modulo d'ordine" onclick="event.stopPropagation();printOrderModule(null)">${Icons.printer(13)} Stampa</button>
             <button type="button" class="btn btn-sm" title="Scarica il modulo d'ordine (PDF)" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>
           </span>
-          <span class="mod-coppia mod-coppia-ddt" role="group" aria-label="DDT per il cliente">
-            <button type="button" class="btn btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa DDT</button>
-            <button type="button" class="btn btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica DDT</button>
-          </span>`}
+          <span class="mod-coppia mod-coppia-riep" role="group" aria-label="Riepilogo per il cliente">
+            <button type="button" class="btn btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa riepilogo</button>
+            <button type="button" class="btn btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica riepilogo</button>
+          </span>
+          <button type="button" class="btn btn-sm mod-ddt-btn" title="Documento di trasporto: numero progressivo, mittente, destinatario, merce senza prezzi" onclick="event.stopPropagation();Ddt.apri(null)">🚚 DDT</button>`}
           ${chevron}
         </div>
       </div>

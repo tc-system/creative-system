@@ -1503,5 +1503,34 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .mod-coppia { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border-radius: 10px; corner-shape: round; background: color-mix(in srgb, #0F172A 9%, var(--surface, #fff)); box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.12); }
 .mod-coppia .btn { border-radius: 7px; corner-shape: round; background: var(--surface, #fff); color: var(--text-primary); border: none; font-weight: 800; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
 .mod-coppia .btn:hover { background: color-mix(in srgb, #0F172A 4%, var(--surface, #fff)); }
-.mod-coppia-ddt { background: color-mix(in srgb, #2563EB 16%, var(--surface, #fff)); box-shadow: inset 0 1px 3px rgba(37, 99, 235, 0.22); }
-.mod-coppia-ddt .btn { color: #1D4ED8; }
+.mod-coppia-riep { background: color-mix(in srgb, #2563EB 16%, var(--surface, #fff)); box-shadow: inset 0 1px 3px rgba(37, 99, 235, 0.22); }
+.mod-coppia-riep .btn { color: #1D4ED8; }
+.mod-ddt-btn { border-radius: 10px !important; corner-shape: round; border: none; font-weight: 800; color: #fff; background: #0F172A; box-shadow: 0 6px 14px -8px rgba(15, 23, 42, 0.8); }
+.mod-ddt-btn:hover { background: #1E293B; }
+
+/* ── Finestra DDT ── */
+#ddt-modal { z-index: 1200; }
+.ddt-modal { max-width: 980px; width: 100%; }
+.ddt-body { background: color-mix(in srgb, var(--surface, #fff) 84%, #1D2433); display: flex; flex-direction: column; gap: 14px; }
+.ddt-box { background: var(--surface, #fff); border-radius: var(--radius-md); padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 3px rgba(20, 24, 36, 0.08), 0 14px 36px -14px rgba(20, 24, 36, 0.38); }
+.ddt-box h3 { margin: 0; font-size: 0.95rem; font-weight: 800; }
+.ddt-box h3 small { font-weight: 600; color: var(--text-muted); font-size: 0.76rem; margin-left: 6px; }
+.ddt-box .form-group { margin: 0; }
+.ddt-due { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ddt-riga3 { display: grid; grid-template-columns: 90px 1fr 70px; gap: 8px; }
+.ddt-riga5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.ddt-griglia { display: grid; grid-template-columns: 1.6fr 1.2fr 0.8fr; gap: 12px; }
+.ddt-scelta { display: flex; flex-wrap: wrap; gap: 6px; }
+.ddt-opz { border: none; border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 0.82rem; font-weight: 800; cursor: pointer; background: color-mix(in srgb, #0F172A 7%, var(--surface, #fff)); color: var(--text-primary); }
+.ddt-opz:hover { background: color-mix(in srgb, #0F172A 12%, var(--surface, #fff)); }
+.ddt-opz.active { background: #0F172A; color: #fff; }
+.ddt-opz:focus-visible { outline: 2px solid #0F172A; outline-offset: 2px; }
+.ddt-nota { color: var(--text-muted); font-size: 0.76rem; margin: 0; }
+.ddt-righe { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow: auto; }
+.ddt-merce { display: grid; grid-template-columns: 1fr 140px 90px 50px; gap: 8px; padding: 6px 10px; border-radius: 8px; font-size: 0.82rem; }
+.ddt-merce:nth-child(odd) { background: color-mix(in srgb, #0F172A 5%, var(--surface, #fff)); }
+.ddt-merce strong { text-align: right; }
+.ddt-gia { background: color-mix(in srgb, #2563EB 8%, var(--surface, #fff)); }
+.ddt-gia-riga { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.86rem; }
+.ddt-gia-riga span { flex: 1; color: var(--text-muted); }
+@media (max-width: 760px) { .ddt-due, .ddt-griglia { grid-template-columns: 1fr; } .ddt-riga5 { grid-template-columns: 1fr 1fr; } }
