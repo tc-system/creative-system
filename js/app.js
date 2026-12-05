@@ -1017,8 +1017,8 @@ function previewOrderModule(orderId) {
         <div class="om-actions">
           <button class="btn btn-secondary btn-sm" onclick="printOrderModule('${order.id}')">${Icons.printer(14)} Stampa</button>
           <button class="btn btn-secondary btn-sm" onclick="downloadOrderModule('${order.id}')">${Icons.download(14)} Scarica</button>
-          <button class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa cliente</button>
-          <button class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica cliente</button>
+          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa DDT</button>
+          <button class="btn btn-secondary btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica DDT</button>
           <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
