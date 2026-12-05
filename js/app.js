@@ -1728,7 +1728,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
 
             <div class="form-group" style="margin:0;">
               <span class="form-label" id="of-tag-label">Tipologia *</span>
-              <div class="chip-picker" id="of-tag-picker" role="group" aria-labelledby="of-tag-label">
+              <div class="tag-sezioni of-tag-picker" id="of-tag-picker" role="group" aria-labelledby="of-tag-label">
                 ${tags.map(t => renderTagPickerChip(t)).join('')}
               </div>
             </div>
@@ -1925,11 +1925,12 @@ function modPanelHtml(g) {
     </div>`;
 }
 
+// Tipologia: tasti grandi col colore del tag, come le sezioni della lista Ordini (pieno quando è scelto)
 function renderTagPickerChip(t) {
   const active = AppState.formTags.includes(t.name);
-  return `<button type="button" class="chip chip-btn" data-tag="${escapeHtml(t.name)}"
-    style="background:${active ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`};color:${active ? '#fff' : t.color};"
-    onclick="selectTagChip('${escapeHtml(t.name)}',true)">${escapeHtml(t.name)}</button>`;
+  return `<button type="button" class="tag-sezione of-tag ${active ? 'active' : ''}" data-tag="${escapeHtml(t.name)}" aria-pressed="${active}"
+    style="--tag:${t.color};" onclick="selectTagChip('${escapeHtml(t.name)}',true)">
+    <span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(t.name)}</span></button>`;
 }
 
 function selectTagChip(name, toggle = true) {
@@ -1937,13 +1938,10 @@ function selectTagChip(name, toggle = true) {
     // Comportamento radio: seleziona questo, deseleziona tutti gli altri
     AppState.formTags = AppState.formTags.includes(name) ? [] : [name];
   }
-  document.querySelectorAll('#of-tag-picker .chip-btn').forEach(btn => {
-    const t = TCFactory.getTags().find(t => t.name === btn.dataset.tag);
-    if (!t) return;
-    const active = AppState.formTags.includes(t.name);
-    btn.style.background = active ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`;
-    btn.style.color = active ? '#fff' : t.color;
-    btn.style.borderColor = active ? t.color : 'transparent';
+  document.querySelectorAll('#of-tag-picker .of-tag').forEach(btn => {
+    const active = AppState.formTags.includes(btn.dataset.tag);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active);
   });
 }
 

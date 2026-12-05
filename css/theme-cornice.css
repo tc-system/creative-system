@@ -1464,3 +1464,34 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 @media (max-width: 640px) {
   .of-header-actions .btn-secondary { display: none; }
 }
+
+/* ── Nuovo ordine: Tipologia come i tasti grandi della lista Ordini ── */
+.order-form .of-tag-picker { margin: 0; gap: 8px; }
+.order-form .of-tag { flex: 1 1 auto; min-height: 46px; padding: 8px 14px; font-size: 0.9rem; white-space: nowrap; }
+
+/* ── Nuovo ordine: Lavorazioni (scelta grande in alto, tipi a tessere colorate sotto) ── */
+.of-card .of-lav { gap: 6px; }
+.of-card .of-lav button { height: 44px; font-size: 0.82rem; }
+.of-card .of-lav-tipi { gap: 14px; }
+.of-card .of-lav-tipi-row { --lavc: #7C3AED; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; transition: opacity .2s; }
+.of-card .of-lav-tipi-row + .of-lav-tipi-row { --lavc: #0891B2; }
+.of-card .of-lav-tipi-row.off { opacity: 0.5; }
+.of-card .of-lav-tipi-row.off:hover { opacity: 0.85; }
+.of-card .of-lav-tipi-label { grid-column: 1 / -1; min-width: 0; color: color-mix(in srgb, var(--lavc) 70%, var(--text-primary)); }
+.of-card .of-lav-tipo {
+  justify-content: flex-start; gap: 10px; min-height: 44px; padding: 8px 14px; border: none; border-radius: 14px;
+  font-size: 0.86rem; font-weight: 800; color: var(--lavc);
+  background: color-mix(in srgb, var(--lavc) 10%, var(--surface, #fff));
+  transition: background-color .2s, color .2s, box-shadow .2s, transform .15s;
+}
+.of-card .of-lav-tipo:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--lavc) 18%, var(--surface, #fff)); }
+.of-card .of-lav-tipo::before {
+  width: 16px; height: 16px; border-radius: 6px; border: none; opacity: 1; flex: none;
+  background: var(--surface, #fff); box-shadow: 0 1px 3px color-mix(in srgb, var(--lavc) 45%, transparent);
+}
+.of-card .of-lav-tipo:has(input:checked) { background: var(--lavc); color: #fff; box-shadow: 0 10px 20px -10px var(--lavc); }
+.of-card .of-lav-tipo:has(input:checked)::before {
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23111' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+  box-shadow: none;
+}
+.of-card .of-lav-tipo:has(input:focus-visible) { outline: 2px solid var(--lavc); outline-offset: 2px; }
