@@ -1466,21 +1466,22 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 }
 
 /* ── Nuovo ordine: Tipologia come i tasti grandi della lista Ordini ── */
-.order-form .of-tag-picker { margin: 0; gap: 8px; }
-.order-form .of-tag { flex: 1 1 auto; min-height: 46px; padding: 8px 14px; font-size: 0.9rem; white-space: nowrap; }
+.order-form .of-tag-picker { margin: 0; gap: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.order-form .of-tag { min-height: 50px; padding: 8px 14px; font-size: 0.9rem; line-height: 1.2; min-width: 0; }
+.order-form .of-tag .tag-sezione-nome { overflow-wrap: anywhere; }
 
 /* ── Nuovo ordine: Lavorazioni (scelta grande in alto, tipi a tessere colorate sotto) ── */
 .of-card .of-lav { gap: 6px; }
 .of-card .of-lav button { height: 44px; font-size: 0.82rem; }
 .of-card .of-lav-tipi { gap: 14px; }
-.of-card .of-lav-tipi-row { --lavc: #7C3AED; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; transition: opacity .2s; }
+.of-card .of-lav-tipi-row { --lavc: #7C3AED; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; transition: opacity .2s; }
 .of-card .of-lav-tipi-row + .of-lav-tipi-row { --lavc: #0891B2; }
 .of-card .of-lav-tipi-row.off { opacity: 0.5; }
 .of-card .of-lav-tipi-row.off:hover { opacity: 0.85; }
 .of-card .of-lav-tipi-label { grid-column: 1 / -1; min-width: 0; color: color-mix(in srgb, var(--lavc) 70%, var(--text-primary)); }
 .of-card .of-lav-tipo {
-  justify-content: flex-start; gap: 10px; min-height: 44px; padding: 8px 14px; border: none; border-radius: 14px;
-  font-size: 0.86rem; font-weight: 800; color: var(--lavc);
+  justify-content: flex-start; gap: 8px; min-height: 58px; padding: 8px 12px; border: none; border-radius: 14px;
+  font-size: 0.8rem; font-weight: 800; line-height: 1.2; color: var(--lavc); min-width: 0;
   background: color-mix(in srgb, var(--lavc) 10%, var(--surface, #fff));
   transition: background-color .2s, color .2s, box-shadow .2s, transform .15s;
 }
@@ -1495,3 +1496,5 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
   box-shadow: none;
 }
 .of-card .of-lav-tipo:has(input:focus-visible) { outline: 2px solid var(--lavc); outline-offset: 2px; }
+/* Tessere tutte uguali: il nome va a capo dentro la tessera, mai fuori */
+.of-card .of-lav-tipo span { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
