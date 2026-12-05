@@ -1882,12 +1882,15 @@ function modPanelHtml(g) {
             ? `<button type="button" class="btn btn-sm mod-prev-approve" title="Il cliente ha approvato: le righe diventano da ordinare" onclick="event.stopPropagation();toggleFormPreventivo(${g})">✓ Approva</button>`
             : `<button type="button" class="btn btn-secondary btn-sm" title="Trasforma in preventivo: le righe non si ordinano fino all'approvazione" onclick="event.stopPropagation();toggleFormPreventivo(${g})">📝 Preventivo</button>`}
           ${g ? `<button type="button" class="btn-icon" style="color:var(--priority-urgent);" title="Elimina ${prev ? 'preventivo' : 'integrazione'}" onclick="event.stopPropagation();removeFormModule(${g})">${Icons.trash(13)}</button>` : `
-          <button type="button" class="btn btn-secondary btn-sm btn-solo" title="Aggiungi modulo d'ordine (integrazione)" aria-label="Aggiungi modulo d'ordine" onclick="event.stopPropagation();addFormModule()">${Icons.plus(13)}</button>
-          <button type="button" class="btn btn-secondary btn-sm" title="Aggiungi un preventivo (da approvare, non si ordina)" onclick="event.stopPropagation();addFormModule(true)">${Icons.plus(13)} Preventivo</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();printOrderModule(null)">${Icons.printer(13)} Stampa</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>
-          <button type="button" class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa cliente</button>
-          <button type="button" class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica cliente</button>`}
+          <button type="button" class="btn btn-secondary btn-sm" title="Aggiungi un modulo d'ordine di integrazione (con «Preventivo» diventa un preventivo da approvare)" onclick="event.stopPropagation();addFormModule()">${Icons.plus(13)} Integrazione</button>
+          <span class="mod-coppia" role="group" aria-label="Modulo d'ordine">
+            <button type="button" class="btn btn-sm" title="Stampa il modulo d'ordine" onclick="event.stopPropagation();printOrderModule(null)">${Icons.printer(13)} Stampa</button>
+            <button type="button" class="btn btn-sm" title="Scarica il modulo d'ordine (PDF)" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>
+          </span>
+          <span class="mod-coppia mod-coppia-ddt" role="group" aria-label="DDT per il cliente">
+            <button type="button" class="btn btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa DDT</button>
+            <button type="button" class="btn btn-sm" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica DDT</button>
+          </span>`}
           ${chevron}
         </div>
       </div>
