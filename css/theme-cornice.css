@@ -1392,7 +1392,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-card .of-lav-tipi:not(:empty) { margin-top: 0; }
 .of-card .form-textarea { min-height: 70px; }
 /* Documenti: due riquadri (Bozze · Allegati) */
-.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
+.of-drop-riga { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .of-doc-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); }
 .of-doc-title { margin: 0; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
 .of-drop { display: flex; flex-direction: column; gap: 6px; }
@@ -1420,6 +1421,7 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-riep-saldo .of-saldo { height: auto; padding: 0; background: none; font-size: 1.5rem; }
 @media (max-width: 900px) {
   .of-cards-top, .of-cards-bottom, .of-docs { grid-template-columns: 1fr; }
+  .of-drop-riga { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .of-header { flex-wrap: wrap; }

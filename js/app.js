@@ -1767,9 +1767,11 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
               </div>
               <div class="of-doc-box">
                 <h4 class="of-doc-title">Allegati</h4>
-                ${ofDrop('of-invoice', 'Fattura', 'image/*,application/pdf,.pdf', 'handleInvoiceFiles(event)', 'PDF o immagine')}
-                ${ofDrop('of-pagamento', 'Pagamento', 'image/*,application/pdf,.pdf', "handleFormFiles(event,'pagamento')", 'Ricevuta, bonifico…')}
-                ${ofDrop('of-files', 'Altri allegati', ACC_DOC, 'handleFormFiles(event)', 'File e foto')}
+                <div class="of-drop-riga">
+                  ${ofDrop('of-invoice', 'Fattura', 'image/*,application/pdf,.pdf', 'handleInvoiceFiles(event)', 'PDF o immagine')}
+                  ${ofDrop('of-pagamento', 'Pagamento', 'image/*,application/pdf,.pdf', "handleFormFiles(event,'pagamento')", 'Ricevuta, bonifico…')}
+                  ${ofDrop('of-files', 'Altri allegati', ACC_DOC, 'handleFormFiles(event)', 'File e foto')}
+                </div>
               </div>
             </div>
           </section>
