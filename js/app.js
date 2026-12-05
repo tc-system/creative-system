@@ -1547,14 +1547,17 @@ function renderOrderDetail() {
 
         ${Pulsanti.gruppi().map(g => Pulsanti.visibili(order, g.id).length ? renderStageSection(g.id, escapeHtml(g.nome)) : '').join('')}
 
-        ${order.files?.length > 0 ? `
+        ${[['bozza', 'Bozze'], ['pagamento', 'Pagamento'], ['', 'Allegati ordine']].map(([cat, titolo]) => {
+          const list = (order.files || []).filter(f => (f.categoria || '') === cat);
+          return list.length ? `
           <div class="detail-files">
-            <div class="detail-meta-label" style="margin-bottom:8px;">Allegati ordine</div>
-            ${order.files.map((f, i) => `
+            <div class="detail-meta-label" style="margin-bottom:8px;">${titolo}</div>
+            ${list.map(f => `
               <button class="file-item" onclick="previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})">
                 ${Icons.paperclip(14)} <span>${escapeHtml(f.name)}</span>
               </button>`).join('')}
-          </div>` : ''}
+          </div>` : '';
+        }).join('')}
 
         ${order.invoiceFiles?.length > 0 ? `
           <div class="detail-files">
@@ -1656,127 +1659,139 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
   AppState.formClientId   = order?.clientId || defaultClientId || null;
   const clientName = !order && defaultClientId ? TCFactory.clientName(TCFactory.getClient(defaultClientId)) : '';
 
+  // Un riquadro per caricare file: titolo, pulsante, elenco. Nessun limite al numero di file.
+  const ofDrop = (id, titolo, accept, onchange, hint) => `
+    <div class="of-drop">
+      <input type="file" id="${id}-input" multiple accept="${accept}" style="display:none;" onchange="${onchange}">
+      <button type="button" class="of-drop-btn" onclick="document.getElementById('${id}-input').click()">
+        ${Icons.upload ? Icons.upload(16) : '↑'}<strong>${titolo}</strong><small>${hint}</small>
+      </button>
+      <div id="${id}-list" class="of-drop-list"></div>
+    </div>`;
+  const ACC_DOC = 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx';
+
   modal.innerHTML = `
     <div class="modal modal-wide">
-      <div class="modal-header">
+      <div class="modal-header of-header">
         <h2>${isEdit ? 'Modifica ordine' : 'Nuovo ordine'}</h2>
-        <button class="btn-icon" onclick="closeModal('order-form-modal')">${Icons.x()}</button>
+        <div class="of-header-actions">
+          <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
+          <button class="btn btn-primary" onclick="submitOrderForm()">${isEdit ? 'Salva modifiche' : 'Crea ordine'}</button>
+          <button class="btn-icon" onclick="closeModal('order-form-modal')" aria-label="Chiudi">${Icons.x()}</button>
+        </div>
       </div>
       <div class="modal-body order-form">
 
         <div class="of-photo" id="of-photo">
           <input type="file" id="of-photo-input" multiple accept="${OF_FILE_ACCEPT}" style="display:none;" onchange="ofReadFiles(event)">
-          <button type="button" class="btn btn-secondary btn-sm" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()">📄 Compila da file</button>
-          <span class="of-photo-msg" id="of-photo-msg" role="status">Carica l'ordine: foto, PDF, Excel, Word, mail o testo. Compilo cliente, date, note e prodotti, poi controlli tu.</span>
+          <div class="of-photo-testo">
+            <strong>Compilazione intelligente</strong>
+            <span class="of-photo-msg" id="of-photo-msg" role="status">Importa un documento (foto, PDF, Excel, Word, mail o testo) e compila automaticamente i dati dell'ordine.</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()">↑ Importa file</button>
         </div>
 
-        <div class="of-grid of-grid-2">
-          <div class="form-group of-client-group">
-            <label class="form-label" for="of-nome">Cliente *</label>
-            <div class="of-client-field">
-            <input id="of-nome" class="form-input" autocomplete="off" placeholder="Scrivi il nome del cliente…" value="${escapeHtml(order?.nome || clientName)}"
-              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="of-client-suggest"
-              oninput="ofClientInput(this.value)" onkeydown="ofClientKey(event)" onfocus="ofClientInput(this.value, true)" onblur="setTimeout(ofCloseSuggest, 150)">
-            <ul id="of-client-suggest" class="of-suggest" role="listbox" hidden></ul>
+        <div class="of-cards of-cards-top">
+          <section class="of-card">
+            <h3 class="of-card-title">Informazioni ordine</h3>
+            <div class="of-grid of-grid-2">
+              <div class="form-group of-client-group">
+                <label class="form-label" for="of-nome">Cliente *</label>
+                <div class="of-client-field">
+                <input id="of-nome" class="form-input" autocomplete="off" placeholder="Cerca o scrivi il cliente…" value="${escapeHtml(order?.nome || clientName)}"
+                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="of-client-suggest"
+                  oninput="ofClientInput(this.value)" onkeydown="ofClientKey(event)" onfocus="ofClientInput(this.value, true)" onblur="setTimeout(ofCloseSuggest, 150)">
+                <ul id="of-client-suggest" class="of-suggest" role="listbox" hidden></ul>
+                </div>
+                <span class="of-client-linked" id="of-client-linked"></span>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="of-descrizione">Descrizione</label>
+                <input id="of-descrizione" class="form-input" maxlength="200" autocomplete="off" placeholder="Es. divise staff, felpe squadra…" value="${escapeHtml(orderDesc(order))}">
+              </div>
             </div>
-            <span class="of-client-linked" id="of-client-linked"></span>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="of-descrizione">Descrizione</label>
-            <input id="of-descrizione" class="form-input" maxlength="200" autocomplete="off" placeholder="Es. divise staff, felpe squadra…" value="${escapeHtml(orderDesc(order))}">
-          </div>
-        </div>
 
-        <div class="form-group">
-          <span class="form-label" id="of-tag-label">Tipologia *</span>
-          <div class="chip-picker" id="of-tag-picker" role="group" aria-labelledby="of-tag-label">
-            ${tags.map(t => renderTagPickerChip(t)).join('')}
-          </div>
-        </div>
+            <div class="of-grid of-grid-3">
+              <div class="form-group">
+                <label class="form-label" for="of-data">Data ordine *</label>
+                <input id="of-data" type="date" class="form-input" value="${order?.dataOrdine || TCFactory.getDefaultDate()}">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="of-deadline">Deadline<span id="of-deadline-req" ${isUrgent ? '' : 'hidden'}> *</span></label>
+                <input id="of-deadline" type="date" class="form-input" value="${order?.deadline || ''}" ${isUrgent ? 'required aria-required="true"' : ''} oninput="ofCheckDeadline()" onblur="setTimeout(ofCheckDeadline, 0)">
+                <span class="of-deadline-msg" id="of-deadline-msg" role="alert"></span>
+              </div>
+              <label class="of-urgent">
+                <input type="checkbox" id="of-urgent" ${isUrgent ? 'checked' : ''} onchange="ofUrgentChange(this.checked)">
+                <span class="of-urgent-box" aria-hidden="true"></span>
+                <span>Ordine urgente</span>
+              </label>
+            </div>
 
-        <div class="of-grid of-grid-3">
-          <div class="form-group">
-            <label class="form-label" for="of-data">Data ordine *</label>
-            <input id="of-data" type="date" class="form-input" value="${order?.dataOrdine || TCFactory.getDefaultDate()}">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="of-deadline">Deadline<span id="of-deadline-req" ${isUrgent ? '' : 'hidden'}> *</span></label>
-            <input id="of-deadline" type="date" class="form-input" value="${order?.deadline || ''}" ${isUrgent ? 'required aria-required="true"' : ''} oninput="ofCheckDeadline()" onblur="setTimeout(ofCheckDeadline, 0)">
-            <span class="of-deadline-msg" id="of-deadline-msg" role="alert"></span>
-          </div>
-          <label class="of-urgent">
-            <input type="checkbox" id="of-urgent" ${isUrgent ? 'checked' : ''} onchange="ofUrgentChange(this.checked)">
-            <span class="of-urgent-box" aria-hidden="true"></span>
-            <span>URGENTE</span>
-          </label>
-        </div>
+            <div class="form-group" style="margin:0;">
+              <span class="form-label" id="of-tag-label">Tipologia *</span>
+              <div class="chip-picker" id="of-tag-picker" role="group" aria-labelledby="of-tag-label">
+                ${tags.map(t => renderTagPickerChip(t)).join('')}
+              </div>
+            </div>
+          </section>
 
-        <div class="form-group">
-          <span class="form-label" id="of-lav-label">Lavorazione</span>
-          <div class="segmented of-lav" role="group" aria-labelledby="of-lav-label">
-            <button type="button" data-lav="interna" aria-pressed="${AppState.formLavInterna}" class="${AppState.formLavInterna ? 'active' : ''}" onclick="ofToggleLav('interna')">Interna</button>
-            <button type="button" data-lav="esterna" aria-pressed="${AppState.formLavEsterna}" class="${AppState.formLavEsterna ? 'active' : ''}" onclick="ofToggleLav('esterna')">Esterna</button>
-            <button type="button" data-lav="neutro" aria-pressed="${AppState.formLavNeutro}" class="${AppState.formLavNeutro ? 'active' : ''}" onclick="ofToggleLav('neutro')" title="Nessuna lavorazione: l'ordine va direttamente in Evasione">Neutro</button>
-          </div>
-          <div class="of-lav-tipi" id="of-lav-tipi">${ofLavTipiHtml()}</div>
+          <section class="of-card">
+            <h3 class="of-card-title" id="of-lav-label">Lavorazioni</h3>
+            <div class="segmented of-lav" role="group" aria-labelledby="of-lav-label">
+              <button type="button" data-lav="interna" aria-pressed="${AppState.formLavInterna}" class="${AppState.formLavInterna ? 'active' : ''}" onclick="ofToggleLav('interna')">Interna</button>
+              <button type="button" data-lav="esterna" aria-pressed="${AppState.formLavEsterna}" class="${AppState.formLavEsterna ? 'active' : ''}" onclick="ofToggleLav('esterna')">Esterna</button>
+              <button type="button" data-lav="neutro" aria-pressed="${AppState.formLavNeutro}" class="${AppState.formLavNeutro ? 'active' : ''}" onclick="ofToggleLav('neutro')" title="Nessuna lavorazione: l'ordine va direttamente in Evasione">Neutro</button>
+            </div>
+            <div class="of-lav-tipi" id="of-lav-tipi">${ofLavTipiHtml()}</div>
+          </section>
         </div>
 
         <!-- MODULO D'ORDINE + INTEGRAZIONI -->
-        <div id="of-modules" style="display:flex;flex-direction:column;gap:10px;"></div>
-        <div id="mod-grand-total" style="display:none;justify-content:flex-end;align-items:center;gap:12px;font-size:0.82rem;padding:0 14px;">
-          <span style="color:var(--text-muted);">Totale ordine</span>
-          <strong id="mod-total-val" style="font-size:1.05rem;min-width:80px;text-align:right;">€ 0.00</strong>
-        </div>
+        <section class="of-card">
+          <div id="of-modules" style="display:flex;flex-direction:column;gap:10px;"></div>
+          <div id="mod-grand-total" style="display:none;justify-content:flex-end;align-items:center;gap:12px;font-size:0.82rem;padding:0 14px;">
+            <span style="color:var(--text-muted);">Totale ordine</span>
+            <strong id="mod-total-val" style="font-size:1.05rem;min-width:80px;text-align:right;">€ 0.00</strong>
+          </div>
+        </section>
 
-        <!-- IMPORTO · ACCONTO · SALDO -->
-        <div class="of-money">
-          <div class="of-money-main">
-            <label class="form-label" for="of-importo">Importo <span>(dal modulo se compilato)</span></label>
-            <div class="of-money-input"><span>€</span>
-              <input id="of-importo" type="number" step="0.01" min="0" value="${order?.importo || ''}" placeholder="0,00" oninput="ofUpdateSaldo()"></div>
-          </div>
-          <div class="of-money-side">
-            <label class="form-label" for="of-acconto">Acconto</label>
-            <div class="of-money-input small"><span>€</span>
-              <input id="of-acconto" type="number" step="0.01" min="0" value="${escapeHtml(String(AppState.formModuleAcconto || ''))}" placeholder="0,00"
-                oninput="AppState.formModuleAcconto=this.value;ofUpdateSaldo()"></div>
-          </div>
-          <div class="of-money-side">
-            <span class="form-label">Saldo</span>
-            <strong id="of-saldo" class="of-saldo">€ 0,00</strong>
-          </div>
-        </div>
-
-        <!-- ALLEGATI · FATTURA -->
-        <div class="of-grid of-grid-2">
-          <div class="form-group">
-            <label class="form-label">Allegati ordine</label>
-            <div class="dropzone">
-              <input type="file" id="of-file-input" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx" style="display:none;" onchange="handleFormFiles(event)">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('of-file-input').click()">${Icons.paperclip(14)} Carica file / foto</button>
-              <p>Immagini compresse automaticamente sotto 2MB</p>
+        <div class="of-cards of-cards-bottom">
+          <!-- DOCUMENTI: bozze · allegati (fattura, pagamento, altri) -->
+          <section class="of-card">
+            <h3 class="of-card-title">Documenti e allegati</h3>
+            <div class="of-docs">
+              <div class="of-doc-box">
+                <h4 class="of-doc-title">Bozze</h4>
+                ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'Trascina o seleziona file')}
+              </div>
+              <div class="of-doc-box">
+                <h4 class="of-doc-title">Allegati</h4>
+                ${ofDrop('of-invoice', 'Fattura', 'image/*,application/pdf,.pdf', 'handleInvoiceFiles(event)', 'PDF o immagine')}
+                ${ofDrop('of-pagamento', 'Pagamento', 'image/*,application/pdf,.pdf', "handleFormFiles(event,'pagamento')", 'Ricevuta, bonifico…')}
+                ${ofDrop('of-files', 'Altri allegati', ACC_DOC, 'handleFormFiles(event)', 'File e foto')}
+              </div>
             </div>
-            <div id="of-files-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Fattura</label>
-            <div class="dropzone">
-              <input type="file" id="of-invoice-input" multiple accept="image/*,application/pdf,.pdf" style="display:none;" onchange="handleInvoiceFiles(event)">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('of-invoice-input').click()">🧾 Carica fattura</button>
-              <p>PDF o immagine</p>
+          </section>
+
+          <!-- IMPORTO · ACCONTO · SALDO -->
+          <section class="of-card">
+            <h3 class="of-card-title">Riepilogo economico</h3>
+            <div class="of-riepilogo">
+              <label class="of-riep-riga" for="of-importo"><span>Importo totale <small>(dal modulo se compilato)</small></span>
+                <span class="of-money-input small"><span>€</span><input id="of-importo" type="number" step="0.01" min="0" value="${order?.importo || ''}" placeholder="0,00" oninput="ofUpdateSaldo()"></span></label>
+              <label class="of-riep-riga" for="of-acconto"><span>Acconto</span>
+                <span class="of-money-input small"><span>€</span><input id="of-acconto" type="number" step="0.01" min="0" value="${escapeHtml(String(AppState.formModuleAcconto || ''))}" placeholder="0,00"
+                  oninput="AppState.formModuleAcconto=this.value;ofUpdateSaldo()"></span></label>
+              <div class="of-riep-riga of-riep-saldo"><span>Saldo residuo</span><strong id="of-saldo" class="of-saldo">€ 0,00</strong></div>
             </div>
-            <div id="of-invoice-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
-          </div>
+          </section>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="of-notes">Note</label>
+        <section class="of-card">
+          <h3 class="of-card-title"><label for="of-notes">Note</label></h3>
           <textarea id="of-notes" class="form-textarea" placeholder="Note interne, comunicazioni ai colleghi…">${escapeHtml(order?.notes || '')}</textarea>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
-        <button class="btn btn-primary" onclick="submitOrderForm()">${isEdit ? 'Salva modifiche' : 'Crea ordine'}</button>
+        </section>
       </div>
     </div>
   `;
@@ -2135,16 +2150,21 @@ function ofUpdateSaldo() {
 }
 
 
+// Allegati dell'ordine per categoria (in files: categoria 'bozza' o 'pagamento', senza = altri allegati)
+const ofFileRiga = (f, onRemove, icona) => `
+    <div class="of-file-riga">
+      <span aria-hidden="true">${icona || (f.type?.startsWith('image/') ? '🖼' : '📄')}</span>
+      <span class="of-file-nome">${escapeHtml(f.name)}</span>
+      <span class="of-file-kb">${(f.size/1024).toFixed(0)} KB</span>
+      <button type="button" class="btn-icon" onclick="${onRemove}" aria-label="Togli ${escapeHtml(f.name)}" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
+    </div>`;
 function renderFormFilesList() {
-  const container = document.getElementById('of-files-list');
-  if (!container) return;
-  container.innerHTML = AppState.formFiles.map((f, i) => `
-    <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg-secondary);border-radius:var(--radius-sm);font-size:0.8rem;">
-      <span>${f.type?.startsWith('image/') ? '🖼' : '📄'}</span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
-      <span style="color:var(--text-muted);">${(f.size/1024).toFixed(0)} KB</span>
-      <button type="button" class="btn-icon" onclick="removeFormFile(${i})" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
-    </div>`).join('');
+  const liste = { 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };
+  for (const [id, cat] of Object.entries(liste)) {
+    const c = document.getElementById(id);
+    if (!c) continue;
+    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`) : '').join('');
+  }
 }
 
 function removeFormFile(i) {
@@ -2663,13 +2683,7 @@ function removeModRow(i) {
 function renderFormInvoiceList() {
   const c = document.getElementById('of-invoice-list');
   if (!c) return;
-  c.innerHTML = AppState.formInvoiceFiles.map((f, i) => `
-    <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg-secondary);border-radius:var(--radius-sm);font-size:0.8rem;">
-      <span>🧾</span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
-      <span style="color:var(--text-muted);">${(f.size/1024).toFixed(0)} KB</span>
-      <button type="button" class="btn-icon" onclick="removeInvoiceFile(${i})" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
-    </div>`).join('');
+  c.innerHTML = AppState.formInvoiceFiles.map((f, i) => ofFileRiga(f, `removeInvoiceFile(${i})`, '🧾')).join('');
 }
 
 async function handleInvoiceFiles(event) {
@@ -2880,7 +2894,7 @@ async function compressImageIfNeeded(file) {
   });
 }
 
-async function handleFormFiles(event) {
+async function handleFormFiles(event, categoria = '') {
   const list = event.target.files;
   if (!list) return;
   for (const f of Array.from(list)) {
@@ -2893,7 +2907,7 @@ async function handleFormFiles(event) {
       }
       if (file.size > TCFactory.MAX_FILE_BYTES) { showToast(`${f.name} supera 2MB`, 'error'); continue; }
       const uploaded = await TCFactory.uploadFile(file);
-      AppState.formFiles.push({ ...uploaded, name: f.name });
+      AppState.formFiles.push({ ...uploaded, name: f.name, ...(categoria ? { categoria } : {}) });
     } catch(e) { showToast(`Errore caricando ${f.name}`, 'error'); }
   }
   event.target.value = '';

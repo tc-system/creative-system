@@ -1376,3 +1376,52 @@ html.msg-picking, html.msg-picking * { cursor: crosshair !important; }
 }
 html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor: default !important; }
 @media (prefers-reduced-motion: reduce) { .msg-pick-box { transition: none; } }
+
+/* ── Nuovo / modifica ordine: card (Informazioni · Lavorazioni · Modulo · Documenti · Riepilogo) ── */
+.of-header { gap: 12px; }
+.of-header-actions { display: flex; align-items: center; gap: 8px; }
+.modal-body.order-form { background: var(--bg-secondary); display: flex; flex-direction: column; gap: 14px; }
+.order-form .of-photo { border: 1px solid var(--border); border-style: solid; background: var(--bg-card); justify-content: space-between; }
+.of-photo-testo { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
+.of-photo-testo strong { font-size: 0.86rem; }
+.of-cards { display: grid; gap: 14px; align-items: stretch; }
+.of-cards-top, .of-cards-bottom { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.of-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.of-card-title { margin: 0; font-size: 0.95rem; font-weight: 800; }
+.of-card .of-lav { width: 100%; display: flex; } .of-card .of-lav button { flex: 1; min-width: 0; }
+.of-card .of-lav-tipi:not(:empty) { margin-top: 0; }
+.of-card .form-textarea { min-height: 70px; }
+/* Documenti: due riquadri (Bozze · Allegati) */
+.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.of-doc-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); }
+.of-doc-title { margin: 0; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.of-drop { display: flex; flex-direction: column; gap: 6px; }
+.of-drop-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 12px 10px;
+  border: 1.5px dashed var(--border); border-radius: var(--radius-sm); background: var(--bg-card);
+  color: var(--text-primary); font: inherit; cursor: pointer;
+}
+.of-drop-btn:hover { border-color: var(--accent); }
+.of-drop-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.of-drop-btn strong { font-size: 0.82rem; }
+.of-drop-btn small { font-size: 0.72rem; color: var(--text-muted); }
+.of-drop-list { display: flex; flex-direction: column; gap: 4px; }
+.of-drop-list:empty { display: none; }
+.of-file-riga { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--bg-card); border-radius: var(--radius-sm); font-size: 0.78rem; }
+.of-file-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of-file-kb { color: var(--text-muted); }
+/* Riepilogo economico */
+.of-riepilogo { display: flex; flex-direction: column; gap: 10px; }
+.of-riep-riga { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: var(--text-muted); }
+.of-riep-riga small { font-size: 0.72rem; }
+.of-riep-riga .of-money-input { height: 44px; width: 160px; flex: none; }
+.of-riep-riga .of-money-input input { text-align: right; }
+.of-riep-saldo { border-top: 1px solid var(--border); padding-top: 12px; color: var(--text-primary); font-weight: 800; }
+.of-riep-saldo .of-saldo { height: auto; padding: 0; background: none; font-size: 1.5rem; }
+@media (max-width: 900px) {
+  .of-cards-top, .of-cards-bottom, .of-docs { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .of-header { flex-wrap: wrap; }
+  .of-header-actions .btn-secondary { display: none; }
+}
