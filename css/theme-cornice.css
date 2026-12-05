@@ -1407,12 +1407,11 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-cards-top, .of-cards-bottom { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
 .of-card {
   --tono: #64748B;
-  position: relative; overflow: hidden; min-width: 0;
-  background: var(--surface, #fff); border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  border-radius: var(--radius-md); padding: 18px 18px 18px 22px; display: flex; flex-direction: column; gap: 14px;
-  box-shadow: 0 1px 2px rgba(20, 24, 36, 0.06), 0 10px 28px -16px rgba(20, 24, 36, 0.35);
+  position: relative; min-width: 0; border: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tono) 10%, var(--surface, #fff)) 0, var(--surface, #fff) 110px);
+  border-radius: var(--radius-md); padding: 18px; display: flex; flex-direction: column; gap: 14px;
+  box-shadow: 0 1px 3px rgba(20, 24, 36, 0.08), 0 14px 36px -14px rgba(20, 24, 36, 0.38);
 }
-.of-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--tono); }
 .of-tono-info   { --tono: #2563EB; }
 .of-tono-lav    { --tono: #7C3AED; }
 .of-tono-modulo { --tono: #0F172A; }
@@ -1421,10 +1420,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-tono-note   { --tono: #94A3B8; }
 [data-theme="dark"] .of-tono-modulo { --tono: #CBD5E1; }
 .of-card-title {
-  margin: 0; padding-bottom: 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  display: flex; align-items: center; gap: 8px; font-size: 0.98rem; font-weight: 800;
+  margin: 0; font-size: 0.98rem; font-weight: 800; color: color-mix(in srgb, var(--tono) 55%, var(--text-primary));
 }
-.of-card-title::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--tono); flex: none; }
 .of-card .of-lav { width: 100%; display: flex; } .of-card .of-lav button { flex: 1; min-width: 0; }
 .of-card .of-lav-tipi:not(:empty) { margin-top: 0; }
 .of-card .form-textarea { min-height: 70px; }
@@ -1433,22 +1430,23 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-drop-riga { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .of-doc-box {
   display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--tono) 9%, var(--surface, #fff)); border: 1px solid color-mix(in srgb, var(--tono) 22%, transparent);
+  background: color-mix(in srgb, var(--tono) 10%, var(--surface, #fff)); box-shadow: inset 0 1px 4px color-mix(in srgb, var(--tono) 18%, transparent);
 }
 .of-doc-title { margin: 0; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in srgb, var(--tono) 75%, var(--text-primary)); }
 .of-drop { display: flex; flex-direction: column; gap: 6px; }
 .of-drop-btn {
   display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 12px 10px;
-  border: 1.5px dashed color-mix(in srgb, var(--tono) 45%, var(--border)); border-radius: var(--radius-sm); background: var(--surface, #fff);
-  color: var(--text-primary); font: inherit; cursor: pointer; transition: border-color var(--transition), background var(--transition);
+  border: none; border-radius: var(--radius-sm); background: var(--surface, #fff);
+  box-shadow: 0 1px 2px rgba(20, 24, 36, 0.08), 0 6px 16px -10px rgba(20, 24, 36, 0.35);
+  color: var(--text-primary); font: inherit; cursor: pointer; transition: box-shadow var(--transition), transform var(--transition);
 }
-.of-drop-btn:hover { border-color: var(--tono); border-style: solid; }
+.of-drop-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(20, 24, 36, 0.1), 0 12px 24px -12px color-mix(in srgb, var(--tono) 70%, transparent); }
 .of-drop-btn:focus-visible { outline: 2px solid var(--tono); outline-offset: 2px; }
 .of-drop-btn strong { font-size: 0.82rem; }
 .of-drop-btn small { font-size: 0.72rem; color: var(--text-muted); }
 .of-drop-list { display: flex; flex-direction: column; gap: 4px; }
 .of-drop-list:empty { display: none; }
-.of-file-riga { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.78rem; }
+.of-file-riga { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--surface, #fff); box-shadow: 0 1px 3px rgba(20, 24, 36, 0.1); border-radius: var(--radius-sm); font-size: 0.78rem; }
 .of-file-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .of-file-kb { color: var(--text-muted); }
 /* Riepilogo economico: saldo in evidenza su fondo verde chiaro */
