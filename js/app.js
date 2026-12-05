@@ -1673,7 +1673,12 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
   modal.innerHTML = `
     <div class="modal modal-wide">
       <div class="modal-header of-header">
-        <h2>${isEdit ? 'Modifica ordine' : 'Nuovo ordine'}</h2>
+        <div class="of-header-titolo">
+          <h2>${isEdit ? 'Modifica ordine' : 'Nuovo ordine'}</h2>
+          <input type="file" id="of-photo-input" multiple accept="${OF_FILE_ACCEPT}" style="display:none;" onchange="ofReadFiles(event)">
+          <button type="button" class="of-ai-btn" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()"
+            title="Importa un documento (foto, PDF, Excel, Word, mail o testo) e compila automaticamente i dati dell'ordine">✦ Compilazione intelligente</button>
+        </div>
         <div class="of-header-actions">
           <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
           <button class="btn btn-primary" onclick="submitOrderForm()">${isEdit ? 'Salva modifiche' : 'Crea ordine'}</button>
@@ -1682,17 +1687,10 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
       </div>
       <div class="modal-body order-form">
 
-        <div class="of-photo" id="of-photo">
-          <input type="file" id="of-photo-input" multiple accept="${OF_FILE_ACCEPT}" style="display:none;" onchange="ofReadFiles(event)">
-          <div class="of-photo-testo">
-            <strong>Compilazione intelligente</strong>
-            <span class="of-photo-msg" id="of-photo-msg" role="status">Importa un documento (foto, PDF, Excel, Word, mail o testo) e compila automaticamente i dati dell'ordine.</span>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()">↑ Importa file</button>
-        </div>
+        <div class="of-photo" id="of-photo" aria-live="polite"><span class="of-photo-msg" id="of-photo-msg" role="status"></span></div>
 
         <div class="of-cards of-cards-top">
-          <section class="of-card">
+          <section class="of-card of-tono-info">
             <h3 class="of-card-title">Informazioni ordine</h3>
             <div class="of-grid of-grid-2">
               <div class="form-group of-client-group">
@@ -1736,7 +1734,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
             </div>
           </section>
 
-          <section class="of-card">
+          <section class="of-card of-tono-lav">
             <h3 class="of-card-title" id="of-lav-label">Lavorazioni</h3>
             <div class="segmented of-lav" role="group" aria-labelledby="of-lav-label">
               <button type="button" data-lav="interna" aria-pressed="${AppState.formLavInterna}" class="${AppState.formLavInterna ? 'active' : ''}" onclick="ofToggleLav('interna')">Interna</button>
@@ -1748,7 +1746,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
         </div>
 
         <!-- MODULO D'ORDINE + INTEGRAZIONI -->
-        <section class="of-card">
+        <section class="of-card of-tono-modulo">
           <div id="of-modules" style="display:flex;flex-direction:column;gap:10px;"></div>
           <div id="mod-grand-total" style="display:none;justify-content:flex-end;align-items:center;gap:12px;font-size:0.82rem;padding:0 14px;">
             <span style="color:var(--text-muted);">Totale ordine</span>
@@ -1758,7 +1756,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
 
         <div class="of-cards of-cards-bottom">
           <!-- DOCUMENTI: bozze · allegati (fattura, pagamento, altri) -->
-          <section class="of-card">
+          <section class="of-card of-tono-doc">
             <h3 class="of-card-title">Documenti e allegati</h3>
             <div class="of-docs">
               <div class="of-doc-box">
@@ -1777,7 +1775,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
           </section>
 
           <!-- IMPORTO · ACCONTO · SALDO -->
-          <section class="of-card">
+          <section class="of-card of-tono-soldi">
             <h3 class="of-card-title">Riepilogo economico</h3>
             <div class="of-riepilogo">
               <label class="of-riep-riga" for="of-importo"><span>Importo totale <small>(dal modulo se compilato)</small></span>
@@ -1790,7 +1788,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
           </section>
         </div>
 
-        <section class="of-card">
+        <section class="of-card of-tono-note">
           <h3 class="of-card-title"><label for="of-notes">Note</label></h3>
           <textarea id="of-notes" class="form-textarea" placeholder="Note interne, comunicazioni ai colleghi…">${escapeHtml(order?.notes || '')}</textarea>
         </section>
