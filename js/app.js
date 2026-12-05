@@ -379,7 +379,7 @@ function renderOrderList() {
         ${sortHdr('data', 'Creazione', 'orc-date')}
         ${sortHdr('scadenza', 'Scadenza', 'orc-deadline')}
         <div class="orc-files orc-hdr">Ordine</div>
-        ${Pulsanti.gruppiVista(rowView).map(g => {
+        ${Pulsanti.gruppiCentro(rowView).map(g => {
           if (!Pulsanti.raggruppabile(g.id)) return `<div class="orc-lav orc-hdr orc-gruppo">${escapeHtml(g.nome)}</div>`;
           const on = AppState.groupBy === g.id;
           return `<div class="orc-lav orc-hdr orc-gruppo"><button type="button" class="sort-hdr ${on ? 'active' : ''}" aria-pressed="${on}"
@@ -387,6 +387,7 @@ function renderOrderList() {
         }).join('')}
         <div class="orc-evasione orc-hdr">Evasione</div>
         <div class="orc-payment orc-hdr">Pagamento</div>
+        ${Pulsanti.gruppiFondo(rowView).map(g => `<div class="orc-lav orc-hdr orc-gruppo orc-gruppo-fondo" aria-label="${escapeHtml(g.nome)}"></div>`).join('')}
         <div class="orc-archivio orc-hdr" aria-label="Archivia"></div>
       </div>`;
 
@@ -658,8 +659,10 @@ function renderOrderRow(o) {
         onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
         onchange="trackingInput('${o.id}', this.value)">
     </div>`;
-  const gruppiCells = Pulsanti.gruppiVista(view).map(g =>
+  const gruppiCells = Pulsanti.gruppiCentro(view).map(g =>
     `<div class="orc-lav orc-pills orc-gruppo">${pulsantiPills(o, g.id)}</div>`).join('');
+  const gruppiFondoCells = Pulsanti.gruppiFondo(view).map(g =>
+    `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo">${pulsantiPills(o, g.id)}</div>`).join('');
 
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
@@ -673,6 +676,7 @@ function renderOrderRow(o) {
         ${gruppiCells}
         ${evasioneCell}
         ${paymentCell}
+        ${gruppiFondoCells}
         ${archivioCell}
       </div>
     </div>`;
