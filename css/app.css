@@ -855,7 +855,7 @@ html.dark .stage-pill.mezzo { color: #facc15; }
   grid-template-columns:
     minmax(180px, 1.2fr)   /* Nome */
     130px                   /* Tipologia */
-    112px                   /* Data creazione */
+    112px                   /* Creazione */
     104px                   /* Scadenza */
     minmax(220px, 1.4fr)   /* Lavorazione: prende lo spazio libero */
     175px                   /* Spedizione + archivio */

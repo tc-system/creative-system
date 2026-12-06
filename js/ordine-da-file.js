@@ -234,7 +234,7 @@ async function ofReadFiles(event) {
     box?.classList.add('warn');
     showToast(e.message || 'Lettura non riuscita', 'error');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '📄 Compila da file'; }
+    if (btn) { btn.disabled = false; btn.textContent = '✦ Compilazione intelligente'; }
   }
 }
 

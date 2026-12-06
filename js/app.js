@@ -376,10 +376,10 @@ function renderOrderList() {
   const hdrGrid = `<div class="order-row-grid" style="${Pulsanti.gridStyle(rowView)}">
         <div class="orc-name orc-hdr">Nome</div>
         <div class="orc-tags orc-hdr">Tipologia</div>
-        ${sortHdr('data', 'Data creazione', 'orc-date')}
+        ${sortHdr('data', 'Creazione', 'orc-date')}
         ${sortHdr('scadenza', 'Scadenza', 'orc-deadline')}
         <div class="orc-files orc-hdr">Ordine</div>
-        ${Pulsanti.gruppiVista(rowView).map(g => {
+        ${Pulsanti.gruppiCentro(rowView).map(g => {
           if (!Pulsanti.raggruppabile(g.id)) return `<div class="orc-lav orc-hdr orc-gruppo">${escapeHtml(g.nome)}</div>`;
           const on = AppState.groupBy === g.id;
           return `<div class="orc-lav orc-hdr orc-gruppo"><button type="button" class="sort-hdr ${on ? 'active' : ''}" aria-pressed="${on}"
@@ -387,6 +387,7 @@ function renderOrderList() {
         }).join('')}
         <div class="orc-evasione orc-hdr">Evasione</div>
         <div class="orc-payment orc-hdr">Pagamento</div>
+        ${Pulsanti.gruppiFondo(rowView).map(g => `<div class="orc-lav orc-hdr orc-gruppo orc-gruppo-fondo" aria-label="${escapeHtml(g.nome)}"></div>`).join('')}
         <div class="orc-archivio orc-hdr" aria-label="Archivia"></div>
       </div>`;
 
@@ -598,8 +599,24 @@ function renderOrderRow(o) {
     return `<button class="file-quick-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',${i})" title="${escapeHtml(f.name)}">${icon}</button>`;
   }).join('');
   const filesExtra = (o.files||[]).length > 2 ? `<span style="font-size:0.65rem;color:var(--text-muted);">+${(o.files||[]).length - 2}</span>` : '';
-  const moduleBtn  = (o.orderModule?.rows?.length || 0) > 0
-    ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>` : '';
+  // Cosa manca all'ordine (solo tra gli attivi): lavorazione, totale €, modulo d'ordine, bozze.
+  // Gli ordini Neutri non hanno lavorazione né bozze.
+  const neutro = TCFactory.isNeutro(o);
+  const nBozze = BozzeOrdini.di(o.id).length;
+  const manca = inArchivio(o) ? {} : {
+    lavorazione: !neutro && orderLavTipi(o).length === 0,
+    totale: !(parseFloat(o.importo) > 0),
+    modulo: !(o.orderModule?.rows?.length > 0),
+    bozze: !neutro && !nBozze,
+  };
+  const mancaNomi = { lavorazione: 'lavorazione', totale: 'totale in €', modulo: 'modulo d\'ordine', bozze: 'bozze' };
+  const mancanti = Object.keys(mancaNomi).filter(k => manca[k]);
+  const attenzione = mancanti.length
+    ? `<span class="orc-attenzione ${mancanti.length > 1 ? 'rosso' : 'giallo'}" title="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}" aria-label="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}">${Icons.attenzione(15)}</span>` : '';
+
+  const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
+    ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
+    : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();openOrderDetail('${o.id}')" title="Manca il modulo d'ordine">📋</button>` : '';
 
   // Pagamento con importo colorato condizionalmente
   const payDone  = o.paymentDone || false;
@@ -622,6 +639,7 @@ function renderOrderRow(o) {
           title="${payDone ? 'Pagato' : 'Segna come pagato'}"
           style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
+      ${manca.totale ? `<span class="pay-manca manca" title="Manca il totale in €">€ —</span>` : ''}
       ${impStr || (payDone && payDate) ? `<div class="pay-importo">
         ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
         ${payDone && payDate ? `<span class="pay-data">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
@@ -632,8 +650,7 @@ function renderOrderRow(o) {
     ? `<span class="deadline-date">${TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</span>`
     : '<span style="color:var(--text-muted);">—</span>'}</div>`;
   // Bozze (PDF dal NAS): maglietta cliccabile se ci sono, grigia altrimenti
-  const nBozze = BozzeOrdini.di(o.id).length;
-  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn" ${nBozze ? '' : 'disabled'}
+  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn ${manca.bozze ? 'manca' : ''}" ${nBozze ? '' : 'disabled'}
       onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
       aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
   const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
@@ -658,14 +675,18 @@ function renderOrderRow(o) {
         onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
         onchange="trackingInput('${o.id}', this.value)">
     </div>`;
-  const gruppiCells = Pulsanti.gruppiVista(view).map(g =>
-    `<div class="orc-lav orc-pills orc-gruppo">${pulsantiPills(o, g.id)}</div>`).join('');
+  // Lavorazione mancante: bordo rosso sulle colonne delle lavorazioni (es. INTERNA / ESTERNA)
+  const mancaLav = (g) => manca.lavorazione && Pulsanti.gruppoLavorazioni(g.id) ? 'manca' : '';
+  const gruppiCells = Pulsanti.gruppiCentro(view).map(g =>
+    `<div class="orc-lav orc-pills orc-gruppo ${mancaLav(g)}">${pulsantiPills(o, g.id)}</div>`).join('');
+  const gruppiFondoCells = Pulsanti.gruppiFondo(view).map(g =>
+    `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo ${mancaLav(g)}">${pulsantiPills(o, g.id)}</div>`).join('');
 
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
-        <div class="orc-name">${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
+        <div class="orc-name">${attenzione}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
         <div class="orc-date">${TCFactory.formatDate(o.dataOrdine,{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
         ${scadenzaCell}
@@ -673,6 +694,7 @@ function renderOrderRow(o) {
         ${gruppiCells}
         ${evasioneCell}
         ${paymentCell}
+        ${gruppiFondoCells}
         ${archivioCell}
       </div>
     </div>`;
@@ -1011,10 +1033,11 @@ function previewOrderModule(orderId) {
         ${(() => { const lp = modLavParti(order); return lp.length ? `<div class="om-lav"><div class="om-lav-label">Lavorazioni</div>${lp.map(t => `<div class="om-lav-item">${escapeHtml(t)}</div>`).join('')}</div>` : ''; })()}
         ${(() => { const q = omQr(schedaOrdineUrl(order.id)); return q ? `<a class="om-qr" href="${schedaOrdineUrl(order.id)}" target="_blank" rel="noopener" title="QR dell'ordine: scansionato apre fasi, modulo e bozze">${q.svg()}<span>${escapeHtml(order.id)}</span></a>` : ''; })()}
         <div class="om-actions">
-          <button class="btn btn-secondary btn-sm" onclick="printOrderModule('${order.id}')">${Icons.printer(14)} Stampa</button>
-          <button class="btn btn-secondary btn-sm" onclick="downloadOrderModule('${order.id}')">${Icons.download(14)} Scarica</button>
-          <button class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="printRiepilogoCliente('${order.id}')">${Icons.printer(14)} Stampa cliente</button>
-          <button class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}')">${Icons.download(14)} Scarica cliente</button>
+          <span class="mod-docs" role="group" aria-label="Documenti">
+            <button class="btn btn-sm mod-doc mod-doc-ordine" onclick="downloadOrderModule('${order.id}','anteprima')">${Icons.printer(14)} Ordine</button>
+            <button class="btn btn-sm mod-doc mod-doc-riep" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${order.id}','anteprima')">${Icons.printer(14)} Riepilogo</button>
+            <button class="btn btn-sm mod-doc mod-doc-ddt" title="Documento di trasporto" onclick="Ddt.apri('${order.id}')">🚚 DDT</button>
+          </span>
           <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -1140,6 +1163,37 @@ function omStampaPdf(doc) {
   };
   document.body.appendChild(frame);
 }
+
+// Anteprima di un PDF (Ordine, Riepilogo) con Scarica e Stampa in alto
+const DocAnteprima = {
+  _doc: null, _nome: '', _url: '',
+  mostra(doc, nome, titolo, tono = '') {
+    this.chiudi();
+    this._doc = doc; this._nome = nome;
+    this._url = URL.createObjectURL(doc.output('blob'));
+    document.body.insertAdjacentHTML('beforeend', `
+      <div class="modal-overlay active doc-anteprima-overlay" id="doc-anteprima" onclick="if(event.target===this)DocAnteprima.chiudi()">
+        <div class="modal doc-anteprima doc-tono-${tono}" role="dialog" aria-labelledby="doc-anteprima-titolo">
+          <div class="modal-header">
+            <h2 id="doc-anteprima-titolo">${escapeHtml(titolo)}</h2>
+            <div class="of-header-actions">
+              <button class="btn btn-secondary" onclick="DocAnteprima.scarica()">${Icons.download(15)} Scarica</button>
+              <button class="btn btn-primary" onclick="DocAnteprima.stampa()">${Icons.printer(15)} Stampa</button>
+              <button class="btn-icon" onclick="DocAnteprima.chiudi()" aria-label="Chiudi">${Icons.x()}</button>
+            </div>
+          </div>
+          <iframe class="doc-anteprima-pdf" src="${this._url}#toolbar=0&navpanes=0" title="${escapeHtml(titolo)}"></iframe>
+        </div>
+      </div>`);
+  },
+  scarica() { this._doc?.save(this._nome); },
+  stampa() { if (this._doc) omStampaPdf(this._doc); },
+  chiudi() {
+    document.getElementById('doc-anteprima')?.remove();
+    if (this._url) URL.revokeObjectURL(this._url);
+    this._url = '';
+  },
+};
 
 const omRgb = (hex) => { const h = String(hex || '').replace('#', ''); return /^[0-9a-f]{6}$/i.test(h) ? [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)) : [34, 38, 44]; };
 
@@ -1307,6 +1361,7 @@ function _generatePDF(D, stampa = false) {
   }
 
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (stampa === 'anteprima') return DocAnteprima.mostra(doc, `ordine-${nomeFile}-${D.data || 'senza-data'}.pdf`, `Ordine — ${D.cliente || ''}`, 'ordine');
   if (stampa) return omStampaPdf(doc);
   doc.save(`ordine-${nomeFile}-${D.data || 'senza-data'}.pdf`);
 }
@@ -1392,6 +1447,7 @@ function _generateRiepilogoCliente(D, stampa = false) {
   });
 
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (stampa === 'anteprima') return DocAnteprima.mostra(doc, `riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`, `Riepilogo — ${D.cliente || ''}`, 'riep');
   if (stampa) return omStampaPdf(doc);
   doc.save(`riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`);
 }
@@ -1482,100 +1538,175 @@ function openOrderDetail(id) {
   modal.onclick = (e) => { if (e.target === modal) closeModal('order-detail-modal'); };
 }
 
+// Scheda dell'ordine (clic su una riga): cruscotto con tutto ciò che serve, nello stile del form.
+// Fasi e pagamento si cliccano da qui; per cambiare il resto «Modifica».
 function renderOrderDetail() {
   const order = AppState.selectedOrder;
   if (!order) return;
   const modal = document.getElementById('order-detail-modal');
-  const p = TCFactory.getPriority(order.priorityId);
-  const prog = TCFactory.stageProgress(order);
-  const { lavDone, lavTotal, allLavDone, isSpeditoP, isSpedito } = prog;
+  const id = order.id;
+  const c = TCFactory.getClient(order.clientId);
+  const tag = order.tags[0] || '';
+  const tagColor = tag ? TCFactory.getTagColor(tag) : '#64748B';
+  const urgente = isUrgentOrder(order);
+  const dl = TCFactory.getEffectiveDeadline(order);
+  const vicina = isNearDeadline(order);
+  const desc = orderDesc(order);
+  const fmtLungo = (d) => d ? TCFactory.formatDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  const euro = (n) => `€ ${(parseFloat(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const riga = (label, val) => val ? `<div class="od-riga"><span>${label}</span><strong>${val}</strong></div>` : '';
 
-  const renderStageSection = (colonna, title) => `
-    <div class="progress-box">
-      <div style="font-weight:700;font-size:0.85rem;margin-bottom:8px;">${title}</div>
-      <div class="stage-list">
-        ${Pulsanti.visibili(order, colonna).map(s => {
-          const state = Pulsanti.stato(order, s);
-          const locked = !state.done && !Pulsanti.cliccabile(order, s);
-          return `
-            <label class="stage-item" ${locked ? `title="${escapeHtml(Pulsanti.motivo(s))}"` : ''}>
-              <input type="checkbox" class="stage-checkbox" ${state.done ? 'checked' : ''} ${locked ? 'disabled' : ''}
-                onchange="pulsanteToggle('${order.id}','${escapeHtml(s.id)}',this.checked)">
-              <span class="stage-label ${state.done ? 'done' : ''}">
-                <span>${escapeHtml(Pulsanti.nome(s))}</span>
-                ${state.done && state.date ? `<span class="stage-date">${TCFactory.formatDate(state.date)}</span>` : ''}
-                ${state.mezzo ? `<span class="stage-date stage-date-mezzo">${escapeHtml(s.intermedio || 'In corso')}${state.mezzoDate ? ' ' + TCFactory.formatDate(state.mezzoDate) : ''}</span>` : ''}
-              </span>
-            </label>`;
-        }).join('')}
+  // Cliente: i recapiti dall'anagrafica
+  const tel = c?.telefono ? `<a href="tel:${escapeHtml(c.telefono.replace(/\s+/g, ''))}">${escapeHtml(c.telefono)}</a>` : '';
+  const mail = c?.email ? `<a href="mailto:${escapeHtml(c.email)}">${escapeHtml(c.email)}</a>` : '';
+  const indirizzo = c ? [c.indirizzo, [c.cap, c.citta, c.provincia ? `(${c.provincia})` : ''].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
+  const clienteCard = `
+    <section class="of-card of-tono-info">
+      <h3 class="of-card-title">Cliente</h3>
+      ${c ? `<a class="od-cliente" href="#/clienti/${order.clientId}" onclick="closeModal('order-detail-modal')">${escapeHtml(TCFactory.clientName(c))} ↗</a>`
+          : `<div class="od-cliente">${escapeHtml(order.nome)}</div><small class="od-muted">Non collegato all'anagrafica: collegalo da «Modifica».</small>`}
+      ${riga('Telefono', tel)}${riga('Email', mail)}${riga('Indirizzo', escapeHtml(indirizzo))}
+      ${riga(c?.partita_iva ? 'P.IVA' : 'C.F.', escapeHtml(c?.partita_iva || c?.codice_fiscale || ''))}
+    </section>`;
+
+  // Tempi
+  const tempiCard = `
+    <section class="of-card of-tono-lav">
+      <h3 class="of-card-title">Tempi</h3>
+      ${riga('Creazione', fmtLungo(order.dataOrdine))}
+      <div class="od-riga"><span>Scadenza</span><strong class="${vicina ? 'od-rosso' : ''}">${dl ? fmtLungo(dl.date) : '—'}${dl && !order.deadline ? ' <small class="od-muted">(automatica)</small>' : ''}</strong></div>
+      ${order.createdBy ? riga('Inserito da', `${escapeHtml(order.createdBy)}${order.created_at ? ` <small class="od-muted">· ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : ''}`) : ''}
+    </section>`;
+
+  // Pagamento: importo, acconto, saldo; fattura ed € si cliccano
+  const importo = parseFloat(order.importo) || 0;
+  const acconto = parseFloat(order.orderModule?.acconto) || 0;
+  const pagato = !!order.paymentDone, fatt = !!order.invoiceConfirmed;
+  const saldo = pagato ? 0 : Math.max(0, importo - acconto);
+  const soldiCard = `
+    <section class="of-card of-tono-soldi">
+      <h3 class="of-card-title">Pagamento</h3>
+      ${riga('Importo', importo ? euro(importo) : '—')}
+      ${acconto ? riga('Acconto', euro(acconto)) : ''}
+      <div class="od-saldo ${pagato ? 'pagato' : saldo > 0 ? 'dovuto' : ''}"><span>${pagato ? `Pagato${order.paymentDate ? ' il ' + TCFactory.formatDate(order.paymentDate) : ''}` : 'Da incassare'}</span><strong>${pagato ? euro(importo) : euro(saldo)}</strong></div>
+      <div class="od-tasti">
+        <button type="button" class="od-tasto ${pagato ? 'on' : ''}" aria-pressed="${pagato}" onclick="odAzione('${id}', () => togglePayment('${id}', ${!pagato}))">€ ${pagato ? 'Pagato' : 'Segna pagato'}</button>
+        <button type="button" class="od-tasto ${fatt ? 'on' : ''}" aria-pressed="${fatt}" onclick="odAzione('${id}', () => toggleInvoiceConfirmed('${id}', ${!fatt}))">🧾 ${fatt ? 'Fatturato' : 'Fattura'}</button>
       </div>
-    </div>`;
+    </section>`;
+
+  // Lavorazioni scelte e avanzamento (stessi pulsanti della lista)
+  const lavNomi = (kind) => (order.orderModule?.[kind === 'interne' ? 'lavInterne' : 'lavEsterne'] || [])
+    .map(x => getLav(kind).find(l => l.id === x)?.nome).filter(Boolean);
+  const lavTipo = TCFactory.isNeutro(order) ? 'Neutro' : [isLavInterna(order) ? 'Interna' : '', order.lavorazioneEsterna ? 'Esterna' : ''].filter(Boolean).join(' + ') || '—';
+  const gruppiFasi = Pulsanti.gruppi().filter(g => Pulsanti.visibili(order, g.id).length);
+  const evaso = isEvasoOrdine(order), trk = TrackingOrdini.numeroDi(order);
+  const fasiCard = `
+    <section class="of-card of-tono-modulo">
+      <h3 class="of-card-title">Lavorazione e avanzamento</h3>
+      <div class="od-lav">
+        <span class="od-lav-tipo">${lavTipo}</span>
+        ${[...lavNomi('interne').map(n => ['int', n]), ...lavNomi('esterne').map(n => ['est', n])].map(([k, n]) => `<span class="od-lav-chip od-${k}">${escapeHtml(n)}</span>`).join('')}
+      </div>
+      <div class="od-fasi">
+        ${gruppiFasi.map(g => `<div class="od-fase"><span class="od-fase-nome">${escapeHtml(g.nome)}</span><div class="od-fase-pills">${pulsantiPills(order, g.id)}</div></div>`).join('')}
+        ${Pulsanti._ruolo(order, 'evade').length ? '' : `<div class="od-fase"><span class="od-fase-nome">Evasione</span><div class="od-fase-pills">
+          <button type="button" class="od-tasto ${evaso ? 'on' : ''}" aria-pressed="${evaso}" onclick="odAzione('${id}', () => evasioneClick('${id}'))">${trk ? Icons.truck(15) : Icons.pacco(15)} ${evaso ? 'Evaso' : 'Segna evaso'}</button>
+        </div></div>`}
+        ${trk ? `<div class="od-fase"><span class="od-fase-nome">Tracking</span><div class="od-fase-pills"><span class="od-trk">${Icons.truck(15)} <strong>${escapeHtml(trk)}</strong></span></div></div>` : ''}
+      </div>
+    </section>`;
+
+  // Modulo d'ordine: le righe, in breve
+  const rows = order.orderModule?.rows || [];
+  const MAX = 8;
+  const modRighe = rows.slice(0, MAX).map(r => {
+    const t = (parseFloat(r.qnt) || 0) * (parseFloat(r.prezzo) || 0);
+    return `<tr class="${isPrevRow(r) ? 'od-prev' : ''}"><td>${escapeHtml(r.descrizione || r.codice || '')}</td><td>${escapeHtml(r.colore || '')}</td><td>${escapeHtml(r.tg || '')}</td>
+      <td class="c">${escapeHtml(String(r.qnt || ''))}</td><td class="r">${t > 0 ? euro(t) : ''}</td>
+      <td class="c">${isPrevRow(r) ? '<span class="od-muted">prev.</span>' : r.ordinato ? '✓' : ''}</td><td class="c">${!isPrevRow(r) && r.arrivo ? '✓' : ''}</td></tr>`;
+  }).join('');
+  const moduloCard = `
+    <section class="of-card of-tono-modulo">
+      <div class="od-card-head">
+        <h3 class="of-card-title">Modulo d'ordine <small class="od-muted">${rows.length} ${rows.length === 1 ? 'riga' : 'righe'}</small>
+          ${orderPrevCount(order) ? `<span class="prev-badge">${prevBadgeText(order)}</span>` : ''}</h3>
+        <span class="mod-docs" role="group" aria-label="Documenti">
+          <button class="btn btn-sm mod-doc mod-doc-ordine" onclick="downloadOrderModule('${id}','anteprima')">${Icons.printer(13)} Ordine</button>
+          <button class="btn btn-sm mod-doc mod-doc-riep" title="Per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="downloadRiepilogoCliente('${id}','anteprima')">${Icons.printer(13)} Riepilogo</button>
+          <button class="btn btn-sm mod-doc mod-doc-ddt" title="Documento di trasporto" onclick="Ddt.apri('${id}')">🚚 DDT</button>
+        </span>
+      </div>
+      ${rows.length ? `
+        <table class="od-tab">
+          <thead><tr><th>Descrizione</th><th>Colore</th><th>Tg</th><th class="c">Q.tà</th><th class="r">Totale</th><th class="c">Ord.</th><th class="c">Arr.</th></tr></thead>
+          <tbody>${modRighe}</tbody>
+        </table>
+        <button type="button" class="od-link" onclick="previewOrderModule('${id}')">${rows.length > MAX ? `Altre ${rows.length - MAX} righe — apri il modulo completo` : 'Apri il modulo completo'} →</button>`
+        : '<p class="od-muted" style="margin:0;">Nessuna riga: aggiungile da «Modifica».</p>'}
+    </section>`;
+
+  // Bozze e allegati
+  const nBozze = BozzeOrdini.di(id).length;
+  const fileBtn = (f, icona) => `<button type="button" class="od-file" onclick="previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})">${icona} <span>${escapeHtml(f.name)}</span></button>`;
+  const perCat = (cat) => (order.files || []).filter(f => (f.categoria || '') === cat);
+  const gruppiFile = [
+    ['Bozze', [...(nBozze ? [`<button type="button" class="od-file od-file-nas" onclick="closeModal('order-detail-modal');apriBozzeOrdine('${id}')">${Icons.maglietta(15)} <span>${nBozze === 1 ? 'Bozza dal NAS' : `${nBozze} bozze dal NAS`}</span></button>`] : []), ...perCat('bozza').map(f => fileBtn(f, '🎨'))]],
+    ['Fattura', (order.invoiceFiles || []).map(f => fileBtn(f, '🧾'))],
+    ['Pagamento', perCat('pagamento').map(f => fileBtn(f, '💶'))],
+    ['Altri allegati', perCat('').map(f => fileBtn(f, '📎'))],
+  ].filter(([, l]) => l.length);
+  const fileCard = `
+    <section class="of-card of-tono-doc">
+      <h3 class="of-card-title">Bozze e allegati</h3>
+      ${gruppiFile.length ? `<div class="od-file-gruppi">${gruppiFile.map(([t, l]) => `<div class="od-file-gruppo"><span class="od-fase-nome">${t}</span><div class="od-file-lista">${l.join('')}</div></div>`).join('')}</div>`
+        : '<p class="od-muted" style="margin:0;">Nessun file: caricali da «Modifica».</p>'}
+    </section>`;
+
+  const noteCard = order.notes ? `
+    <section class="of-card of-tono-note">
+      <h3 class="of-card-title">Note</h3>
+      <div class="od-note">${escapeHtml(order.notes)}</div>
+    </section>` : '';
 
   modal.innerHTML = `
-    <div class="modal">
-      <div class="modal-header">
-        <div>
+    <div class="modal od-modal">
+      <div class="modal-header od-header" style="--tag:${tagColor};">
+        <div class="od-titolo">
+          <div class="od-chips">
+            ${tag ? `<span class="od-chip" style="--tag:${tagColor};"><span class="tag-sezione-dot"></span>${escapeHtml(tag)}</span>` : ''}
+            ${urgente ? '<span class="od-chip od-urgente">Urgente</span>' : ''}
+            ${evaso ? '<span class="od-chip od-evaso">Evaso</span>' : ''}
+            ${order.archived ? '<span class="od-chip">Archiviato</span>' : ''}
+          </div>
           <h2>${escapeHtml(order.nome)}</h2>
-          ${orderDesc(order) ? `<div class="detail-desc">${escapeHtml(orderDesc(order))}</div>` : ''}
-          ${p ? `<div style="margin-top:4px;">${renderPriorityChip(p)}</div>` : ''}
+          ${desc ? `<div class="od-desc">${escapeHtml(desc)}</div>` : ''}
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn btn-secondary btn-sm" onclick="closeModal('order-detail-modal');openOrderForm(AppState.selectedOrder)">${Icons.edit(14)} Modifica</button>
-          <button class="btn-icon" onclick="closeModal('order-detail-modal')">${Icons.x()}</button>
+        <div class="of-header-actions">
+          <button class="btn btn-primary" onclick="closeModal('order-detail-modal');openOrderForm(AppState.selectedOrder)">${Icons.edit(15)} Modifica</button>
+          <button class="btn-icon" onclick="closeModal('order-detail-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
-      <div class="modal-body">
-        <div class="detail-meta">
-          <div><span class="detail-meta-label">Data ordine</span><span>${TCFactory.formatDate(order.dataOrdine)}</span></div>
-          ${TCFactory.getClient(order.clientId) ? `<div><span class="detail-meta-label">Cliente</span>
-            <a href="#/clienti/${order.clientId}" onclick="closeModal('order-detail-modal')" style="font-weight:600;">${escapeHtml(TCFactory.clientName(TCFactory.getClient(order.clientId)))}</a></div>` : ''}
-          ${order.deadline ? `<div><span class="detail-meta-label">Deadline</span>
-            <span style="font-weight:600;color:${TCFactory.isDeadlinePast(order) && !allLavDone ? 'var(--priority-urgent)' : 'var(--text-primary)'};">${TCFactory.formatDate(order.deadline, { day:'numeric', month:'long', year:'numeric' })}</span>
-          </div>` : ''}
-          ${order.tags.length > 0 ? `<div><span class="detail-meta-label">Tag</span><div style="display:flex;gap:4px;flex-wrap:wrap;">${order.tags.map(t => renderTagChip(t)).join('')}</div></div>` : ''}
-          ${order.createdBy ? `<div><span class="detail-meta-label">Inserito da</span>
-            <span class="created-by"><span class="user-avatar" aria-hidden="true">${escapeHtml(order.createdBy.charAt(0).toUpperCase())}</span>
-              <strong>${escapeHtml(order.createdBy)}</strong>${order.created_at ? `<span class="created-at"> · ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
-            </span></div>` : ''}
-        </div>
-
-        ${order.notes ? `<div class="detail-notes">${escapeHtml(order.notes)}</div>` : ''}
-
-        ${Pulsanti.gruppi().map(g => Pulsanti.visibili(order, g.id).length ? renderStageSection(g.id, escapeHtml(g.nome)) : '').join('')}
-
-        ${order.files?.length > 0 ? `
-          <div class="detail-files">
-            <div class="detail-meta-label" style="margin-bottom:8px;">Allegati ordine</div>
-            ${order.files.map((f, i) => `
-              <button class="file-item" onclick="previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})">
-                ${Icons.paperclip(14)} <span>${escapeHtml(f.name)}</span>
-              </button>`).join('')}
-          </div>` : ''}
-
-        ${order.invoiceFiles?.length > 0 ? `
-          <div class="detail-files">
-            <div class="detail-meta-label" style="margin-bottom:8px;">Fattura</div>
-            ${order.invoiceFiles.map((f) => `
-              <button class="file-item" onclick="previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})">
-                🧾 <span>${escapeHtml(f.name)}</span>
-              </button>`).join('')}
-          </div>` : ''}
-
-        ${(order.orderModule?.rows?.length || 0) > 0 ? `
-          <div class="detail-files">
-            <div class="detail-meta-label" style="margin-bottom:8px;">Modulo d'ordine</div>
-            <button class="file-item" onclick="previewOrderModule('${order.id}')">
-              📋 <span>Visualizza modulo (${order.orderModule.rows.length} righe${(() => { const gs = moduleGroups(order.orderModule.rows); const n = gs.filter(m => !m.prev).length - (gs.some(m => !m.prev) ? 1 : 0); return n ? ` · ${n} ${n === 1 ? 'integrazione' : 'integrazioni'}` : ''; })()})</span>
-              ${orderPrevCount(order) ? `<span class="prev-badge">${prevBadgeText(order)}</span>` : ''}
-            </button>
-          </div>` : ''}
-
-        <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
-          <button class="btn btn-ghost btn-sm" style="color:var(--priority-urgent);" onclick="deleteOrderConfirm('${order.id}')">${Icons.trash(13)} Elimina ordine</button>
+      <div class="modal-body od-body">
+        <div class="od-tre">${clienteCard}${tempiCard}${soldiCard}</div>
+        ${fasiCard}
+        ${moduloCard}
+        <div class="od-due">${fileCard}${noteCard}</div>
+        <div class="od-fondo">
+          <button class="btn btn-ghost btn-sm" style="color:var(--priority-urgent);" onclick="deleteOrderConfirm('${id}')">${Icons.trash(13)} Elimina ordine</button>
         </div>
       </div>
     </div>
   `;
+}
+
+// Azione cliccata nella scheda: poi la scheda si ridisegna con l'ordine aggiornato
+async function odAzione(id, fn) {
+  try { await fn(); } catch (e) { console.error(e); }
+  const o = TCFactory.getOrderById(id);
+  if (o && AppState.selectedOrder?.id === id && document.getElementById('order-detail-modal')?.classList.contains('active')) {
+    AppState.selectedOrder = o; renderOrderDetail();
+  }
 }
 
 async function deleteOrderConfirm(id) {
@@ -1652,127 +1783,139 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
   AppState.formClientId   = order?.clientId || defaultClientId || null;
   const clientName = !order && defaultClientId ? TCFactory.clientName(TCFactory.getClient(defaultClientId)) : '';
 
+  // Un riquadro per caricare file: titolo, pulsante, elenco. Nessun limite al numero di file.
+  const ofDrop = (id, titolo, accept, onchange, hint) => `
+    <div class="of-drop">
+      <input type="file" id="${id}-input" multiple accept="${accept}" style="display:none;" onchange="${onchange}">
+      <button type="button" class="of-drop-btn" onclick="document.getElementById('${id}-input').click()">
+        ${Icons.upload ? Icons.upload(16) : '↑'}<strong>${titolo}</strong><small>${hint}</small>
+      </button>
+      <div id="${id}-list" class="of-drop-list"></div>
+    </div>`;
+  const ACC_DOC = 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx';
+
   modal.innerHTML = `
     <div class="modal modal-wide">
-      <div class="modal-header">
-        <h2>${isEdit ? 'Modifica ordine' : 'Nuovo ordine'}</h2>
-        <button class="btn-icon" onclick="closeModal('order-form-modal')">${Icons.x()}</button>
+      <div class="modal-header of-header">
+        <div class="of-header-titolo">
+          <h2>${isEdit ? 'Modifica ordine' : 'Nuovo ordine'}</h2>
+          <input type="file" id="of-photo-input" multiple accept="${OF_FILE_ACCEPT}" style="display:none;" onchange="ofReadFiles(event)">
+          <button type="button" class="of-ai-btn" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()"
+            title="Importa un documento (foto, PDF, Excel, Word, mail o testo) e compila automaticamente i dati dell'ordine">✦ Compilazione intelligente</button>
+        </div>
+        <div class="of-header-actions">
+          <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
+          <button class="btn btn-primary" onclick="submitOrderForm()">${isEdit ? 'Salva modifiche' : 'Crea ordine'}</button>
+          <button class="btn-icon" onclick="closeModal('order-form-modal')" aria-label="Chiudi">${Icons.x()}</button>
+        </div>
       </div>
       <div class="modal-body order-form">
 
-        <div class="of-photo" id="of-photo">
-          <input type="file" id="of-photo-input" multiple accept="${OF_FILE_ACCEPT}" style="display:none;" onchange="ofReadFiles(event)">
-          <button type="button" class="btn btn-secondary btn-sm" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()">📄 Compila da file</button>
-          <span class="of-photo-msg" id="of-photo-msg" role="status">Carica l'ordine: foto, PDF, Excel, Word, mail o testo. Compilo cliente, date, note e prodotti, poi controlli tu.</span>
-        </div>
+        <div class="of-photo" id="of-photo" aria-live="polite"><span class="of-photo-msg" id="of-photo-msg" role="status"></span></div>
 
-        <div class="of-grid of-grid-2">
-          <div class="form-group of-client-group">
-            <label class="form-label" for="of-nome">Cliente *</label>
-            <div class="of-client-field">
-            <input id="of-nome" class="form-input" autocomplete="off" placeholder="Scrivi il nome del cliente…" value="${escapeHtml(order?.nome || clientName)}"
-              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="of-client-suggest"
-              oninput="ofClientInput(this.value)" onkeydown="ofClientKey(event)" onfocus="ofClientInput(this.value, true)" onblur="setTimeout(ofCloseSuggest, 150)">
-            <ul id="of-client-suggest" class="of-suggest" role="listbox" hidden></ul>
+        <div class="of-cards of-cards-top">
+          <section class="of-card of-tono-info">
+            <h3 class="of-card-title">Informazioni ordine</h3>
+            <div class="of-grid of-grid-2">
+              <div class="form-group of-client-group">
+                <label class="form-label" for="of-nome">Cliente *</label>
+                <div class="of-client-field">
+                <input id="of-nome" class="form-input" autocomplete="off" placeholder="Cerca o scrivi il cliente…" value="${escapeHtml(order?.nome || clientName)}"
+                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="of-client-suggest"
+                  oninput="ofClientInput(this.value)" onkeydown="ofClientKey(event)" onfocus="ofClientInput(this.value, true)" onblur="setTimeout(ofCloseSuggest, 150)">
+                <ul id="of-client-suggest" class="of-suggest" role="listbox" hidden></ul>
+                </div>
+                <span class="of-client-linked" id="of-client-linked"></span>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="of-descrizione">Descrizione</label>
+                <input id="of-descrizione" class="form-input" maxlength="200" autocomplete="off" placeholder="Es. divise staff, felpe squadra…" value="${escapeHtml(orderDesc(order))}">
+              </div>
             </div>
-            <span class="of-client-linked" id="of-client-linked"></span>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="of-descrizione">Descrizione</label>
-            <input id="of-descrizione" class="form-input" maxlength="200" autocomplete="off" placeholder="Es. divise staff, felpe squadra…" value="${escapeHtml(orderDesc(order))}">
-          </div>
-        </div>
 
-        <div class="form-group">
-          <span class="form-label" id="of-tag-label">Tipologia *</span>
-          <div class="chip-picker" id="of-tag-picker" role="group" aria-labelledby="of-tag-label">
-            ${tags.map(t => renderTagPickerChip(t)).join('')}
-          </div>
-        </div>
+            <div class="of-grid of-grid-3">
+              <div class="form-group">
+                <label class="form-label" for="of-data">Data ordine *</label>
+                <input id="of-data" type="date" class="form-input" value="${order?.dataOrdine || TCFactory.getDefaultDate()}">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="of-deadline">Deadline<span id="of-deadline-req" ${isUrgent ? '' : 'hidden'}> *</span></label>
+                <input id="of-deadline" type="date" class="form-input" value="${order?.deadline || ''}" ${isUrgent ? 'required aria-required="true"' : ''} oninput="ofCheckDeadline()" onblur="setTimeout(ofCheckDeadline, 0)">
+                <span class="of-deadline-msg" id="of-deadline-msg" role="alert"></span>
+              </div>
+              <label class="of-urgent">
+                <input type="checkbox" id="of-urgent" ${isUrgent ? 'checked' : ''} onchange="ofUrgentChange(this.checked)">
+                <span class="of-urgent-box" aria-hidden="true"></span>
+                <span>Ordine urgente</span>
+              </label>
+            </div>
 
-        <div class="of-grid of-grid-3">
-          <div class="form-group">
-            <label class="form-label" for="of-data">Data ordine *</label>
-            <input id="of-data" type="date" class="form-input" value="${order?.dataOrdine || TCFactory.getDefaultDate()}">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="of-deadline">Deadline<span id="of-deadline-req" ${isUrgent ? '' : 'hidden'}> *</span></label>
-            <input id="of-deadline" type="date" class="form-input" value="${order?.deadline || ''}" ${isUrgent ? 'required aria-required="true"' : ''} oninput="ofCheckDeadline()" onblur="setTimeout(ofCheckDeadline, 0)">
-            <span class="of-deadline-msg" id="of-deadline-msg" role="alert"></span>
-          </div>
-          <label class="of-urgent">
-            <input type="checkbox" id="of-urgent" ${isUrgent ? 'checked' : ''} onchange="ofUrgentChange(this.checked)">
-            <span class="of-urgent-box" aria-hidden="true"></span>
-            <span>URGENTE</span>
-          </label>
-        </div>
+            <div class="form-group" style="margin:0;">
+              <span class="form-label" id="of-tag-label">Tipologia *</span>
+              <div class="tag-sezioni of-tag-picker" id="of-tag-picker" role="group" aria-labelledby="of-tag-label">
+                ${tags.map(t => renderTagPickerChip(t)).join('')}
+              </div>
+            </div>
+          </section>
 
-        <div class="form-group">
-          <span class="form-label" id="of-lav-label">Lavorazione</span>
-          <div class="segmented of-lav" role="group" aria-labelledby="of-lav-label">
-            <button type="button" data-lav="interna" aria-pressed="${AppState.formLavInterna}" class="${AppState.formLavInterna ? 'active' : ''}" onclick="ofToggleLav('interna')">Interna</button>
-            <button type="button" data-lav="esterna" aria-pressed="${AppState.formLavEsterna}" class="${AppState.formLavEsterna ? 'active' : ''}" onclick="ofToggleLav('esterna')">Esterna</button>
-            <button type="button" data-lav="neutro" aria-pressed="${AppState.formLavNeutro}" class="${AppState.formLavNeutro ? 'active' : ''}" onclick="ofToggleLav('neutro')" title="Nessuna lavorazione: l'ordine va direttamente in Evasione">Neutro</button>
-          </div>
-          <div class="of-lav-tipi" id="of-lav-tipi">${ofLavTipiHtml()}</div>
+          <section class="of-card of-tono-lav">
+            <h3 class="of-card-title" id="of-lav-label">Lavorazioni</h3>
+            <div class="segmented of-lav" role="group" aria-labelledby="of-lav-label">
+              <button type="button" data-lav="interna" aria-pressed="${AppState.formLavInterna}" class="${AppState.formLavInterna ? 'active' : ''}" onclick="ofToggleLav('interna')">Interna</button>
+              <button type="button" data-lav="esterna" aria-pressed="${AppState.formLavEsterna}" class="${AppState.formLavEsterna ? 'active' : ''}" onclick="ofToggleLav('esterna')">Esterna</button>
+              <button type="button" data-lav="neutro" aria-pressed="${AppState.formLavNeutro}" class="${AppState.formLavNeutro ? 'active' : ''}" onclick="ofToggleLav('neutro')" title="Nessuna lavorazione: l'ordine va direttamente in Evasione">Neutro</button>
+            </div>
+            <div class="of-lav-tipi" id="of-lav-tipi">${ofLavTipiHtml()}</div>
+          </section>
         </div>
 
         <!-- MODULO D'ORDINE + INTEGRAZIONI -->
-        <div id="of-modules" style="display:flex;flex-direction:column;gap:10px;"></div>
-        <div id="mod-grand-total" style="display:none;justify-content:flex-end;align-items:center;gap:12px;font-size:0.82rem;padding:0 14px;">
-          <span style="color:var(--text-muted);">Totale ordine</span>
-          <strong id="mod-total-val" style="font-size:1.05rem;min-width:80px;text-align:right;">€ 0.00</strong>
-        </div>
+        <section class="of-card of-tono-modulo">
+          <div id="of-modules" style="display:flex;flex-direction:column;gap:10px;"></div>
+          <div id="mod-grand-total" style="display:none;justify-content:flex-end;align-items:center;gap:12px;font-size:0.82rem;padding:0 14px;">
+            <span style="color:var(--text-muted);">Totale ordine</span>
+            <strong id="mod-total-val" style="font-size:1.05rem;min-width:80px;text-align:right;">€ 0.00</strong>
+          </div>
+        </section>
 
-        <!-- IMPORTO · ACCONTO · SALDO -->
-        <div class="of-money">
-          <div class="of-money-main">
-            <label class="form-label" for="of-importo">Importo <span>(dal modulo se compilato)</span></label>
-            <div class="of-money-input"><span>€</span>
-              <input id="of-importo" type="number" step="0.01" min="0" value="${order?.importo || ''}" placeholder="0,00" oninput="ofUpdateSaldo()"></div>
-          </div>
-          <div class="of-money-side">
-            <label class="form-label" for="of-acconto">Acconto</label>
-            <div class="of-money-input small"><span>€</span>
-              <input id="of-acconto" type="number" step="0.01" min="0" value="${escapeHtml(String(AppState.formModuleAcconto || ''))}" placeholder="0,00"
-                oninput="AppState.formModuleAcconto=this.value;ofUpdateSaldo()"></div>
-          </div>
-          <div class="of-money-side">
-            <span class="form-label">Saldo</span>
-            <strong id="of-saldo" class="of-saldo">€ 0,00</strong>
-          </div>
-        </div>
-
-        <!-- ALLEGATI · FATTURA -->
-        <div class="of-grid of-grid-2">
-          <div class="form-group">
-            <label class="form-label">Allegati ordine</label>
-            <div class="dropzone">
-              <input type="file" id="of-file-input" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx" style="display:none;" onchange="handleFormFiles(event)">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('of-file-input').click()">${Icons.paperclip(14)} Carica file / foto</button>
-              <p>Immagini compresse automaticamente sotto 2MB</p>
+        <div class="of-cards of-cards-bottom">
+          <!-- DOCUMENTI: bozze · allegati (fattura, pagamento, altri) -->
+          <section class="of-card of-tono-doc">
+            <h3 class="of-card-title">Documenti e allegati</h3>
+            <div class="of-docs">
+              <div class="of-doc-box">
+                <h4 class="of-doc-title">Bozze</h4>
+                ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'Trascina o seleziona file')}
+              </div>
+              <div class="of-doc-box">
+                <h4 class="of-doc-title">Allegati</h4>
+                <div class="of-drop-riga">
+                  ${ofDrop('of-invoice', 'Fattura', 'image/*,application/pdf,.pdf', 'handleInvoiceFiles(event)', 'PDF o immagine')}
+                  ${ofDrop('of-pagamento', 'Pagamento', 'image/*,application/pdf,.pdf', "handleFormFiles(event,'pagamento')", 'Ricevuta, bonifico…')}
+                  ${ofDrop('of-files', 'Altri allegati', ACC_DOC, 'handleFormFiles(event)', 'File e foto')}
+                </div>
+              </div>
             </div>
-            <div id="of-files-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Fattura</label>
-            <div class="dropzone">
-              <input type="file" id="of-invoice-input" multiple accept="image/*,application/pdf,.pdf" style="display:none;" onchange="handleInvoiceFiles(event)">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('of-invoice-input').click()">🧾 Carica fattura</button>
-              <p>PDF o immagine</p>
+          </section>
+
+          <!-- IMPORTO · ACCONTO · SALDO -->
+          <section class="of-card of-tono-soldi">
+            <h3 class="of-card-title">Riepilogo economico</h3>
+            <div class="of-riepilogo">
+              <label class="of-riep-riga" for="of-importo"><span>Importo totale <small>(dal modulo se compilato)</small></span>
+                <span class="of-money-input small"><span>€</span><input id="of-importo" type="number" step="0.01" min="0" value="${order?.importo || ''}" placeholder="0,00" oninput="ofUpdateSaldo()"></span></label>
+              <label class="of-riep-riga" for="of-acconto"><span>Acconto</span>
+                <span class="of-money-input small"><span>€</span><input id="of-acconto" type="number" step="0.01" min="0" value="${escapeHtml(String(AppState.formModuleAcconto || ''))}" placeholder="0,00"
+                  oninput="AppState.formModuleAcconto=this.value;ofUpdateSaldo()"></span></label>
+              <div class="of-riep-riga of-riep-saldo"><span>Saldo residuo</span><strong id="of-saldo" class="of-saldo">€ 0,00</strong></div>
             </div>
-            <div id="of-invoice-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
-          </div>
+          </section>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="of-notes">Note</label>
+        <section class="of-card of-tono-note">
+          <h3 class="of-card-title"><label for="of-notes">Note</label></h3>
           <textarea id="of-notes" class="form-textarea" placeholder="Note interne, comunicazioni ai colleghi…">${escapeHtml(order?.notes || '')}</textarea>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
-        <button class="btn btn-primary" onclick="submitOrderForm()">${isEdit ? 'Salva modifiche' : 'Crea ordine'}</button>
+        </section>
       </div>
     </div>
   `;
@@ -1863,12 +2006,12 @@ function modPanelHtml(g) {
             ? `<button type="button" class="btn btn-sm mod-prev-approve" title="Il cliente ha approvato: le righe diventano da ordinare" onclick="event.stopPropagation();toggleFormPreventivo(${g})">✓ Approva</button>`
             : `<button type="button" class="btn btn-secondary btn-sm" title="Trasforma in preventivo: le righe non si ordinano fino all'approvazione" onclick="event.stopPropagation();toggleFormPreventivo(${g})">📝 Preventivo</button>`}
           ${g ? `<button type="button" class="btn-icon" style="color:var(--priority-urgent);" title="Elimina ${prev ? 'preventivo' : 'integrazione'}" onclick="event.stopPropagation();removeFormModule(${g})">${Icons.trash(13)}</button>` : `
-          <button type="button" class="btn btn-secondary btn-sm btn-solo" title="Aggiungi modulo d'ordine (integrazione)" aria-label="Aggiungi modulo d'ordine" onclick="event.stopPropagation();addFormModule()">${Icons.plus(13)}</button>
-          <button type="button" class="btn btn-secondary btn-sm" title="Aggiungi un preventivo (da approvare, non si ordina)" onclick="event.stopPropagation();addFormModule(true)">${Icons.plus(13)} Preventivo</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();printOrderModule(null)">${Icons.printer(13)} Stampa</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();downloadOrderModule(null)">${Icons.download(13)} Scarica</button>
-          <button type="button" class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();printRiepilogoCliente(null)">${Icons.printer(13)} Stampa cliente</button>
-          <button type="button" class="btn btn-secondary btn-sm" title="Riepilogo per il cliente: senza fornitori, codici, QR e lavorazioni" onclick="event.stopPropagation();downloadRiepilogoCliente(null)">${Icons.download(13)} Scarica cliente</button>`}
+          <button type="button" class="btn btn-secondary btn-sm" title="Aggiungi un modulo d'ordine di integrazione (con «Preventivo» diventa un preventivo da approvare)" onclick="event.stopPropagation();addFormModule()">${Icons.plus(13)} Integrazione</button>
+          <span class="mod-docs" role="group" aria-label="Documenti">
+            <button type="button" class="btn btn-sm mod-doc mod-doc-ordine" title="Modulo d'ordine: anteprima, poi scarica o stampa" onclick="event.stopPropagation();downloadOrderModule(null,'anteprima')">${Icons.printer(13)} Ordine</button>
+            <button type="button" class="btn btn-sm mod-doc mod-doc-riep" title="Riepilogo per il cliente (senza fornitori, codici, QR e lavorazioni): anteprima, poi scarica o stampa" onclick="event.stopPropagation();downloadRiepilogoCliente(null,'anteprima')">${Icons.printer(13)} Riepilogo</button>
+            <button type="button" class="btn btn-sm mod-doc mod-doc-ddt" title="Documento di trasporto" onclick="event.stopPropagation();Ddt.apri(null)">🚚 DDT</button>
+          </span>`}
           ${chevron}
         </div>
       </div>
@@ -1906,11 +2049,12 @@ function modPanelHtml(g) {
     </div>`;
 }
 
+// Tipologia: tasti grandi col colore del tag, come le sezioni della lista Ordini (pieno quando è scelto)
 function renderTagPickerChip(t) {
   const active = AppState.formTags.includes(t.name);
-  return `<button type="button" class="chip chip-btn" data-tag="${escapeHtml(t.name)}"
-    style="background:${active ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`};color:${active ? '#fff' : t.color};"
-    onclick="selectTagChip('${escapeHtml(t.name)}',true)">${escapeHtml(t.name)}</button>`;
+  return `<button type="button" class="tag-sezione of-tag ${active ? 'active' : ''}" data-tag="${escapeHtml(t.name)}" aria-pressed="${active}"
+    style="--tag:${t.color};" onclick="selectTagChip('${escapeHtml(t.name)}',true)">
+    <span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(t.name)}</span></button>`;
 }
 
 function selectTagChip(name, toggle = true) {
@@ -1918,13 +2062,10 @@ function selectTagChip(name, toggle = true) {
     // Comportamento radio: seleziona questo, deseleziona tutti gli altri
     AppState.formTags = AppState.formTags.includes(name) ? [] : [name];
   }
-  document.querySelectorAll('#of-tag-picker .chip-btn').forEach(btn => {
-    const t = TCFactory.getTags().find(t => t.name === btn.dataset.tag);
-    if (!t) return;
-    const active = AppState.formTags.includes(t.name);
-    btn.style.background = active ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`;
-    btn.style.color = active ? '#fff' : t.color;
-    btn.style.borderColor = active ? t.color : 'transparent';
+  document.querySelectorAll('#of-tag-picker .of-tag').forEach(btn => {
+    const active = AppState.formTags.includes(btn.dataset.tag);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active);
   });
 }
 
@@ -2131,16 +2272,21 @@ function ofUpdateSaldo() {
 }
 
 
+// Allegati dell'ordine per categoria (in files: categoria 'bozza' o 'pagamento', senza = altri allegati)
+const ofFileRiga = (f, onRemove, icona) => `
+    <div class="of-file-riga">
+      <span aria-hidden="true">${icona || (f.type?.startsWith('image/') ? '🖼' : '📄')}</span>
+      <span class="of-file-nome">${escapeHtml(f.name)}</span>
+      <span class="of-file-kb">${(f.size/1024).toFixed(0)} KB</span>
+      <button type="button" class="btn-icon" onclick="${onRemove}" aria-label="Togli ${escapeHtml(f.name)}" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
+    </div>`;
 function renderFormFilesList() {
-  const container = document.getElementById('of-files-list');
-  if (!container) return;
-  container.innerHTML = AppState.formFiles.map((f, i) => `
-    <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg-secondary);border-radius:var(--radius-sm);font-size:0.8rem;">
-      <span>${f.type?.startsWith('image/') ? '🖼' : '📄'}</span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
-      <span style="color:var(--text-muted);">${(f.size/1024).toFixed(0)} KB</span>
-      <button type="button" class="btn-icon" onclick="removeFormFile(${i})" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
-    </div>`).join('');
+  const liste = { 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };
+  for (const [id, cat] of Object.entries(liste)) {
+    const c = document.getElementById(id);
+    if (!c) continue;
+    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`) : '').join('');
+  }
 }
 
 function removeFormFile(i) {
@@ -2659,13 +2805,7 @@ function removeModRow(i) {
 function renderFormInvoiceList() {
   const c = document.getElementById('of-invoice-list');
   if (!c) return;
-  c.innerHTML = AppState.formInvoiceFiles.map((f, i) => `
-    <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg-secondary);border-radius:var(--radius-sm);font-size:0.8rem;">
-      <span>🧾</span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
-      <span style="color:var(--text-muted);">${(f.size/1024).toFixed(0)} KB</span>
-      <button type="button" class="btn-icon" onclick="removeInvoiceFile(${i})" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
-    </div>`).join('');
+  c.innerHTML = AppState.formInvoiceFiles.map((f, i) => ofFileRiga(f, `removeInvoiceFile(${i})`, '🧾')).join('');
 }
 
 async function handleInvoiceFiles(event) {
@@ -2876,7 +3016,7 @@ async function compressImageIfNeeded(file) {
   });
 }
 
-async function handleFormFiles(event) {
+async function handleFormFiles(event, categoria = '') {
   const list = event.target.files;
   if (!list) return;
   for (const f of Array.from(list)) {
@@ -2889,7 +3029,7 @@ async function handleFormFiles(event) {
       }
       if (file.size > TCFactory.MAX_FILE_BYTES) { showToast(`${f.name} supera 2MB`, 'error'); continue; }
       const uploaded = await TCFactory.uploadFile(file);
-      AppState.formFiles.push({ ...uploaded, name: f.name });
+      AppState.formFiles.push({ ...uploaded, name: f.name, ...(categoria ? { categoria } : {}) });
     } catch(e) { showToast(`Errore caricando ${f.name}`, 'error'); }
   }
   event.target.value = '';
@@ -3695,6 +3835,7 @@ const Icons = {
   archive: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`,
   archiveRestore: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><path d="M9 13l3-3 3 3"/><line x1="12" y1="10" x2="12" y2="17"/></svg>`,
   maglietta: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`,
+  attenzione: (s=16) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="currentColor"/><line x1="12" y1="9" x2="12" y2="13.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.4" fill="#fff"/></svg>`,
   pacco: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/><line x1="7.5" y1="5.5" x2="16.5" y2="10.5"/></svg>`,
   truck: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
   trash: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>`,

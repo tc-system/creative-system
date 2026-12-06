@@ -144,38 +144,48 @@ const Pulsanti = {
   raggruppabile(id) {
     return this.all().some(p => this.gruppoDi(p) === id && p.attivo !== false && !this.orfano(p) && (p.mostra || 'sempre') !== 'sempre');
   },
+  // Etichetta con le lavorazioni scelte nell'ordine (pulsanti collegati che non compaiono sempre)
+  gruppoLavorazioni(id) {
+    return this._remember('gruppoLav:' + id, () => this.all().some(p => this.gruppoDi(p) === id && p.attivo !== false
+      && !this.orfano(p) && this.link(p) && this.link(p).id !== '*' && (p.mostra || 'sempre') !== 'sempre'));
+  },
   gruppiVista(view) { return this.gruppi().filter(g => (g.schede || Object.keys(PULSANTI_SCHEDE)).includes(view)); },
-  // Colonne della riga: Nome 200px, Tipologia, Data, Scadenza, Ordine, una per etichetta, Pagamento
+  // Etichette «in fondo»: dopo Pagamento, accanto ad Archivia, senza titolo nell'intestazione (es. C e la spunta)
+  gruppiCentro(view) { return this.gruppiVista(view).filter(g => !g.inFondo); },
+  gruppiFondo(view)  { return this.gruppiVista(view).filter(g => g.inFondo); },
+  // Colonne della riga: Nome, Tipologia, Creazione, Scadenza, Ordine, etichette, Evasione, Pagamento, etichette in fondo, Archivia
   // Le colonne delle etichette partono larghe quanto il loro contenuto; adattaColonne le allinea poi tra le righe
   gridStyle(view) {
-    const n = this.gruppiVista(view).length;
-    return `grid-template-columns: ${this._cols(n ? Array(n).fill('max-content') : [], 'max-content')};`;
+    const mc = (n) => Array(n).fill('max-content');
+    return `grid-template-columns: ${this._cols(mc(this.gruppiCentro(view).length), 'max-content', mc(this.gruppiFondo(view).length))};`;
   },
-  // Dopo le etichette: Evasione (scatola/camioncino, tracking), Pagamento e Archivia
-  _cols(gruppi, ordine = '62px') { return ['150px', '138px', '128px', '108px', ordine, ...gruppi, '170px', '150px', '62px'].join(' '); },
+  _cols(gruppi, ordine = '62px', fondo = []) { return ['150px', '138px', '128px', '108px', ordine, ...gruppi, '170px', '150px', ...fondo, '62px'].join(' '); },
   // Colonne finali elastiche: ognuna parte dalla sua larghezza minima e si divide lo spazio libero
   // dello schermo (il nome ne prende di più), così sugli schermi grandi la riga usa tutta la larghezza.
-  _colsFluide(gruppi, ordine) {
+  _colsFluide(gruppi, ordine, fondo = []) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
-    return [fr(150, 2.4), fr(138, 1.3), fr(128, 0.9), fr(108, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), '62px'].join(' ');
+    return [fr(150, 2.4), fr(138, 1.3), fr(128, 0.9), fr(108, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
   adattaColonne(root) {
     if (!root || !root.getClientRects().length) return;
     const grids = [...root.querySelectorAll('.order-row-grid')];
+    const centro = (g) => g.querySelectorAll(':scope > .orc-gruppo:not(.orc-gruppo-fondo)');
+    const fondo  = (g) => g.querySelectorAll(':scope > .orc-gruppo-fondo');
+    const mc = (n) => Array(n).fill('max-content');
     // Si misura con le colonne larghe quanto il contenuto, non con quelle fissate dalla volta prima
-    grids.forEach(g => { g.style.gridTemplateColumns = this._cols(Array(g.querySelectorAll(':scope > .orc-gruppo').length).fill('max-content'), 'max-content'); });
-    const widths = [];
+    grids.forEach(g => { g.style.gridTemplateColumns = this._cols(mc(centro(g).length), 'max-content', mc(fondo(g).length)); });
+    const widths = [], widthsFondo = [];
     let ordine = 62;
+    const misura = (list, arr) => list.forEach((c, i) => { arr[i] = Math.max(arr[i] || 0, Math.ceil(c.getBoundingClientRect().width)); });
     grids.forEach(g => {
       const f = g.querySelector(':scope > .orc-files');
       if (f) ordine = Math.max(ordine, Math.ceil(f.getBoundingClientRect().width));
-      g.querySelectorAll(':scope > .orc-gruppo').forEach((c, i) => {
-        widths[i] = Math.max(widths[i] || 0, Math.ceil(c.getBoundingClientRect().width));
-      });
+      misura(centro(g), widths);
+      misura(fondo(g), widthsFondo);
     });
-    const cols = this._colsFluide(widths, ordine);
+    const cols = this._colsFluide(widths, ordine, widthsFondo);
     grids.forEach(g => { g.style.gridTemplateColumns = cols; });
   },
   dtfLavId() { return typeof interneLavId === 'function' ? interneLavId('interno') : 'li-dtf'; },
@@ -534,6 +544,7 @@ function pulsantiSettingsHtml() {
         <small>Compare in:</small>
         ${Object.entries(PULSANTI_SCHEDE).map(([v, l]) => `<label class="check-inline"><input type="checkbox" ${schede.includes(v) ? 'checked' : ''} onchange="etichetteScheda('${gid}','${v}',this.checked)"> ${l}</label>`).join('')}
       </div>
+      <label class="check-inline"><input type="checkbox" ${g.inFondo ? 'checked' : ''} onchange="etichetteSet('${gid}','inFondo',this.checked)"> In fondo alla riga, accanto ad Archivia, senza titolo</label>
       <form class="config-add-row" style="margin:0;" onsubmit="event.preventDefault();pulsantiAdd('${gid}')">
         <input id="new-pulsante-${gid}" class="form-input" placeholder="Nuovo pulsante in ${escapeHtml(g.nome)}…" maxlength="30" aria-label="Nuovo pulsante in ${escapeHtml(g.nome)}">
         <button type="submit" class="btn btn-secondary btn-icon" aria-label="Aggiungi pulsante in ${escapeHtml(g.nome)}">${Icons.plus()}</button>
@@ -650,7 +661,7 @@ async function etichetteSave(list, msg) {
   renderApp();
 }
 function etichetteSet(id, field, value) {
-  value = String(value).trim();
+  if (typeof value !== 'boolean') value = String(value).trim();
   if (field === 'nome' && !value) { renderSettingsDialog(); return; }
   etichetteSave(Pulsanti.gruppi().map(g => g.id === id ? { ...g, [field]: value } : g));
 }
