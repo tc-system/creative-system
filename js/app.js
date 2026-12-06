@@ -450,8 +450,79 @@ function ordiniToolbarHtml() {
         <option value="data" ${AppState.sortKey === 'data' ? 'selected' : ''}>Ordina: data</option>
         <option value="scadenza" ${AppState.sortKey === 'scadenza' ? 'selected' : ''}>Ordina: scadenza</option>
       </select>
+      <button type="button" class="ordini-tb-info" onclick="event.stopPropagation();toggleLegendaOrdini(this)" title="Legenda: cosa vogliono dire colori e simboli" aria-label="Legenda degli ordini" aria-haspopup="dialog">i</button>
     </div>`;
 }
+
+// ── Legenda della lista Ordini (tasto «i» nella barra) ──
+function legendaOrdiniHtml() {
+  const voce = (esempio, testo) => `<div class="leg-voce"><div class="leg-es">${esempio}</div><div class="leg-txt">${testo}</div></div>`;
+  const riga = (cls, txt) => `<span class="leg-riga ${cls}">${txt}</span>`;
+  const pill = (cls, txt, data = '') => `<span class="leg-pill-wrap"><span class="stage-pill ${cls}">${txt}</span>${data ? `<span class="leg-data">${data}</span>` : ''}</span>`;
+  const btn = (cls, inner) => `<span class="file-quick-btn ${cls}">${inner}</span>`;
+  return `
+    <div class="leg-testa"><strong>Legenda ordini</strong><button type="button" class="leg-chiudi" onclick="chiudiLegendaOrdini()" aria-label="Chiudi">${Icons.x(14)}</button></div>
+    <div class="leg-corpo">
+      <section><h4>Colore della riga</h4>
+        ${voce(riga('', 'Ordine'), 'Normale: niente da segnalare.')}
+        ${voce(riga('leg-giallo', 'Ordine'), '<b>Gialla</b>: il DTF è fatto ma l\'ordine non è finito (c\'è ancora un\'altra lavorazione da fare, o manca la spunta finale).')}
+        ${voce(riga('leg-rosso', 'Ordine'), '<b>Rossa</b> (urgente): priorità «Urgente» scelta a mano, oppure mancano 3 giorni o meno alla scadenza (anche scaduto). Se è sia gialla sia rossa, vince il rosso.')}
+        ${voce(riga('leg-rosso leg-bordo', 'Ordine'), '<b>Bordo rosso</b>: la scadenza messa a mano è a 3 giorni o meno, o è già passata.')}
+        <p class="leg-nota">Gli ordini evasi non diventano mai rossi.</p>
+      </section>
+      <section><h4>Cose che mancano</h4>
+        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Davanti al nome: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Passa sopra col mouse per sapere cosa.')}
+        ${voce(btn('manca', '<span class="manca-ico">📋</span>') + btn('bozze-btn manca', Icons.maglietta(17)), 'Riquadro giallo: manca il modulo d\'ordine o mancano le bozze.')}
+        ${voce('<span class="pay-manca">€ —</span>', 'Manca il totale in €.')}
+        ${voce('<span class="leg-tratteggio"></span>', 'Manca la lavorazione (interna o esterna) e l\'ordine non è Neutro.')}
+        ${voce(btn('allegati-vuoto', '<span class="manca-ico">📄</span>'), 'Icona grigia: nessun allegato (non è obbligatorio, non viene segnalato).')}
+        <p class="leg-nota">Gli ordini Neutri non hanno lavorazione né bozze; gli ordini in archivio non vengono segnalati.</p>
+      </section>
+      <section><h4>Colonne</h4>
+        ${voce('<span class="leg-sigle"><span class="leg-sigla" style="--tag:#E5484D">BFL</span><span class="leg-sigla" style="--tag:#F59E0B">BJ</span><span class="leg-sigla" style="--tag:#22A34A">SAL</span><span class="leg-sigla" style="--tag:#2F6FCB">T&amp;C</span></span>', '<b>Tipo</b>: Box Factory Lab, Bienjugado, Salvatore, T&amp;C Factory. Cliccando filtri gli ordini di quel negozio.')}
+        ${voce('<span class="leg-date"><span>21/10/26</span><b>05/11/26</b></span>', '<b>Creato</b>: data dell\'ordine. <b>Scade</b>: la scadenza. Cliccando l\'intestazione si ordina la lista.')}
+        ${voce(btn('', '📄') + btn('', '📋') + btn('bozze-btn', Icons.maglietta(17)), '<b>Ordine</b>: allegati, modulo d\'ordine, bozze (maglietta blu = ci sono, cliccala per vederle).')}
+        ${voce('<span class="prev-badge">Preventivo da approvare</span>', 'Accanto al nome: ci sono righe in preventivo, non ordinarle finché il cliente non approva.')}
+      </section>
+      <section><h4>Pulsanti delle lavorazioni</h4>
+        ${voce(pill('', 'DTF'), 'Grigio: da fare.')}
+        ${voce(pill('mezzo', 'STAMPA', '18/11'), 'Giallo: passaggio a metà (DTF stampato; per le esterne, merce mandata al fornitore). Sotto, la data.')}
+        ${voce(pill('done', 'RICAMO', '20/11'), 'Verde: fatto, con la data.')}
+        ${voce(pill('done', 'C', '02/11'), '<b>C</b>: la merce è arrivata tutta.')}
+        ${voce(pill('done', '✔', '10/11'), '<b>Spunta</b>: lavorazione finita, l\'ordine passa in Evasione.')}
+        <p class="leg-nota">Un clic avanza il pulsante (grigio → giallo → verde), un altro clic lo toglie.</p>
+      </section>
+      <section><h4>Evasione e pagamento</h4>
+        ${voce(`<span class="evas-btn leg-evas">${Icons.pacco(16)}</span><span class="evas-btn done leg-evas">${Icons.truck(16)}</span>`, 'Pacco: segna l\'ordine come evaso (verde = evaso). Camion: c\'è il numero di tracking; scriverlo rende l\'ordine evaso.')}
+        ${voce('<span class="stage-pill leg-mini">🧾</span><span class="stage-pill done leg-mini">€</span>', '🧾 fattura confermata, € ordine pagato: verdi quando sono fatti.')}
+        ${voce('<span class="pay-cifra" style="color:#ef4444">€ 78,00</span><span class="pay-cifra" style="color:#22c55e">€ 30,00</span>', 'Importo rosso: da incassare. Verde: pagato (sotto, la data del pagamento).')}
+        ${voce(`<span class="arch-btn leg-arch">${Icons.archive(16)}<span>Archivia</span></span>`, 'Sposta l\'ordine in Archivio (o lo riporta tra gli attivi).')}
+      </section>
+    </div>`;
+}
+function toggleLegendaOrdini(btn) {
+  if (document.getElementById('legenda-ordini')) return chiudiLegendaOrdini();
+  const box = document.createElement('div');
+  box.id = 'legenda-ordini'; box.className = 'legenda-ordini'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Legenda ordini');
+  box.innerHTML = legendaOrdiniHtml();
+  document.body.appendChild(box);
+  const r = btn.getBoundingClientRect();
+  box.style.top = `${Math.round(r.bottom + 10)}px`;
+  box.style.right = `${Math.max(12, Math.round(window.innerWidth - r.right - 12))}px`;
+  btn.classList.add('on');
+  setTimeout(() => {
+    document.addEventListener('click', _legendaFuori);
+    document.addEventListener('keydown', _legendaEsc);
+  });
+}
+function chiudiLegendaOrdini() {
+  document.getElementById('legenda-ordini')?.remove();
+  document.querySelector('.ordini-tb-info')?.classList.remove('on');
+  document.removeEventListener('click', _legendaFuori);
+  document.removeEventListener('keydown', _legendaEsc);
+}
+function _legendaFuori(e) { if (!e.target.closest('#legenda-ordini')) chiudiLegendaOrdini(); }
+function _legendaEsc(e) { if (e.key === 'Escape') chiudiLegendaOrdini(); }
 // Ridisegna i controlli nella barra; mentre si scrive nella ricerca aggiorna solo il numero dei risultati
 function aggiornaOrdiniToolbar() {
   const box = document.getElementById('ordini-tb');
