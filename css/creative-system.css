@@ -912,3 +912,15 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 .file-quick-btn.allegati-vuoto { cursor: default; }
 .file-quick-btn.allegati-vuoto .manca-ico { filter: grayscale(1); opacity: 0.35; }
 .file-quick-btn.allegati-vuoto:hover { border-color: var(--border); background: none; }
+
+/* Lista Ordini fissa sul computer: niente scorrimento di lato, le colonne si stringono (pulsanti, file e
+   pagamento vanno a capo, il tracking si accorcia). Sul telefono (≤768px) resta lo scorrimento. */
+@media (min-width: 769px) {
+  .order-rows { overflow-x: hidden; }
+  .order-rows > .order-row-item { min-width: 0; }
+  .order-row-item .order-row-grid > div { min-width: 0; }
+  .order-row-item .orc-gruppo.orc-pills, .order-row-item .orc-files, .order-row-item .orc-payment, .order-row-item .pay-tasti { flex-wrap: wrap; }
+  .order-row-item .orc-evasione { gap: 6px; }
+  .order-row-item .evas-trk { width: auto; flex: 1 1 106px; min-width: 56px; max-width: 106px; }
+  .orc-hdr, .orc-hdr .sort-hdr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
