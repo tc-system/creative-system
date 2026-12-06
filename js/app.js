@@ -765,7 +765,7 @@ function renderOrderRow(o) {
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
-        <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${attenzione}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
+        <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${attenzione}${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
         <div class="orc-date">${TCFactory.formatDate(o.dataOrdine,{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
         ${scadenzaCell}
@@ -1884,7 +1884,8 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
         </div>
         <div class="of-header-actions">
           <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
-          <button class="btn btn-primary" onclick="submitOrderForm()">${isEdit ? 'Salva modifiche' : 'Crea ordine'}</button>
+          ${!isEdit || TCFactory.isBozza(order) ? `<button type="button" class="btn btn-secondary of-bozza-btn" onclick="submitOrderForm({ bozza: true })" title="Salva l'ordine incompleto: resta tra gli ordini con l'etichetta BOZZA e non va in lavorazione finché non lo crei">Salva come bozza</button>` : ''}
+          <button class="btn btn-primary" onclick="submitOrderForm()">${ofTestoSalva()}</button>
           <button class="btn-icon" onclick="closeModal('order-form-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -2949,7 +2950,68 @@ function ofKeepLavFatte(old, payload) {
   if (cambiate) payload.stages = stages;
 }
 
-async function submitOrderForm() {
+// Testo del tasto principale: una bozza si «crea» come un ordine nuovo
+function ofTestoSalva() {
+  const o = AppState.formEditOrder;
+  return o && !TCFactory.isBozza(o) ? 'Salva modifiche' : 'Crea ordine';
+}
+// L'ordine ha almeno una lavorazione (spuntata nel form o su una riga del modulo), oppure è Neutro
+function ofHaLavorazione() {
+  if (AppState.formLavNeutro) return true;
+  const t = AppState.formLavTipi || {};
+  if ((AppState.formLavInterna && t.interne?.length) || (AppState.formLavEsterna && t.esterne?.length)) return true;
+  return AppState.formModuleRows.some(r => !isPrevRow(r) && (r.interna || r.esterna));
+}
+
+// Popup «Scegli la lavorazione»: si sceglie qui (come nel form) oppure si salva comunque
+function ofPopupLavorazione() {
+  return new Promise(resolve => {
+    const velo = document.createElement('div');
+    velo.className = 'lavpop-velo';
+    const tessere = (kind) => getLav(kind).map(l => {
+      const on = (AppState.formLavTipi?.[kind] || []).includes(l.id);
+      return `<button type="button" class="lavpop-tessera ${kind} ${on ? 'on' : ''}" aria-pressed="${on}" data-kind="${kind}" data-id="${escapeHtml(l.id)}">${escapeHtml(l.nome)}</button>`;
+    }).join('') || '<span class="lavpop-vuoto">Nessuna: aggiungile in Impostazioni → Lavorazioni</span>';
+    const disegna = () => {
+      const scelte = ofHaLavorazione();
+      velo.innerHTML = `
+        <div class="lavpop" role="dialog" aria-modal="true" aria-labelledby="lavpop-titolo">
+          <div class="lavpop-ico">${Icons.attenzione(26)}</div>
+          <h3 id="lavpop-titolo">Scegli la lavorazione</h3>
+          <p>Questo ordine non ha nessuna lavorazione. Sceglierne una o più lo manda nelle schede giuste (DTF, Interne, Esterne).</p>
+          <div class="lavpop-gruppo"><span class="lavpop-etichetta interne">Interna</span><div class="lavpop-tessere">${tessere('interne')}</div></div>
+          <div class="lavpop-gruppo"><span class="lavpop-etichetta esterne">Esterna</span><div class="lavpop-tessere">${tessere('esterne')}</div></div>
+          <div class="lavpop-tasti">
+            <button type="button" class="btn btn-secondary" data-az="annulla">Torna all'ordine</button>
+            <button type="button" class="btn btn-secondary" data-az="comunque">Salva comunque</button>
+            <button type="button" class="btn btn-primary" data-az="crea" ${scelte ? '' : 'disabled'}>Crea ordine</button>
+          </div>
+        </div>`;
+    };
+    const chiudi = (esito) => { velo.remove(); document.removeEventListener('keydown', esc, true); resolve(esito); };
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); chiudi('annulla'); } };
+    velo.addEventListener('click', (e) => {
+      const t = e.target.closest('.lavpop-tessera');
+      if (t) {
+        const on = !t.classList.contains('on');
+        ofToggleLavTipo(t.dataset.kind, t.dataset.id, on);
+        ofRenderLav();
+        disegna();
+        return;
+      }
+      const az = e.target.closest('[data-az]')?.dataset.az;
+      if (az) return chiudi(az);
+      if (!e.target.closest('.lavpop')) chiudi('annulla');
+    });
+    document.addEventListener('keydown', esc, true);
+    disegna();
+    document.body.appendChild(velo);
+    velo.querySelector('.lavpop-tessera, [data-az="comunque"]')?.focus();
+  });
+}
+
+async function submitOrderForm(opts = {}) {
+  const bozza = !!opts.bozza;
   const nome       = ofUpper(document.getElementById('of-nome')?.value?.trim());
   const dataOrdine = document.getElementById('of-data')?.value;
   const deadline   = document.getElementById('of-deadline')?.value || null;
@@ -2961,20 +3023,26 @@ async function submitOrderForm() {
     : (prevPri && !isUrgentOrder(AppState.formEditOrder) ? prevPri : (TCFactory.getDefaultPriorityId() || 'normale'));
 
   if (!nome) { showToast('Inserisci il cliente', 'error'); document.getElementById('of-nome')?.focus(); return; }
-  if (!dataOrdine) { showToast('Inserisci una data', 'error'); return; }
-  if (AppState.formTags.length === 0) { showToast('Seleziona una tipologia (tag)', 'error'); return; }
+  if (!dataOrdine && !bozza) { showToast('Inserisci una data', 'error'); return; }
+  if (AppState.formTags.length === 0 && !bozza) { showToast('Seleziona una tipologia (tag)', 'error'); return; }
   if (AppState.formTags.length > 1)   { showToast('Puoi selezionare una sola tipologia', 'error'); return; }
 
   // La priorità (anche "Urgente") si sceglie solo a mano
-  if (urgent && !deadline) {
+  if (urgent && !deadline && !bozza) {
     ofCheckDeadline(true);
     document.getElementById('of-deadline')?.focus();
     showToast('Gli ordini urgenti richiedono una deadline', 'error');
     return;
   }
 
+  // Creando l'ordine senza lavorazione: popup per sceglierla (o salvare comunque). Le bozze no.
+  if (!bozza && (!AppState.formEditOrder || TCFactory.isBozza(AppState.formEditOrder)) && !ofHaLavorazione()) {
+    const esito = await ofPopupLavorazione();
+    if (esito === 'annulla') return;
+  }
+
   const payload = {
-    nome, dataOrdine, deadline, notes, priorityId,
+    nome, dataOrdine: dataOrdine || new Date().toISOString().slice(0, 10), deadline, notes, priorityId,
     lavorazioneEsterna: !!AppState.formLavEsterna && !AppState.formLavNeutro,
     tags: AppState.formTags,
     files: AppState.formFiles,
@@ -2988,7 +3056,8 @@ async function submitOrderForm() {
       }), acconto: AppState.formModuleAcconto, interna: !!AppState.formLavInterna && !AppState.formLavNeutro, neutro: !!AppState.formLavNeutro,
       descrizione: ofUpper((document.getElementById('of-descrizione')?.value || '').trim()),
       lavInterne: AppState.formLavInterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.interne] : [],
-      lavEsterne: AppState.formLavEsterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.esterne] : [] },
+      lavEsterne: AppState.formLavEsterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.esterne] : [],
+      bozza },
   };
   // Cliente collegato solo se il nome scritto è ancora quello del cliente scelto
   const linked = AppState.formClientId ? TCFactory.getClient(AppState.formClientId) : null;
@@ -3024,13 +3093,14 @@ async function submitOrderForm() {
     // Il pulsante torna sempre cliccabile
     if (btn) {
       btn.disabled = false;
-      btn.textContent = AppState.formEditOrder ? 'Salva modifiche' : 'Crea ordine';
+      btn.textContent = ofTestoSalva();
     }
   }
 
   if (saved) {
+    const eraBozza = TCFactory.isBozza(AppState.formEditOrder);
     closeModal('order-form-modal');
-    showToast(AppState.formEditOrder ? 'Ordine aggiornato ✓' : 'Ordine creato ✓');
+    showToast(bozza ? 'Bozza salvata ✓' : AppState.formEditOrder && !eraBozza ? 'Ordine aggiornato ✓' : 'Ordine creato ✓');
   }
 }
 

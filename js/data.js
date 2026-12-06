@@ -246,13 +246,15 @@ const TCFactory = {
   // Attivi: non archiviati e non ancora stampati
   // Ordine NEUTRO (nessuna lavorazione): niente Attivi, va direttamente in Evasione
   isNeutro(o)               { return !!o?.orderModule?.neutro; },
+  // Bozza: ordine salvato incompleto dal form («Salva come bozza»); non va in lavorazione finché non si crea
+  isBozza(o)                { return !!o?.orderModule?.bozza; },
   // Le schede dipendono dal ruolo dei pulsanti (Impostazioni → Pulsanti, js/pulsanti.js):
   // "Chiude la lavorazione" (Pronto), "Obbligatorio per l'evasione" (Merce), "Evade l'ordine" (Evaso)
   // Attivi: lavorazione non chiusa, oppure chiusa ma manca un pulsante obbligatorio (es. Pronto senza Merce)
-  getActiveOrders()         { return this.getOrders().filter(o => !o.deletedAt && !o.archived && !this.isNeutro(o) && !Pulsanti.isEvaso(o)
+  getActiveOrders()         { return this.getOrders().filter(o => !o.deletedAt && !o.archived && !this.isNeutro(o) && !this.isBozza(o) && !Pulsanti.isEvaso(o)
                                 && (!Pulsanti.chiusa(o) || !Pulsanti.obbligatoriOk(o))); },
   // Evasione: lavorazione chiusa con tutti gli obbligatori, non ancora evasi
-  getEvasioneOrders()       { return this.getOrders().filter(o => !o.deletedAt && !o.archived && !Pulsanti.isEvaso(o)
+  getEvasioneOrders()       { return this.getOrders().filter(o => !o.deletedAt && !o.archived && !this.isBozza(o) && !Pulsanti.isEvaso(o)
                                 && (this.isNeutro(o) || (Pulsanti.chiusa(o) && Pulsanti.obbligatoriOk(o)))); },
   // Da riscuotere: evasi ma NON ancora pagati (il promemoria "hai spedito senza farti pagare")
   getDaRiscuotereOrders()   { return this.getOrders().filter(o => !o.deletedAt && !o.archived && Pulsanti.isEvaso(o) && !o.paymentDone); },

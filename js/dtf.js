@@ -200,7 +200,7 @@ function dtfLists() {
   const removedAt = new Map(removed.map(r => [r.id, r.at]));
   // Solo gli ordini interni con la lavorazione DTF (spuntata sotto INTERNA o in una riga del modulo)
   const dtfLav = interneLavId('interno');
-  const internal = TCFactory.getOrders().filter(o => !o.deletedAt && isLavInterna(o) &&
+  const internal = TCFactory.getOrders().filter(o => !o.deletedAt && !TCFactory.isBozza(o) && isLavInterna(o) &&
     (orderLavInterne(o).includes(dtfLav) || interneRows(o).some(r => r.interna === dtfLav)));
   const deadline = (o) => TCFactory.getEffectiveDeadline(o)?.date || '9999-12-31';
 
@@ -1542,7 +1542,7 @@ const interneDone = (o, section) => !!o.orderModule?.interneFatte?.[interneLavId
 function interneOrders(section) {
   const lavId = interneLavId(section);
   return TCFactory.getOrders()
-    .filter(o => !o.deletedAt && !o.archived && !TCFactory.isNeutro(o))
+    .filter(o => !o.deletedAt && !o.archived && !TCFactory.isNeutro(o) && !TCFactory.isBozza(o))
     .map(o => ({ order: o, rows: interneRows(o).filter(r => r.interna === lavId), tipo: orderLavInterne(o).includes(lavId) }))
     .filter(x => x.rows.length || x.tipo);
 }
