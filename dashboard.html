@@ -42,8 +42,7 @@
     <main class="app-main" id="main-content">
       <header class="app-toolbar glass" id="header-root"></header>
 
-      <section class="view" id="view-tasks" data-view="tasks" hidden>
-        <div id="tasks-root"></div>
+      <section class="view" id="view-tasks-tolta" hidden>
       </section>
 
       <section class="view" id="view-controllo" data-view="controllo" hidden>
@@ -96,6 +95,10 @@
 
       <section class="view" id="view-cassa" data-view="cassa" hidden>
         <div id="economic-root"></div>
+      </section>
+
+      <section class="view" id="view-scorte" data-view="scorte" hidden>
+        <div id="scorte-page-root"></div>
       </section>
 
       <section class="view" id="view-corrispettivi" data-view="corrispettivi" hidden>
@@ -164,16 +167,16 @@
   <script src="js/dtf-cartella.js?v=16"></script>
   <script src="js/dtf-file.js?v=1"></script>
   <script src="js/esterne.js?v=2"></script>
-  <script src="js/controllo.js?v=135"></script>
+  <script src="js/controllo.js?v=136"></script>
   <script src="js/presenze.js?v=6"></script>
-  <script src="js/mail.js?v=16"></script>
-  <script src="js/scorte-stampe.js?v=7"></script>
-  <script src="js/comunicazione.js?v=12"></script>
+  <script src="js/mail.js?v=17"></script>
+  <script src="js/scorte-stampe.js?v=8"></script>
+  <script src="js/comunicazione.js?v=13"></script>
   <script src="js/contenuti.js?v=1"></script>
   <script src="js/file-mattino.js?v=9"></script>
   <script src="js/scheda-ordine.js?v=5"></script>
   <script src="js/ddt.js?v=2"></script>
-  <script src="js/nav.js?v=25"></script>
+  <script src="js/nav.js?v=26"></script>
   <script>
     Theme.init();
     TCFactory.onUpdate(() => { if (TCAuth.isLoggedIn()) renderApp(); });

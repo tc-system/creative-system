@@ -1,5 +1,5 @@
 /**
- * T&C Factory — Scorte delle stampe dei negozi (Task → coda SCORTE → Bienjugado)
+ * T&C Factory — Scorte delle stampe dei negozi (sezione Scorte nella navbar, dal 2026-12-06; prima era la coda SCORTE dei Task)
  *
  *  Elenco delle stampe per famiglia di prodotti (es. "Short Uomo") con i colori della stampa.
  *  La spunta sulla famiglia dice di contarla: da lì ogni ordine pagato scala i pezzi da solo
@@ -21,7 +21,7 @@ const ScorteStampe = {
 
 // Negozi con le scorte delle stampe (le chip della coda SCORTE)
 // Ciucciami: articoli (calzini per taglia, polsini) scalati da tutti i siti e dagli ordini del gestionale/Kamon
-const SCORTE_NEGOZI = [{ id: 'bienjugado' }, { id: 'ciucciamilcalzino' }];
+const SCORTE_NEGOZI = [{ id: 'bienjugado', label: 'Bienjugado' }, { id: 'ciucciamilcalzino', label: 'Ciucciami il Calzino' }];
 
 // Articoli (non stampe): calzini e polsini di Ciucciami, senza file. Le bandierine sono stampe "su richiesta".
 const scorteArticolo = (r) => r.regola === 'calzini' || r.regola === 'polsini';
@@ -43,8 +43,8 @@ async function scorteCarica(negozio) {
     ScorteStampe.stampe = data.stampe;
     ScorteStampe.dal = data.dal;
   }
-  // Nei task si ridisegna la pagina intera: cambia anche il numero della coda
-  if (typeof ctrlAperto === 'function' && ctrlAperto()) refreshControlPage(); else scorteRender();
+  // Nella sezione Scorte si ridisegna la pagina intera: cambiano anche i numeri dei negozi
+  if (typeof Nav !== 'undefined' && Nav.current === 'scorte') renderScortePage(); else scorteRender();
 }
 
 // Scorte contate con la soglia, di tutti i negozi (per i numeri della coda e dei negozi)
@@ -90,6 +90,38 @@ function renderScorteStampe(negozio) {
   // Riaperta dopo un po': rilegge i pezzi scalati dagli ordini, intanto mostra quelli che ha
   if (!ScorteStampe.inCarico && Date.now() - ScorteStampe.caricatoAt > 60000) scorteCarica(negozio);
   return `<div class="scorte" id="scorte-root">${scorteHtml()}</div>`;
+}
+
+// ── Sezione Scorte: un box per negozio in alto (col numero sotto soglia), sotto le sue scorte ──
+function renderScortePage() {
+  const root = document.getElementById('scorte-page-root');
+  if (!root) return;
+  if (!SCORTE_NEGOZI.some(x => x.id === ScorteStampe.negozio)) ScorteStampe.negozio = null;
+  const neg = ScorteStampe.negozio || SCORTE_NEGOZI[0].id;
+  // Il numero sul box sta tra le cifre che si stanno scrivendo: non si ridisegna sotto le mani
+  if (document.activeElement?.closest?.('#scorte-root input[type="text"], #scorte-root input[type="number"]')) return;
+  const corpo = renderScorteStampe(neg);
+  root.innerHTML = `
+    <div class="glass-card list-shell">
+      <div class="lav-boxes scorte-negozi" role="group" aria-label="Negozio">
+        ${SCORTE_NEGOZI.map(x => {
+          const on = x.id === neg, n = ScorteStampe.contate || ScorteStampe.stampe ? scorteSottoSoglia(x.id) : 0;
+          return `<button type="button" class="lav-box ${on ? 'active' : ''}" aria-pressed="${on}" onclick="scorteScegliNegozio('${x.id}')">
+            <span class="lav-box-sotto">Sotto soglia</span>
+            <span class="lav-box-nome">${escapeHtml(x.label)}</span>
+            <span class="lav-box-n">${n}</span>
+          </button>`;
+        }).join('')}
+      </div>
+      ${corpo}
+    </div>`;
+}
+function scorteScegliNegozio(id) {
+  if (ScorteStampe.negozio === id) return;
+  ScorteStampe.negozio = id;
+  ScorteStampe.stampe = null;
+  ScorteStampe.cerca = '';
+  renderScortePage();
 }
 
 function scorteRender() {

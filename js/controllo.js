@@ -447,7 +447,7 @@ const Ctrl = {
 
   // Aggiornamento in tempo reale: qualsiasi modifica ai task ricarica la pagina aperta
   start() {
-    if (!Nav.isAllowed('tasks') && !Nav.isAllowed('controllo')) return;
+    if (!Nav.isAllowed('comunicazione') && !Nav.isAllowed('controllo')) return;
     this.loadBadge();
     this._channel = supabaseClient.channel('tasks')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => this._scheduleReload())
@@ -467,7 +467,7 @@ const Ctrl = {
     clearTimeout(this._reloadTimer);
     this._reloadTimer = setTimeout(async () => {
       this.loadBadge();
-      if (!ctrlAperto()) return;
+      if (!ctrlAperto() && !comDaFareAperto()) return;
       await this.load();
       refreshControlPage();
     }, 400);
@@ -539,26 +539,15 @@ function sortTasks(list) {
 // PAGINA
 // ─────────────────────────────────────────────
 
-// Pagine che usano i dati dei task: Tasks (vista giorno) e Centro di controllo (le altre schede)
-const ctrlAperto = () => Nav.current === 'controllo' || Nav.current === 'tasks';
-
-// Sezione Tasks: #/tasks/task/<id> apre quel task
-async function openTasksPage() {
-  const [dove, taskId] = (Nav.param || '').split('/');
-  if (dove) { history.replaceState(null, '', '#/tasks'); Nav.param = null; }
-  Ctrl.view = 'giorno';
-  Ctrl.persona = null;
-  refreshControlPage();
-  await Ctrl.load();
-  refreshControlPage();
-  if (dove === 'task' && taskId) apriTaskDaLink(taskId);
-}
+// Pagina che usa i dati dei task: Centro di controllo. La sezione Task è stata tolta il 2026-12-06:
+// i task dei negozi stanno in Brand → Da fare (js/comunicazione.js)
+const ctrlAperto = () => Nav.current === 'controllo';
 
 async function openControlPage() {
   // Vecchi link: #/controllo/task/<id> → Tasks, #/controllo/gls → Spedizioni in Brand
   const [dove, taskId] = (Nav.param || '').split('/');
   if (dove === 'gls') { Nav.go('comunicazione', `${comOrdine()[0].id}/spedizioni`); return; }
-  if (dove === 'task') { Nav.go('tasks', taskId ? `task/${taskId}` : null); return; }
+  if (dove === 'task') { Nav.go('comunicazione', taskId ? `task/${taskId}` : null); return; }
   Ctrl.view = dove === 'collegamenti' ? 'collegamenti' : Ctrl.viewCtrl;
   if (dove) { history.replaceState(null, '', '#/controllo'); Nav.param = null; }
   refreshControlPage();
@@ -575,12 +564,13 @@ async function apriTaskDaLink(id) {
     if (!data) { uiAlert('Il task non esiste più o non hai accesso.'); return; }
     if (!Ctrl.get(id)) Ctrl.tasks.push(data);
   }
-  if (ctrlAperto()) openTaskDetail(id);
+  if (ctrlAperto() || comDaFareAperto()) openTaskDetail(id);
+  return Ctrl.get(id);
 }
 
 function refreshControlPage() {
-  // Shop e Spedizioni ora stanno nella pagina Negozi
-  if (Nav.current === 'comunicazione' && comCanaleShop(Comun.canale)) { renderComunicazionePage(); return; }
+  // Shop, Spedizioni e Da fare stanno nella pagina Brand
+  if (Nav.current === 'comunicazione' && (comCanaleShop(Comun.canale) || Comun.canale === 'dafare')) { renderComunicazionePage(); return; }
   if (!ctrlAperto()) return;
   // Un aggiornamento in tempo reale non deve cancellare le regole in modifica
   if (Ctrl.view === 'cervello' && CtrlBrain.sez === 'regole' && CtrlBrain.modificato) return;
@@ -1875,7 +1865,8 @@ function taskScadenzaTesto(t) {
   return ctrlFmtOra(ts) === '00:00' ? `il ${data}` : `il ${data}, ${ctrlFmtOra(ts)}`;
 }
 
-function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true, titolo = t.titolo } = {}) {
+// semplice (Brand → Da fare): solo Fatto, Apri ed elimina, per tutti (niente assegnazioni né cronometro)
+function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true, titolo = t.titolo, semplice = false } = {}) {
   const st = taskStato(t.stato), pr = taskPrio(t.priorita), tipo = Ctrl.tipo(t.tipo_id);
   const scaduto = t.scadenza && !['completato', 'non_completato'].includes(t.stato) && new Date(t.scadenza) < new Date();
   const meta = [
@@ -1907,7 +1898,8 @@ function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true
       </button>
       <div class="task-badges">${badges}</div>
       <span class="task-time">${t.minuti_stimati ? `${Icons.clock(12)} ${ctrlFmtMin(t.minuti_stimati)}` : ''}${taskMisurato(t) ? `<span class="task-timer ${t.stato === 'in_lavorazione' ? 'is-on' : ''}" data-task-timer="${t.id}" title="Tempo misurato">${ctrlFmtDur(taskLavoratoSec(t))}</span>` : ''}</span>
-      <div class="task-actions">${Ctrl.canAct(t) ? taskQuickActions(t, { assegna: false, fatto: false }) : ''}
+      <div class="task-actions">${semplice ? `<button class="ctrl-btn" onclick="taskSetStato('${t.id}','completato')">${CtrlIcons.check()} <span>Fatto</span></button>`
+        : Ctrl.canAct(t) ? taskQuickActions(t, { assegna: false, fatto: false }) : ''}
         <button type="button" class="ctrl-btn task-open" onclick="openTaskDetail('${t.id}')" aria-label="Apri ${escapeHtml(t.titolo)}">Apri</button>${taskXBtn(t)}
       </div>
     </article>`;

@@ -13,12 +13,12 @@
 const NAV_ITEMS = [
   // Solo admin: non compare agli altri e non è tra le schede da dare negli account
   { id: 'controllo',    label: 'Centro di controllo', subtitle: 'Cervello, collegamenti, automazioni e team', icon: () => Icons.zap(19), allowed: () => TCAuth.isAdmin(), soloAdmin: true },
-  { id: 'tasks',        label: 'Task',          subtitle: 'Task del giorno', icon: () => Icons.checkCircle('currentColor', 19) },
   { id: 'comunicazione', label: 'Brand', subtitle: 'Mail, social, WhatsApp, Shopify e spedizioni di ogni brand', icon: () => Icons.messageCircle(19) },
   { id: 'file',         label: 'Stampe del giorno', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
   { id: 'contenuti',    label: 'Content Studio', subtitle: 'Brand kit e contenuti social dei brand', icon: () => Icons.magic(19) },
   { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
   { id: 'planner',      label: 'Planner',       subtitle: 'Calendario aziendale',          icon: () => Icons.calendarDays(19) },
+  { id: 'scorte',       label: 'Scorte',        subtitle: 'Stampe e articoli pronti dei negozi, scalati dagli ordini', icon: () => Icons.pacco(19) },
   { id: 'dtf',          label: 'Interne',       subtitle: 'Lavorazioni fatte in casa',     icon: () => Icons.printer(19) },
   { id: 'esterne',      label: 'Esterne',       subtitle: 'Ordini con lavorazione esterna, per tipo', icon: () => Icons.truck(19) },
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
@@ -39,7 +39,9 @@ const DEFAULT_VIEW = 'ordini';
 const ALL_SECTIONS = () => [...NAV_ITEMS, ...NAV_FOOTER_ITEMS];
 
 // Vecchi indirizzi → nuova posizione (Staff ora è dentro Impostazioni)
-const NAV_ALIASES = { staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null] };
+// Task (tolta il 2026-12-06): #/tasks/task/<id> → Brand, Da fare del negozio del task (openComunicazionePage)
+const NAV_ALIASES = { staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],
+  tasks: ['comunicazione', (p) => /^task\//.test(p || '') ? p : null] };
 
 // Navbar ridotta a sole icone (solo computer); la scelta resta salvata nel browser
 const SidebarCollapse = {
@@ -98,7 +100,7 @@ const Nav = {
   },
 
   show(id, param = null) {
-    if (NAV_ALIASES[id]) [id, param] = NAV_ALIASES[id];
+    if (NAV_ALIASES[id]) { const [nuovo, p] = NAV_ALIASES[id]; id = nuovo; param = typeof p === 'function' ? p(param) : p; }
     if (!this.isAllowed(id)) { id = this.home(); param = null; }
     if (id === 'impostazioni') param = null;
     const changed = this.current !== id || this.param !== param;
@@ -140,10 +142,10 @@ function renderCurrentView() {
     case 'clienti':      renderClientsPage(); break;
     case 'cassa':        renderCassaPage(); break;
     case 'corrispettivi': renderCorrispettiviPage(); break;
+    case 'scorte':       renderScortePage(); break;
     case 'impostazioni': renderSettingsPage(); break;
     case 'cestino':      renderCestinoPage(); break;
     case 'controllo':    openControlPage(); break;
-    case 'tasks':        openTasksPage(); break;
     case 'mail':         comRestituisciMail(); openMailPage(); break;
     case 'comunicazione': openComunicazionePage(); break;
     case 'contenuti':    openContenutiPage(); break;
@@ -159,7 +161,6 @@ function navBadges() {
   return {
     ordini:  TCFactory.getOrders().filter(o => !o.deletedAt && !o.archived && !isEvasoOrdine(o)).length,   // ancora da evadere
     cestino: TCFactory.getTrashedOrders().length,
-    tasks: Ctrl.badge,                                       // miei task ancora aperti fino a oggi
     comunicazione: Comun.badge,                              // mail e messaggi social da leggere dei negozi
   };
 }
@@ -326,7 +327,7 @@ setInterval(tickToolbarClock, 1000);
 // Gesto dell'icona nel titolo, per pagina (css/creative-system.css → ico-*); le lavorazioni nuove usano "tag"
 const TITLE_ICON_ANIM = {
   controllo: 'zap', mail: 'book', ordini: 'package', planner: 'calendar', dtf: 'printer', esterne: 'truck', prodotti: 'shirt',
-  clienti: 'users', cassa: 'wallet', corrispettivi: 'wallet', impostazioni: 'gear', cestino: 'trash',
+  clienti: 'users', cassa: 'wallet', scorte: 'package', corrispettivi: 'wallet', impostazioni: 'gear', cestino: 'trash',
   interno: 'printer', terzi: 'users', uv: 'sun', laser: 'zap', stampa: 'image', fornitori: 'truck', 'da-inserire': 'plus',
 };
 
