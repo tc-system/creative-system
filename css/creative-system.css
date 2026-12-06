@@ -935,8 +935,13 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 .ordini-tb-info:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1.5px var(--text-muted), var(--shadow-md); }
 .ordini-tb-info.on { background: #FCD34D; color: #1F2937; box-shadow: var(--shadow-md); }
 .ordini-tb-info:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.legenda-velo {
+  position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 24px;
+  background: rgba(10, 12, 16, 0.55); backdrop-filter: blur(3px); animation: leg-in .15s ease-out;
+}
+@keyframes leg-in { from { opacity: 0; } to { opacity: 1; } }
 .legenda-ordini {
-  position: fixed; z-index: 1200; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 110px); overflow: auto;
+  position: relative; width: min(620px, 100%); max-height: calc(100vh - 48px); overflow: auto;
   --leg-bg: #FFFFFF; --leg-box: #F2F3F6;
   background: var(--leg-bg); color: var(--text-primary); border-radius: 20px; corner-shape: squircle;
   box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border);
