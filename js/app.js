@@ -375,9 +375,9 @@ function renderOrderList() {
   const rowView = ordiniVistaColonne();
   const hdrGrid = `<div class="order-row-grid" style="${Pulsanti.gridStyle(rowView)}">
         <div class="orc-name orc-hdr">Nome</div>
-        <div class="orc-tags orc-hdr">Tipologia</div>
-        ${sortHdr('data', 'Creazione', 'orc-date')}
-        ${sortHdr('scadenza', 'Scadenza', 'orc-deadline')}
+        <div class="orc-tags orc-hdr" title="Tipologia">Tipo</div>
+        ${sortHdr('data', 'Creato', 'orc-date')}
+        ${sortHdr('scadenza', 'Scade', 'orc-deadline')}
         <div class="orc-files orc-hdr">Ordine</div>
         ${Pulsanti.gruppiCentro(rowView).map(g => {
           if (!Pulsanti.raggruppabile(g.id)) return `<div class="orc-lav orc-hdr orc-gruppo">${escapeHtml(g.nome)}</div>`;
