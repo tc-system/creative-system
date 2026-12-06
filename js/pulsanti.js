@@ -159,13 +159,24 @@ const Pulsanti = {
     const mc = (n) => Array(n).fill('max-content');
     return `grid-template-columns: ${this._cols(mc(this.gruppiCentro(view).length), 'max-content', mc(this.gruppiFondo(view).length))};`;
   },
-  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '74px', '96px', '92px', ordine, ...gruppi, '170px', '150px', ...fondo, '62px'].join(' '); },
-  // Colonne finali elastiche: ognuna parte dalla sua larghezza minima e si divide lo spazio libero
-  // dello schermo (il nome ne prende di più), così sugli schermi grandi la riga usa tutta la larghezza.
-  _colsFluide(gruppi, ordine, fondo = [], nome = 150) {
+  // Larghezze fisse: Tipo (sigla), Creato, Scade (data corta)
+  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, '170px', '170px', ...fondo, '62px'].join(' '); },
+  // Minimi compatti delle colonne elastiche sul computer: pulsanti, file e pagamento vanno a capo
+  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(80, w)), evasione: 136, pagamento: 156 }; },
+  // Colonne elastiche: crescono in proporzione alla larghezza naturale e si stringono fino ai minimi,
+  // così sul computer la riga sta sempre nello schermo (niente scorrimento di lato). Il nome ha la
+  // precedenza: resta intero su una riga e si accorcia coi puntini solo se lo schermo è troppo stretto.
+  // Sotto i 768px (telefono) resta la riga larga che scorre.
+  _colsFluide(gruppi, ordine, fondo = [], nome = 150, nomeMin = 120) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
-    return [fr(nome, 2.4), '74px', '96px', '92px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+    if (this._telefono()) {
+      return [fr(nome, 2.4), '56px', '80px', '80px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+    }
+    const m = this._minimi(gruppi, ordine);
+    return [fr(nomeMin, nome), '56px', '80px', '80px', fr(m.ordine, ordine), ...gruppi.map((w, i) => fr(m.gruppi[i], w)),
+      fr(m.evasione, 170), fr(m.pagamento, 175), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
+  _telefono() { return !!window.matchMedia?.('(max-width: 768px)').matches; },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
   adattaColonne(root) {
@@ -183,12 +194,35 @@ const Pulsanti = {
       const f = g.querySelector(':scope > .orc-files');
       if (f) ordine = Math.max(ordine, Math.ceil(f.getBoundingClientRect().width));
       const n = g.querySelector(':scope > .orc-name > .orc-nome');   // solo il nome, non la descrizione
-      if (n) nome = Math.max(nome, Math.min(360, Math.ceil(n.getBoundingClientRect().width) + 10));
+      if (n) nome = Math.max(nome, Math.min(360, Math.ceil(n.getBoundingClientRect().width)));
       misura(centro(g), widths);
       misura(fondo(g), widthsFondo);
     });
-    const cols = this._colsFluide(widths, ordine, widthsFondo, nome);
+    // Spazio per il nome intero: quello della riga meno i minimi delle altre colonne
+    let nomeMin = 120;
+    const riga = root.querySelector('.order-row-item .order-row-grid') || grids[0];
+    if (riga && !this._telefono()) {
+      const cs = getComputedStyle(riga), m = this._minimi(widths, ordine);
+      const colonne = 9 + widths.length + widthsFondo.length;
+      const altri = 56 + 80 + 80 + 62 + m.ordine + m.evasione + m.pagamento + m.gruppi.reduce((a, b) => a + b, 0)
+        + widthsFondo.reduce((a, b) => a + b, 0) + (parseFloat(cs.columnGap) || 0) * (colonne - 1);
+      const largo = riga.parentElement.clientWidth - (parseFloat(getComputedStyle(riga.parentElement).paddingLeft) || 0) - (parseFloat(getComputedStyle(riga.parentElement).paddingRight) || 0);
+      nomeMin = Math.max(120, Math.min(nome, Math.floor(largo - altri)));
+    }
+    const cols = this._colsFluide(widths, ordine, widthsFondo, nome, nomeMin);
     grids.forEach(g => { g.style.gridTemplateColumns = cols; });
+    this._osserva(root);
+  },
+  // Cambiando la larghezza della finestra (o aprendo/chiudendo la barra laterale) le colonne si rifanno
+  _osserva(root) {
+    if (this._ro || typeof ResizeObserver === 'undefined') return;
+    let w = root.clientWidth, t = null;
+    this._ro = new ResizeObserver(() => {
+      if (Math.abs(root.clientWidth - w) < 2) return;
+      w = root.clientWidth;
+      clearTimeout(t); t = setTimeout(() => this.adattaColonne(root), 120);
+    });
+    this._ro.observe(root);
   },
   dtfLavId() { return typeof interneLavId === 'function' ? interneLavId('interno') : 'li-dtf'; },
   // Collegamento → { kind, id } della lavorazione (null se non è collegato a una lavorazione)
