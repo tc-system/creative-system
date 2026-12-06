@@ -924,3 +924,57 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
   .order-row-item .evas-trk { width: auto; flex: 1 1 106px; min-width: 56px; max-width: 106px; }
   .orc-hdr, .orc-hdr .sort-hdr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* Legenda della lista Ordini: tasto «i» nella barra e pannello sotto */
+.ordini-tb-info {
+  width: 40px; height: 40px; flex: none; border: none; border-radius: 50%; cursor: pointer;
+  font: italic 800 1.15rem/1 Georgia, 'Times New Roman', serif; color: var(--text-primary);
+  background: var(--bg-card); box-shadow: inset 0 0 0 1.5px var(--border), var(--shadow-sm);
+  transition: transform .15s, box-shadow .2s, background-color .2s;
+}
+.ordini-tb-info:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1.5px var(--text-muted), var(--shadow-md); }
+.ordini-tb-info.on { background: #FCD34D; color: #1F2937; box-shadow: var(--shadow-md); }
+.ordini-tb-info:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.legenda-ordini {
+  position: fixed; z-index: 1200; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 110px); overflow: auto;
+  --leg-bg: #FFFFFF; --leg-box: #F2F3F6;
+  background: var(--leg-bg); color: var(--text-primary); border-radius: 20px; corner-shape: squircle;
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border);
+}
+html.dark .legenda-ordini { --leg-bg: #1C1E23; --leg-box: #262930; }
+.legenda-ordini .leg-testa { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: var(--leg-bg); font-size: 1rem; }
+.legenda-ordini .leg-chiudi { border: none; background: var(--bg-secondary); color: var(--text-secondary); width: 30px; height: 30px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; }
+.legenda-ordini .leg-corpo { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.legenda-ordini section { background: var(--leg-box); border-radius: 14px; corner-shape: squircle; padding: 12px 14px; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.12); }
+.legenda-ordini h4 { margin: 0 0 8px; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+.legenda-ordini .leg-voce { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; padding: 5px 0; }
+.legenda-ordini .leg-es { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.legenda-ordini .leg-txt { font-size: 0.82rem; line-height: 1.4; color: var(--text-primary); }
+.legenda-ordini .leg-nota { margin: 6px 0 0; font-size: 0.76rem; color: var(--text-muted); }
+.legenda-ordini .leg-riga { display: inline-flex; align-items: center; width: 130px; height: 30px; padding: 0 10px; border-radius: 10px; font-size: 0.74rem; font-weight: 800; background: var(--leg-bg); box-shadow: var(--shadow-sm); }
+.legenda-ordini .leg-riga.leg-giallo { background: var(--giallo-bg); }
+.legenda-ordini .leg-riga.leg-rosso { background: var(--urgent-bg, var(--priority-urgent-bg)); }
+.legenda-ordini .leg-riga.leg-bordo { box-shadow: inset 0 0 0 2px #E5484D; }
+.legenda-ordini .leg-tri { position: static; transform: none; }
+.legenda-ordini .file-quick-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: 5px 6px; font-size: 1.05rem; cursor: default; }
+.legenda-ordini .leg-tratteggio { display: block; width: 110px; border-top: 2px dashed #F59E0B; }
+.legenda-ordini .leg-sigle { display: flex; gap: 4px; }
+.legenda-ordini .leg-sigla { font-size: 0.64rem; font-weight: 900; padding: 4px 6px; border-radius: 7px; color: var(--tag); background: color-mix(in srgb, var(--tag) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tag) 35%, transparent); }
+.legenda-ordini .leg-date { display: flex; gap: 10px; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.legenda-ordini .leg-date b { color: var(--text-primary); }
+.legenda-ordini .leg-pill-wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.legenda-ordini .leg-pill-wrap .stage-pill { cursor: default; border-radius: 10px; }
+.legenda-ordini .leg-data { font-size: 0.66rem; font-weight: 800; color: #15803D; }
+html.dark .legenda-ordini .leg-data { color: #4ADE80; }
+.legenda-ordini .leg-mini { font-size: 0.82rem; padding: 4px 8px; cursor: default; }
+.legenda-ordini .leg-evas { display: inline-grid; place-items: center; cursor: default; }
+.legenda-ordini .leg-arch { width: 54px; height: 44px; cursor: default; }
+.legenda-ordini .pay-cifra { font-size: 0.82rem; }
+@media (max-width: 560px) { .legenda-ordini .leg-voce { grid-template-columns: 1fr; gap: 4px; } }
+/* Barra Ordini su una riga: la ricerca si stringe, le tendine restano intere, la «i» resta sempre dentro */
+.ordini-tb-info { width: 44px; height: 44px; }
+@media (min-width: 769px) {
+  .ordini-tb { flex-wrap: nowrap; }
+  .ordini-tb-cerca { width: auto; flex: 1 1 clamp(220px, 24vw, 380px); min-width: 140px; max-width: 380px; }
+  .ordini-tb-sel { flex: none; padding: 0 34px 0 15px; background-position: right 12px center, 0 0, 0 0; }
+}
