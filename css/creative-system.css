@@ -983,3 +983,32 @@ html.dark .legenda-ordini .leg-data { color: #4ADE80; }
   .ordini-tb-cerca { width: auto; flex: 1 1 clamp(220px, 24vw, 380px); min-width: 140px; max-width: 380px; }
   .ordini-tb-sel { flex: none; padding: 0 34px 0 15px; background-position: right 12px center, 0 0, 0 0; }
 }
+
+/* Compilazione intelligente: tasto animato (colori che scorrono, riflesso che passa, alone che respira, stella che brilla) */
+.of-ai-btn {
+  position: relative; overflow: hidden; isolation: isolate;
+  background: linear-gradient(110deg, #4F46E5, #7C3AED, #C026D3, #7C3AED, #4F46E5);
+  background-size: 300% 100%;
+  animation: of-ai-colori 6s linear infinite, of-ai-alone 2.8s ease-in-out infinite;
+}
+.of-ai-btn::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%);
+  transform: translateX(-120%); animation: of-ai-riflesso 3.2s ease-in-out infinite;
+}
+.of-ai-stella { display: inline-block; animation: of-ai-stella 2.2s ease-in-out infinite; }
+.of-ai-btn:disabled { animation: of-ai-colori 1.6s linear infinite; }
+.of-ai-btn:disabled::after, .of-ai-btn:disabled .of-ai-stella { animation: none; }
+@keyframes of-ai-colori { from { background-position: 0% 50%; } to { background-position: 150% 50%; } }
+@keyframes of-ai-alone {
+  0%, 100% { box-shadow: 0 6px 18px -6px rgba(79, 70, 229, 0.7); }
+  50%      { box-shadow: 0 8px 26px -4px rgba(192, 38, 211, 0.75), 0 0 0 3px rgba(124, 58, 237, 0.18); }
+}
+@keyframes of-ai-riflesso { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@keyframes of-ai-stella {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  50%      { transform: scale(1.35) rotate(90deg); opacity: 0.85; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .of-ai-btn, .of-ai-btn::after, .of-ai-stella { animation: none; }
+}
