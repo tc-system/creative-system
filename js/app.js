@@ -502,13 +502,12 @@ function legendaOrdiniHtml() {
 }
 function toggleLegendaOrdini(btn) {
   if (document.getElementById('legenda-ordini')) return chiudiLegendaOrdini();
-  const box = document.createElement('div');
-  box.id = 'legenda-ordini'; box.className = 'legenda-ordini'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Legenda ordini');
-  box.innerHTML = legendaOrdiniHtml();
-  document.body.appendChild(box);
-  const r = btn.getBoundingClientRect();
-  box.style.top = `${Math.round(r.bottom + 10)}px`;
-  box.style.right = `${Math.max(12, Math.round(window.innerWidth - r.right - 12))}px`;
+  // Popup al centro dello schermo, con lo sfondo scurito dietro
+  const velo = document.createElement('div');
+  velo.id = 'legenda-ordini'; velo.className = 'legenda-velo';
+  velo.innerHTML = `<div class="legenda-ordini" role="dialog" aria-modal="true" aria-label="Legenda ordini">${legendaOrdiniHtml()}</div>`;
+  document.body.appendChild(velo);
+  velo.querySelector('.leg-chiudi')?.focus();
   btn.classList.add('on');
   setTimeout(() => {
     document.addEventListener('click', _legendaFuori);
@@ -521,7 +520,7 @@ function chiudiLegendaOrdini() {
   document.removeEventListener('click', _legendaFuori);
   document.removeEventListener('keydown', _legendaEsc);
 }
-function _legendaFuori(e) { if (!e.target.closest('#legenda-ordini')) chiudiLegendaOrdini(); }
+function _legendaFuori(e) { if (!e.target.closest('.legenda-ordini')) chiudiLegendaOrdini(); }
 function _legendaEsc(e) { if (e.key === 'Escape') chiudiLegendaOrdini(); }
 // Ridisegna i controlli nella barra; mentre si scrive nella ricerca aggiorna solo il numero dei risultati
 function aggiornaOrdiniToolbar() {
