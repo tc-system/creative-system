@@ -898,4 +898,6 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 .file-quick-btn.manca:hover .manca-ico { filter: none; opacity: 1; }
 .file-quick-btn.bozze-btn.manca:disabled { color: var(--text-muted); }
 .pay-manca { font-size: 0.85rem; font-weight: 800; color: var(--text-muted); padding: 4px 9px; border-radius: 10px; box-shadow: inset 0 0 0 2px #F59E0B; white-space: nowrap; }
-.orc-gruppo.manca { border-radius: 12px; box-shadow: inset 0 0 0 2px #F59E0B; min-height: 38px; }
+/* Lavorazione mancante (ordine non Neutro): riga tratteggiata gialla a metà delle colonne vuote */
+.orc-gruppo.manca { position: relative; }
+.orc-gruppo.manca::before { content: ''; position: absolute; left: 10px; right: 10px; top: 50%; border-top: 2px dashed #F59E0B; }
