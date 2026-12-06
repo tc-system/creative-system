@@ -616,7 +616,7 @@ function renderOrderRow(o) {
 
   const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
     ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
-    : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();openOrderDetail('${o.id}')" title="Manca il modulo d'ordine">📋</button>` : '';
+    : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();openOrderDetail('${o.id}')" title="Manca il modulo d'ordine"><span class="manca-ico">📋</span></button>` : '';
 
   // Pagamento con importo colorato condizionalmente
   const payDone  = o.paymentDone || false;
