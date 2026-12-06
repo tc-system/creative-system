@@ -144,6 +144,11 @@ const Pulsanti = {
   raggruppabile(id) {
     return this.all().some(p => this.gruppoDi(p) === id && p.attivo !== false && !this.orfano(p) && (p.mostra || 'sempre') !== 'sempre');
   },
+  // Etichetta con le lavorazioni scelte nell'ordine (pulsanti collegati che non compaiono sempre)
+  gruppoLavorazioni(id) {
+    return this._remember('gruppoLav:' + id, () => this.all().some(p => this.gruppoDi(p) === id && p.attivo !== false
+      && !this.orfano(p) && this.link(p) && this.link(p).id !== '*' && (p.mostra || 'sempre') !== 'sempre'));
+  },
   gruppiVista(view) { return this.gruppi().filter(g => (g.schede || Object.keys(PULSANTI_SCHEDE)).includes(view)); },
   // Etichette «in fondo»: dopo Pagamento, accanto ad Archivia, senza titolo nell'intestazione (es. C e la spunta)
   gruppiCentro(view) { return this.gruppiVista(view).filter(g => !g.inFondo); },

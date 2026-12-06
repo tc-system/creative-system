@@ -599,8 +599,24 @@ function renderOrderRow(o) {
     return `<button class="file-quick-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',${i})" title="${escapeHtml(f.name)}">${icon}</button>`;
   }).join('');
   const filesExtra = (o.files||[]).length > 2 ? `<span style="font-size:0.65rem;color:var(--text-muted);">+${(o.files||[]).length - 2}</span>` : '';
-  const moduleBtn  = (o.orderModule?.rows?.length || 0) > 0
-    ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>` : '';
+  // Cosa manca all'ordine (solo tra gli attivi): lavorazione, totale €, modulo d'ordine, bozze.
+  // Gli ordini Neutri non hanno lavorazione né bozze.
+  const neutro = TCFactory.isNeutro(o);
+  const nBozze = BozzeOrdini.di(o.id).length;
+  const manca = inArchivio(o) ? {} : {
+    lavorazione: !neutro && orderLavTipi(o).length === 0,
+    totale: !(parseFloat(o.importo) > 0),
+    modulo: !(o.orderModule?.rows?.length > 0),
+    bozze: !neutro && !nBozze,
+  };
+  const mancaNomi = { lavorazione: 'lavorazione', totale: 'totale in €', modulo: 'modulo d\'ordine', bozze: 'bozze' };
+  const mancanti = Object.keys(mancaNomi).filter(k => manca[k]);
+  const attenzione = mancanti.length
+    ? `<span class="orc-attenzione ${mancanti.length > 1 ? 'rosso' : 'giallo'}" title="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}" aria-label="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}">${Icons.attenzione(15)}</span>` : '';
+
+  const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
+    ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
+    : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();openOrderDetail('${o.id}')" title="Manca il modulo d'ordine">📋</button>` : '';
 
   // Pagamento con importo colorato condizionalmente
   const payDone  = o.paymentDone || false;
@@ -623,6 +639,7 @@ function renderOrderRow(o) {
           title="${payDone ? 'Pagato' : 'Segna come pagato'}"
           style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
+      ${manca.totale ? `<span class="pay-manca manca" title="Manca il totale in €">€ —</span>` : ''}
       ${impStr || (payDone && payDate) ? `<div class="pay-importo">
         ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
         ${payDone && payDate ? `<span class="pay-data">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
@@ -633,8 +650,7 @@ function renderOrderRow(o) {
     ? `<span class="deadline-date">${TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</span>`
     : '<span style="color:var(--text-muted);">—</span>'}</div>`;
   // Bozze (PDF dal NAS): maglietta cliccabile se ci sono, grigia altrimenti
-  const nBozze = BozzeOrdini.di(o.id).length;
-  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn" ${nBozze ? '' : 'disabled'}
+  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn ${manca.bozze ? 'manca' : ''}" ${nBozze ? '' : 'disabled'}
       onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
       aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
   const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
@@ -659,16 +675,18 @@ function renderOrderRow(o) {
         onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
         onchange="trackingInput('${o.id}', this.value)">
     </div>`;
+  // Lavorazione mancante: bordo rosso sulle colonne delle lavorazioni (es. INTERNA / ESTERNA)
+  const mancaLav = (g) => manca.lavorazione && Pulsanti.gruppoLavorazioni(g.id) ? 'manca' : '';
   const gruppiCells = Pulsanti.gruppiCentro(view).map(g =>
-    `<div class="orc-lav orc-pills orc-gruppo">${pulsantiPills(o, g.id)}</div>`).join('');
+    `<div class="orc-lav orc-pills orc-gruppo ${mancaLav(g)}">${pulsantiPills(o, g.id)}</div>`).join('');
   const gruppiFondoCells = Pulsanti.gruppiFondo(view).map(g =>
-    `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo">${pulsantiPills(o, g.id)}</div>`).join('');
+    `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo ${mancaLav(g)}">${pulsantiPills(o, g.id)}</div>`).join('');
 
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
-        <div class="orc-name">${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
+        <div class="orc-name">${attenzione}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
         <div class="orc-date">${TCFactory.formatDate(o.dataOrdine,{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
         ${scadenzaCell}
@@ -3817,6 +3835,7 @@ const Icons = {
   archive: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`,
   archiveRestore: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><path d="M9 13l3-3 3 3"/><line x1="12" y1="10" x2="12" y2="17"/></svg>`,
   maglietta: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`,
+  attenzione: (s=16) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="currentColor"/><line x1="12" y1="9" x2="12" y2="13.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.4" fill="#fff"/></svg>`,
   pacco: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/><line x1="7.5" y1="5.5" x2="16.5" y2="10.5"/></svg>`,
   truck: (s=14) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
   trash: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>`,
