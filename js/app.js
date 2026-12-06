@@ -1880,7 +1880,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
           <h2>${isEdit ? 'Modifica ordine' : 'Nuovo ordine'}</h2>
           <input type="file" id="of-photo-input" multiple accept="${OF_FILE_ACCEPT}" style="display:none;" onchange="ofReadFiles(event)">
           <button type="button" class="of-ai-btn" id="of-photo-btn" onclick="document.getElementById('of-photo-input').click()"
-            title="Importa un documento (foto, PDF, Excel, Word, mail o testo) e compila automaticamente i dati dell'ordine">✦ Compilazione intelligente</button>
+            title="Importa un documento (foto, PDF, Excel, Word, mail o testo) e compila automaticamente i dati dell'ordine"><span class="of-ai-stella" aria-hidden="true">✦</span> Compilazione intelligente</button>
         </div>
         <div class="of-header-actions">
           <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
