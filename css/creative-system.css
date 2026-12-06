@@ -1012,3 +1012,37 @@ html.dark .legenda-ordini .leg-data { color: #4ADE80; }
 @media (prefers-reduced-motion: reduce) {
   .of-ai-btn, .of-ai-btn::after, .of-ai-stella { animation: none; }
 }
+
+/* Nuovo ordine: popup «Scegli la lavorazione» quando si crea un ordine senza lavorazione */
+.lavpop-velo { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; padding: 24px; background: rgba(10, 12, 16, 0.6); backdrop-filter: blur(3px); animation: leg-in .15s ease-out; }
+.lavpop {
+  --lp-bg: #FFFFFF; --lp-box: #F2F3F6;
+  width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 26px 26px 22px; text-align: center;
+  background: var(--lp-bg); color: var(--text-primary); border-radius: 24px; corner-shape: squircle;
+  box-shadow: 0 30px 70px -16px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
+}
+html.dark .lavpop { --lp-bg: #1C1E23; --lp-box: #262930; }
+.lavpop-ico { width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center; color: #F59E0B; background: color-mix(in srgb, #F59E0B 16%, transparent); }
+.lavpop h3 { margin: 0 0 6px; font-size: 1.2rem; font-weight: 800; }
+.lavpop p { margin: 0 auto 16px; max-width: 430px; font-size: 0.88rem; line-height: 1.45; color: var(--text-secondary); }
+.lavpop-gruppo { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: start; text-align: left; padding: 12px; margin-bottom: 8px; border-radius: 16px; corner-shape: squircle; background: var(--lp-box); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.12); }
+.lavpop-etichetta { font-size: 0.7rem; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; padding-top: 9px; }
+.lavpop-etichetta.interne { color: #8B5CF6; }
+.lavpop-etichetta.esterne { color: #0EA5E9; }
+.lavpop-tessere { display: flex; flex-wrap: wrap; gap: 6px; }
+.lavpop-tessera {
+  --c: #8B5CF6; border: none; cursor: pointer; padding: 8px 14px; border-radius: 12px; corner-shape: squircle;
+  font: inherit; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase;
+  color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 35%, transparent);
+  transition: transform .12s, background-color .15s, color .15s, box-shadow .15s;
+}
+.lavpop-tessera.esterne { --c: #0EA5E9; }
+.lavpop-tessera:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--c) 20%, transparent); }
+.lavpop-tessera.on { color: #fff; background: var(--c); box-shadow: 0 6px 14px -6px var(--c); }
+.lavpop-tessera:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lavpop-vuoto { font-size: 0.8rem; color: var(--text-muted); padding-top: 8px; }
+.lavpop-tasti { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.lavpop-tasti .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Ordini salvati come bozza: etichetta grigia prima del nome */
+.bozza-badge { display: inline-block; vertical-align: 1px; margin-right: 6px; padding: 2px 6px; border-radius: 6px; font-size: 0.6rem; font-weight: 900; letter-spacing: 0.06em; color: var(--text-secondary); background: var(--bg-secondary); box-shadow: inset 0 0 0 1px var(--border); }
