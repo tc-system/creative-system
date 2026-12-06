@@ -159,12 +159,12 @@ const Pulsanti = {
     const mc = (n) => Array(n).fill('max-content');
     return `grid-template-columns: ${this._cols(mc(this.gruppiCentro(view).length), 'max-content', mc(this.gruppiFondo(view).length))};`;
   },
-  _cols(gruppi, ordine = '62px', fondo = []) { return ['150px', '138px', '128px', '108px', ordine, ...gruppi, '170px', '150px', ...fondo, '62px'].join(' '); },
+  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '74px', '96px', '92px', ordine, ...gruppi, '170px', '150px', ...fondo, '62px'].join(' '); },
   // Colonne finali elastiche: ognuna parte dalla sua larghezza minima e si divide lo spazio libero
   // dello schermo (il nome ne prende di più), così sugli schermi grandi la riga usa tutta la larghezza.
-  _colsFluide(gruppi, ordine, fondo = []) {
+  _colsFluide(gruppi, ordine, fondo = [], nome = 150) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
-    return [fr(150, 2.4), fr(138, 1.3), fr(128, 0.9), fr(108, 0.9), fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+    return [fr(nome, 2.4), '74px', '96px', '92px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
@@ -175,17 +175,19 @@ const Pulsanti = {
     const fondo  = (g) => g.querySelectorAll(':scope > .orc-gruppo-fondo');
     const mc = (n) => Array(n).fill('max-content');
     // Si misura con le colonne larghe quanto il contenuto, non con quelle fissate dalla volta prima
-    grids.forEach(g => { g.style.gridTemplateColumns = this._cols(mc(centro(g).length), 'max-content', mc(fondo(g).length)); });
+    grids.forEach(g => { g.style.gridTemplateColumns = this._cols(mc(centro(g).length), 'max-content', mc(fondo(g).length), 'max-content'); });
     const widths = [], widthsFondo = [];
-    let ordine = 62;
+    let ordine = 62, nome = 150;   // nome su una riga: largo quanto il più lungo, al massimo 360px (poi i puntini)
     const misura = (list, arr) => list.forEach((c, i) => { arr[i] = Math.max(arr[i] || 0, Math.ceil(c.getBoundingClientRect().width)); });
     grids.forEach(g => {
       const f = g.querySelector(':scope > .orc-files');
       if (f) ordine = Math.max(ordine, Math.ceil(f.getBoundingClientRect().width));
+      const n = g.querySelector(':scope > .orc-name > .orc-nome');   // solo il nome, non la descrizione
+      if (n) nome = Math.max(nome, Math.min(360, Math.ceil(n.getBoundingClientRect().width) + 10));
       misura(centro(g), widths);
       misura(fondo(g), widthsFondo);
     });
-    const cols = this._colsFluide(widths, ordine, widthsFondo);
+    const cols = this._colsFluide(widths, ordine, widthsFondo, nome);
     grids.forEach(g => { g.style.gridTemplateColumns = cols; });
   },
   dtfLavId() { return typeof interneLavId === 'function' ? interneLavId('interno') : 'li-dtf'; },

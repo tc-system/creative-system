@@ -574,6 +574,15 @@ function isUrgentOrder(o) {
   return o.priorityId === 'urgente' || (p?.label || '').trim().toLowerCase() === 'urgente' || isNearDeadline(o);
 }
 
+// Tipologia nella lista Ordini: sigla corta (nome intero nel suggerimento)
+const SIGLE_TIPOLOGIA = { 'box factory lab': 'BFL', 'bienjugado': 'BJ', 'bien jugado': 'BJ', 'salvatore': 'SAL', 't&c factory': 'T&C', 't&c': 'T&C' };
+function siglaTipologia(t) {
+  const k = String(t || '').trim().toLowerCase();
+  if (SIGLE_TIPOLOGIA[k]) return SIGLE_TIPOLOGIA[k];
+  const parole = k.split(/\s+/).filter(Boolean);
+  return (parole.length > 1 ? parole.map(w => w[0]).join('') : k.slice(0, 3)).toUpperCase().slice(0, 3);
+}
+
 function renderOrderRow(o) {
   const view  = ordiniVistaColonne();
 
@@ -587,10 +596,8 @@ function renderOrderRow(o) {
   const tagPills = o.tags.slice(0, 3).map(t => {
     const c = TCFactory.getTagColor(t);
     const active = AppState.filterTags.includes(t);
-    return `<button class="chip chip-btn orc-tag" onclick="event.stopPropagation();toggleTagFilter('${escapeHtml(t)}')"
-      style="background:${active ? c : `color-mix(in srgb, ${c} 14%, transparent)`};color:${active ? '#fff' : c};--tag:${c};">
-      <span class="chip-dot" style="background:${active ? '#fff' : c};"></span>${escapeHtml(t)}
-    </button>`;
+    return `<button class="chip chip-btn orc-tag" onclick="event.stopPropagation();toggleTagFilter('${escapeHtml(t)}')" title="${escapeHtml(t)}" aria-label="${escapeHtml(t)}"
+      style="background:${active ? c : `color-mix(in srgb, ${c} 14%, transparent)`};color:${active ? '#fff' : c};--tag:${c};">${escapeHtml(siglaTipologia(t))}</button>`;
   }).join('');
 
   // Allegati ordine + modulo
@@ -688,7 +695,7 @@ function renderOrderRow(o) {
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
-        <div class="orc-name">${attenzione}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
+        <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${attenzione}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
         <div class="orc-date">${TCFactory.formatDate(o.dataOrdine,{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
         ${scadenzaCell}
