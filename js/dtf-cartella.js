@@ -95,7 +95,10 @@ const DtfCartella = {
     this.leggi();
   },
 
-  _ridisegna() { if (typeof renderDtfInterno === 'function') renderDtfInterno(); },
+  _ridisegna() {
+    if (typeof renderDtfInterno === 'function') renderDtfInterno();
+    if (typeof AppState !== 'undefined' && AppState.view === 'dtffile') renderOrderList();   // DTF-FILE in Ordini
+  },
 
   // ── Lettura ──
 

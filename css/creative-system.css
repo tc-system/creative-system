@@ -778,6 +778,39 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 .lav-box-archivio.active .lav-box-archivio-n { color: inherit; }
 @media (max-width: 700px) { .lav-box-archivio { width: 72px; height: 72px; } }
 
+/* ── Ordini: DTF-FILE (js/dtf-file.js), quadrata accanto ad Archivio ── */
+.lav-box-dff { background: var(--bg-card); }
+.lav-box-dff.has-n:not(.active) { color: #7e22ce; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #a855f7 45%, transparent), var(--shadow-sm);
+  background: color-mix(in srgb, #a855f7 8%, var(--bg-card)); }
+.lav-box-dff.has-n:not(.active) .lav-box-archivio-n { color: #7e22ce; }
+html.dark .lav-box-dff.has-n:not(.active), html.dark .lav-box-dff.has-n:not(.active) .lav-box-archivio-n { color: #d8b4fe; }
+.dff-parti { margin: 0 0 14px; }
+.dff-nota { margin: 0 0 12px; font-size: 0.8rem; color: var(--text-muted); }
+.dff-lista { display: flex; flex-direction: column; gap: 10px; }
+.dff-riga {
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+  background: var(--bg-card); border-radius: 16px; corner-shape: squircle;
+  box-shadow: 0 1px 2px rgba(34, 44, 80, 0.08), 0 6px 16px -8px rgba(34, 44, 80, 0.25);
+}
+html.dark .dff-riga { background: var(--bg-secondary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 16px -8px rgba(0, 0, 0, 0.7); }
+.dff-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; text-align: left;
+  background: none; border: none; padding: 0; color: inherit; font: inherit; }
+button.dff-main { cursor: pointer; }
+button.dff-main:hover strong { text-decoration: underline; }
+.dff-main strong { font-size: 0.95rem; font-weight: 800; }
+.dff-main > span { font-size: 0.8rem; color: var(--text-secondary); line-height: 1.45; }
+.dff-main em { font-style: normal; font-weight: 700; color: var(--text-primary); }
+.dff-main b { color: #7e22ce; font-weight: 700; }
+html.dark .dff-main b { color: #d8b4fe; }
+.dff-main .dff-late, .dff-main b.dff-late { color: #dc2626; }
+.dff-nomi { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.dff-nome { display: block; padding: 6px 10px; border-radius: 10px; corner-shape: squircle; background: var(--bg-secondary); }
+html.dark .dff-nome { background: var(--bg-card); }
+.dff-nome s { color: var(--text-muted); }
+.dff-nome small { color: var(--text-muted); margin-left: 4px; }
+.dff-azioni { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
+@media (max-width: 700px) { .dff-riga { flex-direction: column; align-items: stretch; } .dff-azioni { justify-content: flex-start; } }
+
 /* ── Ordini: colonna EVASIONE ── */
 .orc-evasione { flex-direction: row; justify-content: flex-start; align-items: center !important; gap: 10px; }
 .evas-tasti { display: flex; align-items: center; gap: 6px; }

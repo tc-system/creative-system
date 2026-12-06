@@ -239,7 +239,8 @@ function toggleTagFilter(tag) {
 function renderOrderList() {
   // Niente più schede Attivi / Evasione / Da riscuotere. Tutti = ordini attivi (non evasi, non
   // archiviati); Archivio (box quadrata in fondo alle lavorazioni) = archiviati + evasi, pagati o no.
-  if (AppState.view !== 'archived') AppState.view = 'active';
+  // DTF-FILE (box accanto ad Archivio, js/dtf-file.js): al posto della lista, cosa manca ai file DTF
+  if (!['archived', 'dtffile'].includes(AppState.view)) AppState.view = 'active';
   const nArchived = ordiniArchivio().length;
   if (typeof TrackingOrdini !== 'undefined') TrackingOrdini.controlla();
   if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
@@ -286,7 +287,7 @@ function renderOrderList() {
   const lavSel = !q && lavBoxes.find(l => l.key === AppState.filterLav);
   if (lavSel) filtered = filtered.filter(o => hasLav(o, lavSel));
   const lavBox = (key, nome, sotto, n) => {
-    const on = (AppState.filterLav || '') === key && (key || AppState.view !== 'archived');
+    const on = (AppState.filterLav || '') === key && (key ? AppState.view !== 'dtffile' : AppState.view === 'active');
     // Senza ordini è grigia e non si clicca (se era già scelta resta cliccabile per toglierla)
     const off = !n && !on;
     return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
@@ -296,12 +297,17 @@ function renderOrderList() {
       <span class="lav-box-n">${n}</span>
     </button>`;
   };
-  const archOn = AppState.view === 'archived';
+  const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile';
+  const nDff = typeof DtfFile !== 'undefined' ? DtfFile.totale() : 0;
   const lavBoxRow = `<div class="lav-boxes-wrap">
     <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
-      ${lavBox('', 'Tutti', 'Ordini', archOn ? ordiniAttivi().length : lavTotale)}
+      ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
     </div>
+    ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
+      title="${dffOn ? 'Torna agli ordini' : 'File DTF da caricare, TIF da creare, file da rinominare'}">
+      ${Icons.paperclip(22)}<span class="lav-box-archivio-nome">DTF-FILE</span><span class="lav-box-archivio-n">${nDff}</span>
+    </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">
       ${Icons.archive(22)}<span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span>
@@ -397,6 +403,7 @@ function renderOrderList() {
   document.getElementById('orderlist-root').innerHTML = `
     <div class="glass-card list-shell">
       ${q ? '' : lavBoxRow}
+      ${dffOn && !q ? DtfFile.html() : `
       ${q ? '' : tagFilterRow}
       ${q ? '' : archiveFilterRow}
       <div class="order-rows">
@@ -406,7 +413,7 @@ function renderOrderList() {
         ${sorted.length === 0
           ? `<div class="empty-list">${emptyMsg}</div>`
           : groupedRows(sorted, rowView)}
-      </div>
+      </div>`}
     </div>
   `;
   Pulsanti.adattaColonne(document.getElementById('orderlist-root'));
@@ -539,7 +546,11 @@ function aggiornaOrdiniToolbar() {
   if (box) box.outerHTML = html; else centro.insertAdjacentHTML('beforeend', html);
 }
 
-function setLavFilter(key) { AppState.filterLav = AppState.filterLav === key ? '' : key; renderOrderList(); }
+function setLavFilter(key) {
+  if (AppState.view === 'dtffile') { AppState.view = 'active'; AppState.filterLav = key; }
+  else AppState.filterLav = AppState.filterLav === key ? '' : key;
+  renderOrderList();
+}
 // Attivi = non evasi e non archiviati; Archivio = archiviati o evasi (pagati o no)
 const inArchivio = (o) => !!o.archived || isEvasoOrdine(o);
 const ordiniAttivi = () => TCFactory.getOrders().filter(o => !o.deletedAt && !inArchivio(o));
@@ -547,6 +558,7 @@ const ordiniArchivio = () => TCFactory.getOrders().filter(o => !o.deletedAt && i
 // Tutti: lista completa (esce anche dall'archivio)
 function setOrdiniTutti() { AppState.filterLav = ''; AppState.view = 'active'; renderOrderList(); }
 function setOrdiniArchivio() { AppState.view = AppState.view === 'archived' ? 'active' : 'archived'; renderOrderList(); }
+function setOrdiniDtfFile() { AppState.view = AppState.view === 'dtffile' ? 'active' : 'dtffile'; renderOrderList(); }
 // Colonne dei pulsanti: quelle della scheda Attivi (anche nella ricerca: la spedizione ora è la colonna EVASIONE)
 function ordiniVistaColonne() { return AppState.view === 'archived' && !AppState.searchQuery.trim() ? 'archived' : 'active'; }
 

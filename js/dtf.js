@@ -54,7 +54,7 @@ const DtfPrep = {
       let t = null;
       this.channel = supabaseClient.channel('dtf-preparati')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'dtf_preparati' }, () => {
-          clearTimeout(t); t = setTimeout(async () => { await this.load(); renderDtfInterno(); }, 800);
+          clearTimeout(t); t = setTimeout(async () => { await this.load(); renderDtfInterno(); renderOrderList(); }, 800);
         }).subscribe();
     }
   },
@@ -104,7 +104,7 @@ async function dtfPrepRiscontro(orderId, files, nota) {
     if (error || !data?.success) throw error || new Error(data?.error);
     closeModal('dtf-prep-modal');
     showToast({ giusto: 'Approvato così com\'era ✓ il Mac mini copia i file', corretto: 'Approvato con correzioni: il Mac mini copia i file', sbagliato: 'Proposta rifiutata: il DTF va messo a mano' }[data.riscontro] || 'Fatto');
-    await DtfPrep.load(); renderDtfInterno();
+    await DtfPrep.load(); renderDtfInterno(); renderOrderList();
   } catch (e) { console.error('[dtf prep]', e); showToast('Riscontro non salvato: riprova', 'error'); }
 }
 
@@ -248,7 +248,9 @@ function dtfCoda() {
   const rank = (id) => { const i = order.indexOf(id); return i < 0 ? Infinity : i; };
   const tolte = new Set(removed.map(r => r.id));
   const info = typeof DtfCartella !== 'undefined' ? DtfCartella.info() : null;
-  const cartelle = (info?.cartelle || []).filter(c => !c.ordine && !c.ct && !c.negozio && c.files > 0 && !tolte.has(`cartella:${c.nome}`))
+  // Cartelle con «Stampata» appena premuto: via subito, il Mac mini le sposta in 00-Stampato entro un minuto
+  const cartelle = (info?.cartelle || []).filter(c => !c.ordine && !c.ct && !c.negozio && c.files > 0 && !tolte.has(`cartella:${c.nome}`)
+      && !dtfStampatoInCorso(c.nome))
     .map(c => ({ kind: 'cartella', id: `cartella:${c.nome}`, c }));
   const ordini = dtfLists().todo.map(o => ({ kind: 'order', id: o.id, o }));
   // Lavorazioni per i negozi ("ordine-bienjugado", "ordini-sito"…): prima di tutto; poi il conto terzi
@@ -331,6 +333,10 @@ function renderDtfInterno() {
           ${costoAttivo ? `<span class="dtf-col"><strong>${euro(st.costo)}</strong><small>costo</small></span>` : ''}
         </div>
         <span class="dtf-files-btn dtf-files-static">${Icons.paperclip(14)}<span><strong>${st.files} file</strong><small>senza ordine</small></span></span>
+        ${giaO ? `<button type="button" class="btn btn-secondary btn-sm" onclick="dtfRipristinaDaCartella('${giaO.id}', ${!printed.includes(giaO)})"
+          title="Rimette ${escapeHtml(giaO.nome)} tra gli ordini da stampare: la cartella si riabbina">Ripristina ordine</button>` : ''}
+        <button type="button" class="btn btn-sm dtf-done-btn" onclick="dtfCartellaStampata(${escapeHtml(JSON.stringify(c.nome))})"
+          title="Stampata: il Mac mini sposta la cartella in 00 - Stampato">${Icons.checkCircle('currentColor', 15)} Stampata</button>
       </li>`;
   };
 
@@ -539,6 +545,20 @@ async function dtfStampatoRichiedi(nomi) {
   const at = new Date().toISOString();
   nomi.forEach(n => { tutte[n] = { at }; });
   await TCFactory.setSetting(DTF_STAMPATO_KEY, tutte);
+}
+
+// Cartella senza ordine stampata: la sposta il Mac mini in 00 - Stampato (prima stava nella coda DTF-STAMPA dei Task)
+async function dtfCartellaStampata(nome) {
+  try {
+    await dtfStampatoRichiedi([nome]);
+    showToast(DtfCartella.server() ? `«${nome}» stampata: il Mac mini sposta i file entro un minuto` : `«${nome}» segnata: i file si spostano quando il Mac mini è attivo`,
+      DtfCartella.server() ? 'success' : 'error');
+  } catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); }
+  renderDtfInterno();
+}
+async function dtfRipristinaDaCartella(orderId, tolto) {
+  if (tolto) await dtfRestoreRemoved(orderId); else await dtfRestorePrinted(orderId);
+  renderDtfInterno();
 }
 
 async function dtfRestorePrinted(id) {
