@@ -598,6 +598,8 @@ function renderOrderRow(o) {
     const icon = f.type?.startsWith('image/') ? '🖼' : f.type === 'application/pdf' ? '📄' : '📎';
     return `<button class="file-quick-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',${i})" title="${escapeHtml(f.name)}">${icon}</button>`;
   }).join('');
+  // Allegati: icona sempre presente, grigia e ferma se non ce ne sono (non è un dato obbligatorio)
+  const filesVuoto = (o.files || []).length ? '' : `<button type="button" class="file-quick-btn allegati-vuoto" disabled title="Nessun allegato" aria-label="Nessun allegato"><span class="manca-ico">📄</span></button>`;
   const filesExtra = (o.files||[]).length > 2 ? `<span style="font-size:0.65rem;color:var(--text-muted);">+${(o.files||[]).length - 2}</span>` : '';
   // Cosa manca all'ordine (solo tra gli attivi): lavorazione, totale €, modulo d'ordine, bozze.
   // Gli ordini Neutri non hanno lavorazione né bozze.
@@ -653,7 +655,7 @@ function renderOrderRow(o) {
   const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn ${manca.bozze ? 'manca' : ''}" ${nBozze ? '' : 'disabled'}
       onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
       aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
-  const ordineCell   = `<div class="orc-files">${filesBtns}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
+  const ordineCell   = `<div class="orc-files">${filesBtns}${filesVuoto}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
 
   // Pulsanti di avanzamento, una colonna per etichetta (Impostazioni → Pulsanti ordine, js/pulsanti.js)
   const section = AppState.searchQuery.trim() ? AppState.sectionOf?.get(o.id) : '';
