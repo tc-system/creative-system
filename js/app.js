@@ -612,7 +612,7 @@ function renderOrderRow(o) {
   const mancaNomi = { lavorazione: 'lavorazione', totale: 'totale in €', modulo: 'modulo d\'ordine', bozze: 'bozze' };
   const mancanti = Object.keys(mancaNomi).filter(k => manca[k]);
   const attenzione = mancanti.length
-    ? `<span class="orc-attenzione ${mancanti.length > 1 ? 'rosso' : 'giallo'}" title="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}" aria-label="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}">${Icons.attenzione(15)}</span>` : '';
+    ? `<span class="orc-attenzione" title="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}" aria-label="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}">${Icons.attenzione(15)}</span>` : '';
 
   const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
     ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
