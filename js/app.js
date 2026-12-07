@@ -303,7 +303,6 @@ function renderOrderList() {
     <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
-    </div>
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
       title="${dffOn ? 'Torna agli ordini' : 'File DTF da caricare, TIF da creare, file da rinominare'}">
       ${Icons.paperclip(22)}<span class="lav-box-archivio-nome">DTF-FILE</span><span class="lav-box-archivio-n">${nDff}</span>
@@ -312,6 +311,7 @@ function renderOrderList() {
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">
       ${Icons.archive(22)}<span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span>
     </button>
+    </div>
   </div>`;
 
   // Data: dal più vecchio al più recente, nient'altro.
@@ -493,6 +493,7 @@ function legendaOrdiniHtml() {
       </section>
       <section><h4>Pulsanti delle lavorazioni</h4>
         ${voce(pill('', 'DTF'), 'Grigio: da fare.')}
+        ${voce(pill('senza-file', 'DTF'), 'Rosso: DTF da fare ma il file non è caricato. Cliccalo per caricarlo: va in 1. Stampare.')}
         ${voce(pill('mezzo', 'STAMPA', '18/11'), 'Giallo: passaggio a metà (DTF stampato; per le esterne, merce mandata al fornitore). Sotto, la data.')}
         ${voce(pill('done', 'RICAMO', '20/11'), 'Verde: fatto, con la data.')}
         ${voce(pill('done', 'C', '02/11'), '<b>C</b>: la merce è arrivata tutta.')}

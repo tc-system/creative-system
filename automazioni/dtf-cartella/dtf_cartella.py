@@ -957,6 +957,69 @@ def nome_libero(cartella, nome, size):
     return p
 
 
+# ── DTF caricati dal gestionale (tasto DTF rosso → scheda "Carica DTF", sql/dtf-caricati.sql) ──
+
+def file_mattino(cfg, dati):
+    req = urllib.request.Request(
+        f"{cfg['url']}/functions/v1/file-mattino", data=json.dumps({'chiave': cfg['chiave'], **dati}).encode(),
+        headers={'apikey': cfg['anon'], 'Authorization': f"Bearer {cfg['anon']}", 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        out = json.load(r)
+    if not out.get('success'):
+        raise RuntimeError(out.get('error') or 'file-mattino: errore')
+    return out
+
+
+def nome_sicuro(s):
+    """Nome di cartella o file valido anche su Windows: niente / \\ : * ? " < > | né punti/spazi ai bordi."""
+    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', ' ', str(s or ''))
+    return re.sub(r'\s+', ' ', s).strip(' .')
+
+
+def scarica_caricati(cfg, cartella, prova):
+    """File caricati dal gestionale → 1. Stampare/<cliente-descrizione>/<file>. Ritorna le righe del giro."""
+    elenco = file_mattino(cfg, {'azione': 'dtf-caricati'}).get('file') or []
+    if not elenco:
+        return []
+    righe, fatti, errori = [], {}, {}
+    for c in elenco:
+        nome_dir, nome = nome_sicuro(c.get('cartella')), nome_sicuro(os.path.basename(c.get('file') or ''))
+        if not nome_dir or not nome or not EXT.search(nome) or SALTA_DIR.search(nome_dir):
+            errori[c['id']] = f'nome non valido: {nome_dir}/{nome}'
+            continue
+        if not c.get('link'):
+            errori[c['id']] = 'file non trovato nel gestionale'
+            continue
+        if prova:
+            righe.append(f'caricato da scaricare: {nome_dir}/{nome}')
+            continue
+        dest_dir = os.path.join(cartella, nome_dir)
+        tmp = None
+        try:
+            os.makedirs(dest_dir, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix='dtf-caricato-', dir=DIR_DATI)
+            with os.fdopen(fd, 'wb') as out, urllib.request.urlopen(c['link'], timeout=600) as r:
+                shutil.copyfileobj(r, out, 1024 * 1024)
+            peso = os.path.getsize(tmp)
+            if c.get('peso') and peso != int(c['peso']):
+                raise RuntimeError(f"scaricato a metà ({peso} di {c['peso']} byte)")
+            dest = nome_libero(dest_dir, nome, peso)
+            if not (os.path.exists(dest) and os.path.getsize(dest) == peso):
+                shutil.copyfile(tmp, dest + '.part')
+                os.replace(dest + '.part', dest)
+            fatti[c['id']] = f'{nome_dir}/{os.path.basename(dest)}'
+            righe.append(f'caricato dal gestionale: {fatti[c["id"]]}')
+        except Exception as e:
+            errori[c['id']] = str(e)
+            righe.append(f'ERRORE caricato {nome_dir}/{nome}: {e}')
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)
+    if (fatti or errori) and not prova:
+        file_mattino(cfg, {'azione': 'dtf-caricati-esito', 'fatti': fatti, 'errori': errori})
+    return righe
+
+
 def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
     """Alle 5 e poi ogni ora fino alle 14, nei giorni lavorativi: i file nuovi della cartella Drive
     del cliente vanno in 1. Stampare/<cliente> sul NAS e si registrano (senza contarli). Si contano nel conto
@@ -1640,6 +1703,13 @@ def main():
         prepara_ordini(cfg, dati, a.cartella, a.prova, stato)
     except Exception as e:
         print('ordini da preparare:', e, file=sys.stderr)
+
+    # File caricati dal gestionale (scheda "Carica DTF"): nella cartella cliente-descrizione, letti subito sotto
+    try:
+        for r in scarica_caricati(cfg, a.cartella, a.prova):
+            print(' ', r)
+    except Exception as e:
+        print('DTF caricati:', e, file=sys.stderr)
 
     escluse = {c['nome'].strip().lower() for c in dati.get('ct_clienti') or []}
 

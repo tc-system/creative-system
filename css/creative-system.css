@@ -777,6 +777,9 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 .lav-box-archivio.active { background: var(--lq-pill-active); color: var(--lq-pill-active-fg); box-shadow: 0 10px 22px -10px rgba(34, 38, 44, 0.7); }
 .lav-box-archivio.active .lav-box-archivio-n { color: inherit; }
 @media (max-width: 700px) { .lav-box-archivio { width: 72px; height: 72px; } }
+/* DTF-FILE e Archivio stanno nella stessa fila delle lavorazioni: stessa altezza (anche se un nome va a capo), più strette */
+.lav-boxes > .lav-box-archivio { flex: 0 0 96px; width: auto; height: auto; min-height: 84px; aspect-ratio: auto; }
+@media (max-width: 700px) { .lav-boxes > .lav-box-archivio { flex-basis: 72px; min-height: 72px; } }
 
 /* ── Ordini: DTF-FILE (js/dtf-file.js), quadrata accanto ad Archivio ── */
 .lav-box-dff { background: var(--bg-card); }
@@ -1079,3 +1082,40 @@ html.dark .lavpop { --lp-bg: #1C1E23; --lp-box: #262930; }
 
 /* Ordini salvati come bozza: etichetta grigia prima del nome */
 .bozza-badge { display: inline-block; vertical-align: 1px; margin-right: 6px; padding: 2px 6px; border-radius: 6px; font-size: 0.6rem; font-weight: 900; letter-spacing: 0.06em; color: var(--text-secondary); background: var(--bg-secondary); box-shadow: inset 0 0 0 1px var(--border); }
+
+/* ── Ordini: tasto DTF rosso = DTF da fare senza file (js/dtf-carica.js) ── */
+.stage-pill.senza-file, .list-shell .stage-pill.senza-file {
+  background: #dc2626; border-color: #dc2626; color: #fff;
+  box-shadow: 0 1px 2px rgba(185, 28, 28, 0.2), 0 4px 10px -4px rgba(185, 28, 28, 0.6);
+}
+.stage-pill.senza-file:hover { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
+/* ── Carica DTF ── */
+.dtfc-modal { max-width: 720px; }
+.dtfc-modal .modal-body { gap: 12px; }
+.dtfc-dove { margin: 0; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.45; }
+.dtfc-dove code { font-size: 0.8rem; padding: 1px 6px; border-radius: 6px; background: var(--bg-secondary); color: var(--text-primary); }
+.dtf-drop.is-busy { pointer-events: none; opacity: 0.5; }
+.dtfc-avviso { padding: 10px 14px; border-radius: 14px; background: color-mix(in srgb, #dc2626 10%, var(--bg-card)); color: #b91c1c; font-size: 0.84rem; font-weight: 700; }
+html.dark .dtfc-avviso { color: #fca5a5; }
+.dtfc-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 42vh; overflow-y: auto; }
+.dtfc-file { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; border-radius: 14px; background: var(--bg-secondary); }
+.dtfc-file.male { background: color-mix(in srgb, #dc2626 9%, var(--bg-card)); }
+.dtfc-stato { display: inline-flex; flex: 0 0 auto; }
+.dtfc-file.ok .dtfc-stato { color: #16a34a; }
+.dtfc-file.male .dtfc-stato { color: #dc2626; }
+.dtfc-testo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dtfc-nome { font-weight: 700; font-size: 0.86rem; overflow-wrap: anywhere; }
+.dtfc-misura, .dtfc-motivi, .dtfc-proposto { font-size: 0.76rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.dtfc-motivi { color: #b91c1c; }
+html.dark .dtfc-motivi { color: #fca5a5; }
+.dtfc-proposto strong { color: var(--text-primary); }
+.dtfc-gia { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--bg-secondary); font-size: 0.78rem; }
+.dtfc-gia > span { font-weight: 800; color: var(--text-secondary); }
+.dtfc-gia-riga { display: flex; justify-content: space-between; gap: 10px; }
+.dtfc-gia-riga span { overflow-wrap: anywhere; }
+.dtfc-gia-riga em { font-style: normal; color: var(--text-muted); white-space: nowrap; }
+.dtfc-gia-riga.copiato em { color: #16a34a; }
+.dtfc-gia-riga.errore em { color: #dc2626; white-space: normal; }
+.dtfc-azioni { display: flex; align-items: center; gap: 8px; }
+.dtfc-tot { flex: 1; min-width: 0; font-size: 0.82rem; font-weight: 700; color: var(--text-secondary); overflow-wrap: anywhere; }
