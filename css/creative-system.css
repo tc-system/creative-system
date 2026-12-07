@@ -402,8 +402,6 @@ html.sidebar-collapsed .sidebar .nav-item .nav-item-badge { background: var(--lq
 /* Righe colorate: tinta traslucida, restano vetro */
 :root { --giallo-bg: rgba(255, 225, 130, 0.5); --giallo-bg-hover: rgba(255, 225, 130, 0.68); --urgent-bg: rgba(255, 170, 170, 0.36); --urgent-bg-hover: rgba(255, 170, 170, 0.5); }
 html.dark { --giallo-bg: rgba(255, 211, 92, 0.16); --giallo-bg-hover: rgba(255, 211, 92, 0.22); --urgent-bg: rgba(240, 90, 90, 0.2); --urgent-bg-hover: rgba(240, 90, 90, 0.27); }
-.list-shell .order-row-item.order-near-deadline,
-.list-shell .order-row-item.order-near-deadline:hover { box-shadow: inset 0 0 0 2px #E5484D, var(--lq-drop); }
 
 /* Card statistiche */
 .stat-card { border-radius: var(--radius-xl); -webkit-backdrop-filter: var(--lq-blur); backdrop-filter: var(--lq-blur); overflow: hidden; }
@@ -873,7 +871,7 @@ html.dark .pay-data { color: #4ADE80; }
 .list-shell .order-row-item { padding-left: 12px; padding-right: 12px; }
 .list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { letter-spacing: 0.04em !important; }
 .list-shell .orc-pills .stage-pill { padding-left: 10px; padding-right: 10px; }
-.evas-trk { width: 106px; }
+.evas-trk { width: 80px; }
 
 /* Colonna ORDINE: maglietta delle bozze (colorata se ci sono, grigia e ferma se no) */
 .file-quick-btn.bozze-btn { color: #2563EB; }
@@ -963,7 +961,7 @@ button.pay-manca:hover { color: var(--text-primary); background: color-mix(in sr
   .order-row-item .order-row-grid > div { min-width: 0; }
   .order-row-item .orc-gruppo.orc-pills, .order-row-item .orc-files, .order-row-item .orc-payment, .order-row-item .pay-tasti { flex-wrap: wrap; }
   .order-row-item .orc-evasione { gap: 6px; }
-  .order-row-item .evas-trk { width: auto; flex: 1 1 106px; min-width: 56px; max-width: 106px; }
+  .order-row-item .evas-trk { width: auto; flex: 1 1 80px; min-width: 56px; max-width: 80px; }
   .orc-hdr, .orc-hdr .sort-hdr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
@@ -1181,3 +1179,25 @@ html.dark .om-card.ok .om-stato, html.dark .om-fatto { color: #4ADE80; }
 html.dark .om-tutto { color: #4ADE80 !important; }
 .om-card { --lp-box: var(--bg-card); }
 .om-card .lavpop-gruppo { margin: 0; box-shadow: none; }
+
+/* Colore dell'ordine solo nell'angolo in alto a sinistra, non su tutta la card:
+   giallo = DTF fatto ma non finito, arancione scuro = urgente, rosso = scadenza a 3 giorni o meno */
+.list-shell .order-row-item { position: relative; }
+.list-shell .order-row-item.order-giallo,
+.list-shell .order-row-item.order-urgent,
+.list-shell .order-row-item.order-near-deadline { background-color: transparent; background-image: var(--lq-fill); box-shadow: var(--lq-rim), var(--lq-drop); }
+.list-shell .order-row-item.order-giallo:hover,
+.list-shell .order-row-item.order-urgent:hover,
+.list-shell .order-row-item.order-near-deadline:hover { background-color: transparent; background-image: var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi); }
+.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline)::before {
+  content: ''; position: absolute; top: 0; left: 0; width: 28px; height: 28px; pointer-events: none;
+  border-top-left-radius: inherit; clip-path: polygon(0 0, 100% 0, 0 100%); background: var(--angolo);
+}
+.list-shell .order-row-item.order-giallo { --angolo: #F5C518; }
+.list-shell .order-row-item.order-urgent { --angolo: #C2410C; }
+.list-shell .order-row-item.order-near-deadline { --angolo: #DC2626; }
+.legenda-ordini .leg-riga.leg-giallo,
+.legenda-ordini .leg-riga.leg-rosso { position: relative; overflow: hidden; background: var(--leg-bg); box-shadow: var(--shadow-sm); }
+.legenda-ordini .leg-riga:is(.leg-giallo, .leg-rosso)::before { content: ''; position: absolute; top: 0; left: 0; width: 16px; height: 16px; clip-path: polygon(0 0, 100% 0, 0 100%); background: #F5C518; }
+.legenda-ordini .leg-riga.leg-rosso::before { background: #C2410C; }
+.legenda-ordini .leg-riga.leg-rosso.leg-bordo::before { background: #DC2626; }
