@@ -134,13 +134,11 @@ const SchedaOrdine = {
     return `<div class="so-fasi">${fasi.map(p => {
       const st = Pulsanti.stato(o, p);
       const bloccato = !st.done && !Pulsanti.cliccabile(o, p);
-      const data = st.done ? st.date : st.mezzo ? st.mezzoDate : null;
       return `<button type="button" class="so-fase ${st.done ? 'is-fatto' : st.mezzo ? 'is-mezzo' : ''} ${bloccato ? 'is-bloccato' : ''}"
           ${bloccato ? `aria-disabled="true" title="${escapeHtml(Pulsanti.motivo(p))}"` : ''}
           onclick="SchedaOrdine.fase('${escapeHtml(p.id)}')">
           <span class="so-fase-segno">${st.done ? '✓' : st.mezzo ? '◐' : ''}</span>
           <span class="so-fase-nome">${escapeHtml(Pulsanti.etichetta(o, p))}</span>
-          <span class="so-fase-data">${data ? TCFactory.formatDate(data, { day: '2-digit', month: '2-digit' }) : ''}</span>
         </button>`;
     }).join('')}</div>`;
   },
