@@ -472,13 +472,13 @@ function legendaOrdiniHtml() {
     <div class="leg-corpo">
       <section><h4>Colore della riga</h4>
         ${voce(riga('', 'Ordine'), 'Normale: niente da segnalare.')}
-        ${voce(riga('leg-giallo', 'Ordine'), '<b>Gialla</b>: il DTF è fatto ma l\'ordine non è finito (c\'è ancora un\'altra lavorazione da fare, o manca la spunta finale).')}
-        ${voce(riga('leg-rosso', 'Ordine'), '<b>Rossa</b> (urgente): priorità «Urgente» scelta a mano, oppure mancano 3 giorni o meno alla scadenza (anche scaduto). Se è sia gialla sia rossa, vince il rosso.')}
-        ${voce(riga('leg-rosso leg-bordo', 'Ordine'), '<b>Bordo rosso</b>: la scadenza messa a mano è a 3 giorni o meno, o è già passata.')}
-        <p class="leg-nota">Gli ordini evasi non diventano mai rossi.</p>
+        ${voce(riga('leg-giallo', 'Ordine'), '<b>Striscia gialla</b>: il DTF è fatto ma l\'ordine non è finito (c\'è ancora un\'altra lavorazione da fare, o manca la spunta finale).')}
+        ${voce(riga('leg-rosso', 'Ordine'), '<b>Striscia arancione</b> (urgente): priorità «Urgente» scelta a mano, oppure mancano 3 giorni o meno alla scadenza (anche scaduto). Vince sul giallo.')}
+        ${voce(riga('leg-rosso leg-bordo', 'Ordine'), '<b>Striscia rossa</b>: la scadenza messa a mano è a 3 giorni o meno, o è già passata. Vince su tutti.')}
+        <p class="leg-nota">Gli ordini evasi non diventano mai arancioni né rossi.</p>
       </section>
       <section><h4>Cose che mancano</h4>
-        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Davanti al nome, rosso: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Cliccalo: si apre «Cosa manca» e sistemi tutto da lì.')}
+        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Nella striscia a sinistra, rosso: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Cliccalo: si apre «Cosa manca» e sistemi tutto da lì.')}
         ${voce(btn('manca', '<span class="manca-ico">📋</span>') + btn('bozze-btn manca', Icons.maglietta(17)), 'Riquadro rosso: manca il modulo d\'ordine o mancano le bozze (clic per sistemare).')}
         ${voce('<span class="pay-manca">€ —</span>', 'Manca il totale in € (clic per scriverlo).')}
         ${voce('<span class="leg-tratteggio"></span>', 'Manca la lavorazione (interna o esterna) e l\'ordine non è Neutro (clic per sceglierla).')}
@@ -774,8 +774,9 @@ function renderOrderRow(o) {
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
+      ${attenzione}
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
-        <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${attenzione}${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
+        <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
         <div class="orc-date">${TCFactory.formatDate(o.dataOrdine,{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
         ${scadenzaCell}

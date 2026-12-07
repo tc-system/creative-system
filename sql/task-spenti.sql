@@ -1,6 +1,7 @@
 -- T&C Factory — Sezione Task tolta (deciso da Riccardo il 2026-12-06)
 -- Gli ordini si gestiscono da Ordini, i file DTF da Ordini → DTF-FILE e da DTF interno, le scorte dalla sezione Scorte,
--- le cose dei negozi da Brand → Da fare. Qui si spengono i task che ricopiavano lo stato degli ordini e delle cartelle.
+-- le cose dei negozi da Brand → Da fare. Qui si spengono (e si eliminano quelli aperti) i task che ricopiavano lo stato
+-- degli ordini e delle cartelle. Le automazioni (Mac mini, mattino, sync, cervello) non si toccano.
 -- Restano accesi: mail del cervello, ordini fermi, consegne GLS, tracking mancante, nota ordine, dati mancanti,
 -- pagamento in sospeso (vanno in Brand → Da fare), le automazioni non riuscite e i registri di lavoro (Claude Code, file, commit).
 
@@ -40,8 +41,7 @@ as $function$
 declare n_chiusi int := 0;
 begin
   if not _tc_chiave_automazione_ok(p_chiave) then return jsonb_build_object('success', false, 'error', 'Chiave non valida'); end if;
-  update tasks set stato = 'completato', completato_at = now(), motivo = 'Chiuso in automatico: sezione Task tolta'
-   where fonte = 'automazione' and fonte_rif ? 'bozze' and stato not in ('completato', 'non_completato');
+  delete from tasks where fonte = 'automazione' and fonte_rif ? 'bozze' and stato not in ('completato', 'non_completato');
   get diagnostics n_chiusi = row_count;
   return jsonb_build_object('success', true, 'aperti', 0, 'chiusi', n_chiusi);
 end;
@@ -61,8 +61,10 @@ end;
 $function$;
 drop trigger if exists dtf_proposta_task on dtf_preparati;
 
--- 5. Chiusura dei task aperti di questi tipi
-update tasks set stato = 'completato', completato_at = now(), motivo = 'Chiuso in automatico: sezione Task tolta'
+-- 5. Task aperti di questi tipi: eliminati (Riccardo 2026-12-07: «i task vanno eliminati, non le automazioni»).
+--    Nessun trigger su DELETE dei task: non parte nessuna automazione. Se ne vanno con loro storico, lotti e verifiche
+--    (cascade); eventi.task_id torna vuoto. I task completati restano (consuntivo dei tempi in Team).
+delete from tasks
  where stato not in ('completato', 'non_completato')
    and ((fonte = 'gestionale' and (fonte_rif->>'evento_id' like 'prod:%' or fonte_rif->>'evento_id' like 'ordine:%'))
      or (fonte = 'shopify' and fonte_rif ? 'fase')

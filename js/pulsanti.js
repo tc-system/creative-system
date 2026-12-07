@@ -160,9 +160,9 @@ const Pulsanti = {
     return `grid-template-columns: ${this._cols(mc(this.gruppiCentro(view).length), 'max-content', mc(this.gruppiFondo(view).length))};`;
   },
   // Larghezze fisse: Tipo (sigla), Creato, Scade (data corta)
-  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, '170px', '170px', ...fondo, '62px'].join(' '); },
+  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, '144px', '170px', ...fondo, '62px'].join(' '); },
   // Minimi compatti delle colonne elastiche sul computer: pulsanti, file e pagamento vanno a capo
-  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(80, w)), evasione: 136, pagamento: 156 }; },
+  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(80, w)), evasione: 110, pagamento: 156 }; },
   // Colonne elastiche: crescono in proporzione alla larghezza naturale e si stringono fino ai minimi,
   // così sul computer la riga sta sempre nello schermo (niente scorrimento di lato). Il nome ha la
   // precedenza: resta intero su una riga e si accorcia coi puntini solo se lo schermo è troppo stretto.
@@ -170,11 +170,11 @@ const Pulsanti = {
   _colsFluide(gruppi, ordine, fondo = [], nome = 150, nomeMin = 120) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
     if (this._telefono()) {
-      return [fr(nome, 2.4), '56px', '80px', '80px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(170, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+      return [fr(nome, 2.4), '56px', '80px', '80px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(144, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
     }
     const m = this._minimi(gruppi, ordine);
     return [fr(nomeMin, nome), '56px', '80px', '80px', fr(m.ordine, ordine), ...gruppi.map((w, i) => fr(m.gruppi[i], w)),
-      fr(m.evasione, 170), fr(m.pagamento, 175), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+      fr(m.evasione, 144), fr(m.pagamento, 175), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
   _telefono() { return !!window.matchMedia?.('(max-width: 768px)').matches; },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
