@@ -24,7 +24,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
-import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
+import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, righeIndirizzo, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
 import { rigaConVia, verificaIndirizzo } from '../_shared/verifica-indirizzo.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -85,15 +85,19 @@ function negozio(db: SupabaseClient, id: string) {
 }
 
 // Riscrive l'indirizzo di spedizione su Shopify con qualche campo cambiato (Shopify vuole l'indirizzo intero)
+// Il civico finisce sempre nella riga 1, mai nella riga 2 (righeIndirizzo)
 async function aggiornaSpedizione(store: Store, token: string, o: Row, a: Row, cambia: Row) {
+  const indirizzo = {
+    firstName: a.firstName, lastName: a.lastName, company: a.company, address1: a.address1, address2: a.address2,
+    city: a.city, zip: a.zip, provinceCode: a.provinceCode, countryCode: a.countryCodeV2, phone: a.phone, ...cambia,
+  };
+  const righe = righeIndirizzo(indirizzo.address1, indirizzo.address2);
   const { orderUpdate } = await shopify(store, token, AGGIORNA, { input: {
     id: o.shopify_id,
-    shippingAddress: {
-      firstName: a.firstName, lastName: a.lastName, company: a.company, address1: a.address1, address2: a.address2,
-      city: a.city, zip: a.zip, provinceCode: a.provinceCode, countryCode: a.countryCodeV2, phone: a.phone, ...cambia,
-    },
+    shippingAddress: { ...indirizzo, ...righe },
   } });
   if (orderUpdate.userErrors?.length) throw new Error(`Shopify: ${orderUpdate.userErrors.map((e: Row) => e.message).join('; ').slice(0, 300)}`);
+  return righe.address1;
 }
 
 async function scriviTelefono(db: SupabaseClient, o: Row, telefono: string) {
@@ -116,9 +120,9 @@ async function civicoDallaFatturazione(db: SupabaseClient, o: Row, registro: str
   if (!order || !a || order.cancelledAt || order.displayFulfillmentStatus !== 'UNFULFILLED') return null;
   const nuova = civicoDaFatturazione(a, order.billingAddress);
   if (!nuova) return null;
-  await aggiornaSpedizione(store, token, o, a, { address1: nuova });
+  const scritta = await aggiornaSpedizione(store, token, o, a, { address1: nuova });
   const dopo = (await shopify(store, token, LEGGI, { id: o.shopify_id })).order?.shippingAddress;
-  if (dopo?.address1 !== nuova) throw new Error(`Shopify non ha preso il civico: ora c'è "${dopo?.address1 || ''}"`);
+  if (dopo?.address1 !== scritta) throw new Error(`Shopify non ha preso il civico: ora c'è "${dopo?.address1 || ''}"`);
   await shopify(store, token, TAG, { id: o.shopify_id, tags: ['civico-da-fatturazione'] }).catch(() => null);
   const indirizzo = { ...o.indirizzo, via: [dopo.address1, dopo.address2].filter(Boolean).join(', ') };
   await db.from('shopify_orders').update({ indirizzo }).eq('id', o.id);
@@ -236,11 +240,11 @@ async function cambiaVia(db: SupabaseClient, body: Row) {
   const nuova = rigaConVia(a.address1, via);
   // Si scrive solo quello che la persona ha visto e confermato (lei vede anche la riga 2, attaccata dopo una virgola)
   if (!nuova || ![nuova, [nuova, a.address2].filter(Boolean).join(', ')].includes(body.nuova)) throw new Error(`Su Shopify l'indirizzo è cambiato ("${a.address1}"): ricarica la pagina`);
-  await aggiornaSpedizione(store, token, o, a, { address1: nuova });
+  const scritta = await aggiornaSpedizione(store, token, o, a, { address1: nuova });
   await shopify(store, token, TAG, { id: o.shopify_id, tags: ['indirizzo-corretto'] }).catch(() => null);
   // Riletto da Shopify: è quello che vede il corriere
   const dopo = (await shopify(store, token, LEGGI, { id: o.shopify_id })).order?.shippingAddress;
-  if (dopo?.address1 !== nuova) throw new Error(`Shopify non ha preso il cambio: ora c'è "${dopo?.address1 || ''}"`);
+  if (dopo?.address1 !== scritta) throw new Error(`Shopify non ha preso il cambio: ora c'è "${dopo?.address1 || ''}"`);
   const indirizzo = { ...o.indirizzo, via: [dopo.address1, dopo.address2].filter(Boolean).join(', ') };
   await db.from('shopify_orders').update({ indirizzo }).eq('id', o.id);
   await db.from('ordini_verifiche').update({ esito: 'corretta', prima: a.address1, dopo: nuova, corretta_at: new Date().toISOString(),
@@ -266,9 +270,9 @@ async function cambiaIndirizzo(db: SupabaseClient, body: Row) {
   if (!order || !a) throw new Error('Ordine senza indirizzo su Shopify');
   if (order.cancelledAt) throw new Error('Ordine annullato');
   if (order.displayFulfillmentStatus !== 'UNFULFILLED') throw new Error('Ordine già evaso: l\'indirizzo non si cambia più');
-  await aggiornaSpedizione(store, token, o, a, { address1: via, ...(cap ? { zip: cap, city: citta, provinceCode: prov || null } : {}) });
+  const scritta = await aggiornaSpedizione(store, token, o, a, { address1: via, ...(cap ? { zip: cap, city: citta, provinceCode: prov || null } : {}) });
   const dopo = (await shopify(store, token, LEGGI, { id: o.shopify_id })).order?.shippingAddress;
-  if (dopo?.address1 !== via) throw new Error(`Shopify non ha preso il cambio: ora c'è "${dopo?.address1 || ''}"`);
+  if (dopo?.address1 !== scritta) throw new Error(`Shopify non ha preso il cambio: ora c'è "${dopo?.address1 || ''}"`);
   const indirizzo = { ...o.indirizzo, via: [dopo.address1, dopo.address2].filter(Boolean).join(', '),
     ...(cap ? { cap: dopo.zip, citta: dopo.city, provincia: dopo.provinceCode || o.indirizzo?.provincia } : {}) };
   await db.from('shopify_orders').update({ indirizzo }).eq('id', o.id);

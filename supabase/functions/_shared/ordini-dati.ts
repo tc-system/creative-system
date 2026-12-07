@@ -143,6 +143,22 @@ export function civicoDaFatturazione(sped: Row | null | undefined, fatt: Row | n
   return `${s1.replace(/[\s,]+$/, '')} ${civico.trim().replace(/\s+/g, ' ')}`;
 }
 
+// ── Il civico sta sempre nella riga 1 ──
+// Testo che è solo un civico: "15", "15/A", "n. 15", "nr 3 bis", "civico 7", "snc"
+export const soloCivico = (t: unknown) =>
+  /^\s*(?:(?:n|nr|num|numero|civ|civico)\b\.?\s*)?(?:\d+\s*[a-z]?(?:\s*[\/-]\s*[a-z0-9]+)?(?:\s*(?:bis|ter))?|s\.?\s?n\.?\s?c\.?)\s*$/i.test(String(t ?? ''));
+// Riga 1 e riga 2 da scrivere su Shopify a ogni cambio d'indirizzo: un civico nella riga 2 passa in fondo alla riga 1
+// (se non c'è già) e la riga 2 resta vuota. La riga 2 è solo per presso, scala, interno…
+export function righeIndirizzo(riga1: unknown, riga2: unknown) {
+  let r1 = String(riga1 ?? '').trim().replace(/[\s,]+$/, ''), r2 = String(riga2 ?? '').trim();
+  if (soloCivico(r2)) {
+    const civ = r2.replace(/\s+/g, ' ');
+    if (!new RegExp(`(^|[\\s,])${civ.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'i').test(r1)) r1 = `${r1} ${civ}`.trim();
+    r2 = '';
+  }
+  return { address1: r1, address2: r2 || null };
+}
+
 // Oggetto e testo, senza firma (la aggiunge chi invia). Corta: un punto per ogni cosa da sistemare
 // sollecito: la seconda mail, 24 ore dopo la prima senza risposta
 export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row | null, sollecito = false) {
