@@ -35,6 +35,46 @@ const TrackingOrdini = {
 
   numeroDi(o) { return o?.stages?.tracking?.numero || ''; },
 
+  // Pagina di tracciamento: GLS (sede + numero, es. LU660890522), altrimenti una ricerca del numero
+  url(numero) {
+    const n = String(numero || '').trim().toUpperCase();
+    return /^[A-Z]{2}\d{6,}$/.test(n)
+      ? `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${encodeURIComponent(n.slice(2))}&locpartenza=${encodeURIComponent(n.slice(0, 2))}`
+      : `https://www.google.com/search?q=${encodeURIComponent('tracking ' + n)}`;
+  },
+
+  // Stato delle spedizioni (sql/tracking-ordini.sql → tc_spedizioni_stato), letto ogni 10 minuti:
+  // partita (giallo), problema o ritardo (rosso), consegnata (verde)
+  stati: new Map(),
+  _statiAt: 0,
+  _statiInCorso: null,
+  colore(numero) {
+    const s = this.stati.get(numero)?.stato;
+    return s === 'consegnata' ? 'consegnata' : (s === 'problema' || s === 'ritardo') ? 'problema' : 'partita';
+  },
+  testoStato(numero) {
+    const s = this.stati.get(numero);
+    if (!s) return 'Partita';
+    if (s.stato === 'consegnata') return 'Consegnata';
+    if (s.stato === 'problema' || s.stato === 'ritardo') return s.problema || 'Problema';
+    return s.ultimo_evento ? `Partita · ${s.ultimo_evento}` : 'Partita';
+  },
+  caricaStati() {
+    if (this._statiInCorso || Date.now() - this._statiAt < this.OGNI_MS) return;
+    const numeri = [...new Set(TCFactory.getOrders().map(o => this.numeroDi(o)).filter(Boolean))];
+    if (!numeri.length) return;
+    this._statiAt = Date.now();
+    this._statiInCorso = (async () => {
+      try {
+        const { data, error } = await supabaseClient.rpc('tc_spedizioni_stato', { p_numeri: numeri });
+        if (error) throw error;
+        this.stati = new Map((data || []).map(r => [r.numero, r]));
+        if (AppState.view === 'archived' || AppState.searchQuery.trim()) renderApp();
+      } catch (e) { console.warn('Stato spedizioni:', e?.message || e); }
+      finally { this._statiInCorso = null; }
+    })();
+  },
+
   // Abbinamenti sicuri: [{ ordine, spedizione }]. Funzione pura (si prova anche fuori dalla pagina).
   abbina(ordini, spedizioni, nomeCliente = () => '') {
     const usati = new Set(ordini.map(o => this.numeroDi(o)).filter(Boolean));
