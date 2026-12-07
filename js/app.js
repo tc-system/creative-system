@@ -360,18 +360,22 @@ function renderOrderList() {
       }).join('')}
     </div>` : '';
 
-  const archiveFilterRow = AppState.view === 'archived' ? `
-    <div style="padding:6px 16px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;">
-      <span style="font-size:0.72rem;color:var(--text-muted);font-weight:600;">Filtro:</span>
-      ${['all','dariscuotere','fatturati','non-fatturati'].map(f => {
-        const labels = {all:'Tutti', dariscuotere:`€ Da riscuotere · ${ordiniArchivio().filter(o => !o.paymentDone && !o.archived).length}`, fatturati:'Fatturati 🧾', 'non-fatturati':'Non fatturati'};
-        const active = AppState.filterArchive === f;
-        return `<button class="chip chip-btn" onclick="setArchiveFilter('${f}')"
-          style="background:${active ? 'var(--brand-gold)' : 'var(--bg-secondary)'};color:${active ? '#fff' : f === 'dariscuotere' ? '#ef4444' : 'var(--text-primary)'};border:1px solid var(--border);${f === 'dariscuotere' ? 'font-weight:800;' : ''}">
-          ${labels[f]}
+  // Filtri dell'archivio: tasti grandi come quelli dei brand, ognuno col suo colore e il numero
+  const archiveFilterRow = AppState.view === 'archived' ? (() => {
+    const arch = ordiniArchivio();
+    const filtri = [
+      { id: 'all',           nome: 'Tutti',          colore: '#94A3B8', n: arch.length },
+      { id: 'dariscuotere',  nome: 'Da riscuotere',  colore: '#EF4444', n: arch.filter(o => !o.paymentDone && !o.archived).length },
+      { id: 'fatturati',     nome: 'Fatturati',      colore: '#22C55E', n: arch.filter(o => o.invoiceConfirmed).length },
+      { id: 'non-fatturati', nome: 'Non fatturati',  colore: '#F59E0B', n: arch.filter(o => !o.invoiceConfirmed).length },
+    ];
+    return `<div class="tag-sezioni arch-filtri" role="group" aria-label="Filtro dell'archivio">${filtri.map(f => {
+      const active = AppState.filterArchive === f.id;
+      return `<button type="button" class="tag-sezione ${active ? 'active' : ''}" aria-pressed="${active}" onclick="setArchiveFilter('${f.id}')" style="--tag:${f.colore};">
+          <span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${f.nome}</span><span class="tag-sezione-n">${f.n}</span>
         </button>`;
-      }).join('')}
-    </div>` : '';
+    }).join('')}</div>`;
+  })() : '';
 
   const emptyMsg =
     q || AppState.filterTags.length > 0 || AppState.filterCreator || lavSel ? 'Nessun risultato.' :
