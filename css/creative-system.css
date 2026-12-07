@@ -1179,18 +1179,26 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .om-card { --lp-box: var(--bg-card); }
 .om-card .lavpop-gruppo { margin: 0; box-shadow: none; }
 
-/* Colore dell'ordine solo nella striscia a sinistra (da cima a fondo), non su tutta la card:
-   giallo = DTF fatto ma non finito, arancione scuro = urgente, rosso = scadenza a 3 giorni o meno */
-.list-shell .order-row-item { position: relative; }
-.list-shell .order-row-item.order-giallo,
-.list-shell .order-row-item.order-urgent,
-.list-shell .order-row-item.order-near-deadline { background-color: transparent; background-image: var(--lq-fill); box-shadow: var(--lq-rim), var(--lq-drop); }
-.list-shell .order-row-item.order-giallo:hover,
-.list-shell .order-row-item.order-urgent:hover,
-.list-shell .order-row-item.order-near-deadline:hover { background-color: transparent; background-image: var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi); }
-.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline)::before {
-  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 25px; pointer-events: none;
-  border-radius: 20px 0 0 20px; background: var(--angolo);
+/* Colore dell'ordine solo nella striscia a sinistra (da cima a fondo), dipinta nello sfondo della card:
+   segue esattamente la sua forma stondata. Luce in alto, ombra in basso, bordo interno e ombra portata sulla card.
+   giallo = DTF fatto ma non finito, arancione = urgente, rosso = scadenza a 3 giorni o meno */
+.list-shell .order-row-item { position: relative; --striscia-ombra: rgba(34, 44, 80, 0.16); }
+html.dark .list-shell .order-row-item { --striscia-ombra: rgba(0, 0, 0, 0.42); }
+.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline) {
+  --striscia: linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.12) 38%, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.16) 100%),
+    linear-gradient(270deg, rgba(0, 0, 0, 0.16) 0, rgba(0, 0, 0, 0) 7px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0, rgba(255, 255, 255, 0) 5px),
+    linear-gradient(90deg, var(--striscia-ombra) 0, transparent 100%),
+    linear-gradient(var(--angolo), var(--angolo));
+  background-color: transparent;
+  background-image: var(--striscia), var(--lq-fill);
+  background-repeat: no-repeat;
+  background-size: 25px 100%, 25px 100%, 25px 100%, 12px 100%, 25px 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0, 25px 0, 0 0, 0 0;
+  box-shadow: var(--lq-rim), var(--lq-drop);
+}
+.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline):hover {
+  background-color: transparent; background-image: var(--striscia), var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi);
 }
 .list-shell .order-row-item.order-giallo { --angolo: #FFE08A; }
 .list-shell .order-row-item.order-urgent { --angolo: #F5A97A; }
@@ -1202,4 +1210,4 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .legenda-ordini .leg-riga.leg-rosso.leg-bordo::before { background: #F28B8B; }
 /* Striscia di 25px: il contenuto parte dopo, il triangolo d'attenzione sta dentro (più scuro sulla striscia colorata) */
 .list-shell .order-row-item { padding-left: 35px; }
-.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline) > .orc-attenzione { color: #991B1B; }
+.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline) > .orc-attenzione { color: #991B1B; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.45)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25)); }
