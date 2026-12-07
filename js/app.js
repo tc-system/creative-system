@@ -250,7 +250,7 @@ function renderOrderList() {
   // Filtro archivio
   if (AppState.view === 'archived' && AppState.filterArchive !== 'all') {
     source = source.filter(o =>
-      AppState.filterArchive === 'dariscuotere' ? !o.paymentDone && !o.archived :   // evasi, non pagati, non archiviati a mano (come la vecchia scheda)
+      AppState.filterArchive === 'dariscuotere' ? !o.paymentDone :   // tutto l'archivio non pagato (evasi o archiviati col tasto Archivia)
       AppState.filterArchive === 'fatturati' ? o.invoiceConfirmed : !o.invoiceConfirmed
     );
   }
@@ -365,7 +365,7 @@ function renderOrderList() {
     const arch = ordiniArchivio();
     const filtri = [
       { id: 'all',           nome: 'Tutti',          colore: '#94A3B8', n: arch.length },
-      { id: 'dariscuotere',  nome: 'Da riscuotere',  colore: '#EF4444', n: arch.filter(o => !o.paymentDone && !o.archived).length },
+      { id: 'dariscuotere',  nome: 'Da riscuotere',  colore: '#EF4444', n: arch.filter(o => !o.paymentDone).length },
       { id: 'fatturati',     nome: 'Fatturati',      colore: '#22C55E', n: arch.filter(o => o.invoiceConfirmed).length },
       { id: 'non-fatturati', nome: 'Non fatturati',  colore: '#F59E0B', n: arch.filter(o => !o.invoiceConfirmed).length },
     ];
