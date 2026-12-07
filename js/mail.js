@@ -665,7 +665,7 @@ function renderMailReader() {
         <span class="mail-task">
           <span class="td-tag" style="--c:${['completato', 'non_completato'].includes(t.stato) ? '#16a34a' : '#f59e0b'};">${MAIL_STATI_TASK[t.stato] || t.stato}</span>
           <span>${escapeHtml(t.titolo || 'Task')}${t.assegnato_a ? ` · ${escapeHtml(t.assegnato_a)}` : ' · coda comune'}</span>
-          ${Nav.isAllowed('tasks') ? `<a class="ctrl-btn" href="${mailLinkTask(t.id)}">Apri task</a>` : ''}
+          ${Nav.isAllowed('comunicazione') ? `<a class="ctrl-btn" href="${mailLinkTask(t.id)}">Apri task</a>` : ''}
         </span>`).join('')}
     </div>` : '';
 
@@ -701,15 +701,15 @@ function renderMailReader() {
     </div>`;
 }
 
-// Link diretto al task nel Centro di controllo, già aperto (vedi openControlPage)
-const mailLinkTask = (id) => `#/tasks/task/${encodeURIComponent(id)}`;
+// Link diretto al task in Brand → Da fare del suo negozio, già aperto (vedi openComunicazionePage)
+const mailLinkTask = (id) => `#/comunicazione/task/${encodeURIComponent(id)}`;
 
 // Mail su una spedizione: in testa il link al task del pacco nel Centro di controllo.
 // Prima il cliente da chiamare (fermo dopo uno svincolo), poi le istruzioni a GLS da mandare,
 // poi un task aperto col tracking, poi l'ultimo.
 // Con il solo tag Giacenza e nessun task, il link porta alla scheda Spedizioni.
 function renderMailSpedizione(c, f) {
-  if (!Nav.isAllowed('tasks')) return '';
+  if (!Nav.isAllowed('comunicazione')) return '';
   const aperto = (t) => !['completato', 'non_completato'].includes(t.stato);
   const sped = c.tasks.filter(t => t.tracking || t.svincolo || t.chiamare);
   const t = sped.find(t => aperto(t) && t.chiamare) || sped.find(t => aperto(t) && t.svincolo) || sped.find(aperto) || sped[sped.length - 1];

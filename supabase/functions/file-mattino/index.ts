@@ -11,6 +11,8 @@
 //   { chiave, azione: 'bozze-carica', percorsi: ['00411/ab12cd34-fronte.jpg', ...] } → link di caricamento nel bucket
 //       bozze (bozze degli ordini dal NAS, automazioni/dtf-cartella/bozze_nas.py, sql/bozze-ordini.sql)
 //   { chiave, azione: 'bozze-togli', percorsi } → cancella quelle bozze (ordine chiuso o file tolto dal NAS)
+//   { chiave, azione: 'dtf-caricati' } → DTF caricati dal gestionale in attesa, con link per scaricarli (Mac mini)
+//   { chiave, azione: 'dtf-caricati-esito', fatti: { id: dest }, errori: { id: msg } } → esito; i copiati escono dal bucket
 // I file finiscono nel bucket privato file-mattino; la scheda "File del mattino" li elenca (sql/file-mattino.sql).
 // Nelle mattine di prova il server carica in prova-server/AAAA-MM-GG/...: la scheda non le mostra.
 //
@@ -27,6 +29,8 @@ const PERCORSO = /^(?:prova-server\/)?\d{4}-\d{2}-\d{2}\/(?:[^/]+\/)?[^/]+$/;
 // Bozze: <id ordine>/<nome pulito>, solo lettere, numeri, punto, trattino e trattino basso
 const BOZZE = 'bozze';
 const PERCORSO_BOZZA = /^[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9._-]{1,180}$/;
+// DTF caricati dal gestionale (sql/dtf-caricati.sql)
+const DTF_CARICATI = 'dtf-caricati';
 
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -153,6 +157,37 @@ Deno.serve(async (req) => {
       link[p] = data.signedUrl;
     }
     return reply({ success: true, link });
+  }
+
+  // DTF caricati dal gestionale (js/dtf-carica.js): il Mac mini li scarica in 1. Stampare/<cartella>
+  if (body.azione === 'dtf-caricati') {
+    const { data: righe, error } = await db.from('dtf_caricamenti').select('id, tipo, cartella, file, percorso, peso')
+      .eq('esito', 'attesa').order('created_at').limit(50);
+    if (error) return fail(error.message, 500);
+    if (!righe?.length) return reply({ success: true, file: [] });
+    const { data: link, error: errLink } = await db.storage.from(DTF_CARICATI).createSignedUrls(righe.map(r => r.percorso), 3600);
+    if (errLink) return fail(errLink.message, 500);
+    const url = new Map((link || []).map(x => [x.path, x.signedUrl]));
+    return reply({ success: true, file: righe.map(r => ({ ...r, link: url.get(r.percorso) || null })) });
+  }
+  // Esito della copia: { fatti: { id: percorso in 1. Stampare }, errori: { id: messaggio } }; i copiati escono dal bucket
+  if (body.azione === 'dtf-caricati-esito') {
+    const b = body as { fatti?: Record<string, string>; errori?: Record<string, string> };
+    const fatti = b.fatti && typeof b.fatti === 'object' ? b.fatti : {};
+    const errori = b.errori && typeof b.errori === 'object' ? b.errori : {};
+    const ids = Object.keys(fatti);
+    if (ids.length) {
+      const { data: righe } = await db.from('dtf_caricamenti').select('id, percorso').in('id', ids);
+      for (const id of ids) {
+        await db.from('dtf_caricamenti').update({ esito: 'copiato', dest: String(fatti[id]).slice(0, 500), errore: null, copiato_at: new Date().toISOString() }).eq('id', id);
+      }
+      const percorsi = (righe || []).map(r => r.percorso);
+      if (percorsi.length) await db.storage.from(DTF_CARICATI).remove(percorsi);
+    }
+    for (const [id, msg] of Object.entries(errori)) {
+      await db.from('dtf_caricamenti').update({ esito: 'errore', errore: String(msg).slice(0, 500) }).eq('id', id);
+    }
+    return reply({ success: true });
   }
 
   return fail('Azione sconosciuta');

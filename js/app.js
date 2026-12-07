@@ -303,7 +303,6 @@ function renderOrderList() {
     <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
-    </div>
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
       title="${dffOn ? 'Torna agli ordini' : 'File DTF da caricare, TIF da creare, file da rinominare'}">
       ${Icons.paperclip(22)}<span class="lav-box-archivio-nome">DTF-FILE</span><span class="lav-box-archivio-n">${nDff}</span>
@@ -312,6 +311,7 @@ function renderOrderList() {
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">
       ${Icons.archive(22)}<span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span>
     </button>
+    </div>
   </div>`;
 
   // Data: dal più vecchio al più recente, nient'altro.
@@ -478,21 +478,22 @@ function legendaOrdiniHtml() {
         <p class="leg-nota">Gli ordini evasi non diventano mai rossi.</p>
       </section>
       <section><h4>Cose che mancano</h4>
-        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Davanti al nome: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Passa sopra col mouse per sapere cosa.')}
-        ${voce(btn('manca', '<span class="manca-ico">📋</span>') + btn('bozze-btn manca', Icons.maglietta(17)), 'Riquadro giallo: manca il modulo d\'ordine o mancano le bozze.')}
-        ${voce('<span class="pay-manca">€ —</span>', 'Manca il totale in €.')}
-        ${voce('<span class="leg-tratteggio"></span>', 'Manca la lavorazione (interna o esterna) e l\'ordine non è Neutro.')}
+        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Davanti al nome, rosso: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Cliccalo: si apre «Cosa manca» e sistemi tutto da lì.')}
+        ${voce(btn('manca', '<span class="manca-ico">📋</span>') + btn('bozze-btn manca', Icons.maglietta(17)), 'Riquadro rosso: manca il modulo d\'ordine o mancano le bozze (clic per sistemare).')}
+        ${voce('<span class="pay-manca">€ —</span>', 'Manca il totale in € (clic per scriverlo).')}
+        ${voce('<span class="leg-tratteggio"></span>', 'Manca la lavorazione (interna o esterna) e l\'ordine non è Neutro (clic per sceglierla).')}
         ${voce(btn('allegati-vuoto', '<span class="manca-ico">📄</span>'), 'Icona grigia: nessun allegato (non è obbligatorio, non viene segnalato).')}
         <p class="leg-nota">Gli ordini Neutri non hanno lavorazione né bozze; gli ordini in archivio non vengono segnalati.</p>
       </section>
       <section><h4>Colonne</h4>
         ${voce('<span class="leg-sigle"><span class="leg-sigla" style="--tag:#E5484D">BFL</span><span class="leg-sigla" style="--tag:#F59E0B">BJ</span><span class="leg-sigla" style="--tag:#22A34A">SAL</span><span class="leg-sigla" style="--tag:#2F6FCB">T&amp;C</span></span>', '<b>Tipo</b>: Box Factory Lab, Bienjugado, Salvatore, T&amp;C Factory. Cliccando filtri gli ordini di quel negozio.')}
         ${voce('<span class="leg-date"><span>21/10/26</span><b>05/11/26</b></span>', '<b>Creato</b>: data dell\'ordine. <b>Scade</b>: la scadenza. Cliccando l\'intestazione si ordina la lista.')}
-        ${voce(btn('', '📄') + btn('', '📋') + btn('bozze-btn', Icons.maglietta(17)), '<b>Ordine</b>: allegati, modulo d\'ordine, bozze (maglietta blu = ci sono, cliccala per vederle).')}
+        ${voce(btn('allegati-btn', '📄<span class="file-quick-n">3</span>') + btn('', '📋') + btn('bozze-btn', Icons.maglietta(17)), '<b>Ordine</b>: allegati (un\'icona sola, il numero dice quanti sono: cliccala e scorrili con le frecce), modulo d\'ordine, bozze (maglietta blu = ci sono, cliccala per vederle).')}
         ${voce('<span class="prev-badge">Preventivo da approvare</span>', 'Accanto al nome: ci sono righe in preventivo, non ordinarle finché il cliente non approva.')}
       </section>
       <section><h4>Pulsanti delle lavorazioni</h4>
         ${voce(pill('', 'DTF'), 'Grigio: da fare.')}
+        ${voce(pill('senza-file', 'DTF'), 'Rosso: DTF da fare ma il file non è caricato. Cliccalo per caricarlo: va in 1. Stampare.')}
         ${voce(pill('mezzo', 'STAMPA', '18/11'), 'Giallo: passaggio a metà (DTF stampato; per le esterne, merce mandata al fornitore). Sotto, la data.')}
         ${voce(pill('done', 'RICAMO', '20/11'), 'Verde: fatto, con la data.')}
         ${voce(pill('done', 'C', '02/11'), '<b>C</b>: la merce è arrivata tutta.')}
@@ -683,31 +684,28 @@ function renderOrderRow(o) {
   }).join('');
 
   // Allegati ordine + modulo
-  const filesBtns = (o.files || []).slice(0, 2).map((f, i) => {
-    const icon = f.type?.startsWith('image/') ? '🖼' : f.type === 'application/pdf' ? '📄' : '📎';
-    return `<button class="file-quick-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',${i})" title="${escapeHtml(f.name)}">${icon}</button>`;
-  }).join('');
-  // Allegati: icona sempre presente, grigia e ferma se non ce ne sono (non è un dato obbligatorio)
-  const filesVuoto = (o.files || []).length ? '' : `<button type="button" class="file-quick-btn allegati-vuoto" disabled title="Nessun allegato" aria-label="Nessun allegato"><span class="manca-ico">📄</span></button>`;
-  const filesExtra = (o.files||[]).length > 2 ? `<span style="font-size:0.65rem;color:var(--text-muted);">+${(o.files||[]).length - 2}</span>` : '';
+  // Allegati: UNA sola icona col numero in apice se sono più di uno; il clic li apre e si scorrono.
+  // Grigia e ferma se non ce ne sono (non è un dato obbligatorio)
+  const nFiles = (o.files || []).length;
+  const f0 = (o.files || [])[0];
+  const filesIco = nFiles === 1 && f0.type?.startsWith('image/') ? '🖼' : nFiles === 1 && f0.type !== 'application/pdf' ? '📎' : '📄';
+  const filesBtns = nFiles
+    ? `<button class="file-quick-btn allegati-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',0)"
+        title="${nFiles === 1 ? escapeHtml(f0.name) : `${nFiles} allegati: clic per vederli`}" aria-label="${nFiles === 1 ? `Allegato: ${escapeHtml(f0.name)}` : `${nFiles} allegati`}">${filesIco}${nFiles > 1 ? `<span class="file-quick-n" aria-hidden="true">${nFiles}</span>` : ''}</button>`
+    : `<button type="button" class="file-quick-btn allegati-vuoto" disabled title="Nessun allegato" aria-label="Nessun allegato"><span class="manca-ico">📄</span></button>`;
   // Cosa manca all'ordine (solo tra gli attivi): lavorazione, totale €, modulo d'ordine, bozze.
   // Gli ordini Neutri non hanno lavorazione né bozze.
-  const neutro = TCFactory.isNeutro(o);
   const nBozze = BozzeOrdini.di(o.id).length;
-  const manca = inArchivio(o) ? {} : {
-    lavorazione: !neutro && orderLavTipi(o).length === 0,
-    totale: !(parseFloat(o.importo) > 0),
-    modulo: !(o.orderModule?.rows?.length > 0),
-    bozze: !neutro && !nBozze,
-  };
-  const mancaNomi = { lavorazione: 'lavorazione', totale: 'totale in €', modulo: 'modulo d\'ordine', bozze: 'bozze' };
-  const mancanti = Object.keys(mancaNomi).filter(k => manca[k]);
+  const manca = ordineManca(o);
+  const mancanti = Object.keys(ORDINE_MANCA_NOMI).filter(k => manca[k]);
+  // Triangolo rosso: il clic apre «Cosa manca» (js/ordine-manca.js), da cui si sistema tutto
   const attenzione = mancanti.length
-    ? `<span class="orc-attenzione" title="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}" aria-label="Manca: ${mancanti.map(k => mancaNomi[k]).join(', ')}">${Icons.attenzione(15)}</span>` : '';
+    ? `<button type="button" class="orc-attenzione" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" onkeydown="event.stopPropagation()"
+        title="Manca: ${mancanti.map(k => ORDINE_MANCA_NOMI[k]).join(', ')} · clic per sistemare" aria-label="Manca: ${mancanti.map(k => ORDINE_MANCA_NOMI[k]).join(', ')}. Apri per sistemare">${Icons.attenzione(15)}</button>` : '';
 
   const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
     ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
-    : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();openOrderDetail('${o.id}')" title="Manca il modulo d'ordine"><span class="manca-ico">📋</span></button>` : '';
+    : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il modulo d'ordine: clic per sistemare"><span class="manca-ico">📋</span></button>` : '';
 
   // Pagamento con importo colorato condizionalmente
   const payDone  = o.paymentDone || false;
@@ -730,7 +728,7 @@ function renderOrderRow(o) {
           title="${payDone ? 'Pagato' : 'Segna come pagato'}"
           style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
-      ${manca.totale ? `<span class="pay-manca manca" title="Manca il totale in €">€ —</span>` : ''}
+      ${manca.totale ? `<button type="button" class="pay-manca manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il totale in €: clic per scriverlo">€ —</button>` : ''}
       ${impStr || (payDone && payDate) ? `<div class="pay-importo">
         ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
         ${payDone && payDate ? `<span class="pay-data">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
@@ -741,10 +739,10 @@ function renderOrderRow(o) {
     ? `<span class="deadline-date">${TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</span>`
     : '<span style="color:var(--text-muted);">—</span>'}</div>`;
   // Bozze (PDF dal NAS): maglietta cliccabile se ci sono, grigia altrimenti
-  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn ${manca.bozze ? 'manca' : ''}" ${nBozze ? '' : 'disabled'}
-      onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
-      aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
-  const ordineCell   = `<div class="orc-files">${filesBtns}${filesVuoto}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
+  const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn ${manca.bozze ? 'manca' : ''}" ${nBozze || manca.bozze ? '' : 'disabled'}
+      onclick="event.stopPropagation();${nBozze ? `apriBozzeOrdine('${o.id}')` : `OrdineManca.apri('${o.id}')`}" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : manca.bozze ? 'Mancano le bozze: clic per caricarle' : 'Nessuna bozza'}"
+      aria-label="${nBozze ? 'Apri le bozze' : manca.bozze ? 'Mancano le bozze: carica' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
+  const ordineCell   = `<div class="orc-files">${filesBtns}${moduleBtn}${bozzeBtn}</div>`;
 
   // Pulsanti di avanzamento, una colonna per etichetta (Impostazioni → Pulsanti ordine, js/pulsanti.js)
   const section = AppState.searchQuery.trim() ? AppState.sectionOf?.get(o.id) : '';
@@ -769,9 +767,9 @@ function renderOrderRow(o) {
   // Lavorazione mancante: bordo rosso sulle colonne delle lavorazioni (es. INTERNA / ESTERNA)
   const mancaLav = (g) => manca.lavorazione && Pulsanti.gruppoLavorazioni(g.id) ? 'manca' : '';
   const gruppiCells = Pulsanti.gruppiCentro(view).map(g =>
-    `<div class="orc-lav orc-pills orc-gruppo ${mancaLav(g)}">${pulsantiPills(o, g.id)}</div>`).join('');
+    `<div class="orc-lav orc-pills orc-gruppo ${mancaLav(g)}" ${mancaLav(g) ? `onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca la lavorazione: clic per sceglierla"` : ''}>${pulsantiPills(o, g.id)}</div>`).join('');
   const gruppiFondoCells = Pulsanti.gruppiFondo(view).map(g =>
-    `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo ${mancaLav(g)}">${pulsantiPills(o, g.id)}</div>`).join('');
+    `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo ${mancaLav(g)}" ${mancaLav(g) ? `onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca la lavorazione: clic per sceglierla"` : ''}>${pulsantiPills(o, g.id)}</div>`).join('');
 
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
@@ -791,10 +789,23 @@ function renderOrderRow(o) {
     </div>`;
 }
 
-function quickPreviewFile(orderId, fileIndex) {
+// Cosa manca a un ordine attivo: lavorazione, totale €, modulo d'ordine, bozze (i Neutri non hanno lavorazione né bozze)
+const ORDINE_MANCA_NOMI = { lavorazione: 'lavorazione', totale: 'totale in €', modulo: 'modulo d\'ordine', bozze: 'bozze' };
+function ordineManca(o) {
+  if (!o || inArchivio(o)) return {};
+  const neutro = TCFactory.isNeutro(o);
+  return {
+    lavorazione: !neutro && orderLavTipi(o).length === 0,
+    totale: !(parseFloat(o.importo) > 0),
+    modulo: !(o.orderModule?.rows?.length > 0),
+    bozze: !neutro && !BozzeOrdini.di(o.id).length,
+  };
+}
+
+function quickPreviewFile(orderId, fileIndex = 0) {
   const order = TCFactory.getOrderById(orderId);
-  if (!order || !order.files[fileIndex]) return;
-  previewFile(order.files[fileIndex]);
+  if (!order || !order.files?.[fileIndex]) return;
+  previewFiles(order.files, fileIndex);
 }
 
 
@@ -1813,27 +1824,63 @@ async function deleteOrderConfirm(id) {
 }
 
 async function previewFile(stored) {
-  if (!stored) return;
-  let url;
-  try { url = await TCFactory.getFileUrl(stored); }
-  catch (e) { showToast('Impossibile aprire il file', 'error'); return; }
+  if (stored) previewFiles([stored], 0);
+}
+
+// Visualizzatore degli allegati: con più file frecce ‹ › (anche da tastiera) e "2 di 5"
+const FileGallery = { list: [], i: 0, urls: new Map() };
+
+async function previewFiles(list, i = 0) {
+  FileGallery.list = (list || []).filter(Boolean);
+  FileGallery.urls = new Map();
+  if (!FileGallery.list.length) return;
+  await fileGalleryShow(i);
+  document.removeEventListener('keydown', fileGalleryKey);
+  document.addEventListener('keydown', fileGalleryKey);
+}
+
+function fileGalleryKey(e) {
+  const modal = document.getElementById('file-preview-modal');
+  if (!modal?.classList.contains('active')) { document.removeEventListener('keydown', fileGalleryKey); return; }
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.key === 'ArrowRight' && FileGallery.list.length > 1) { e.preventDefault(); fileGalleryShow(FileGallery.i + 1); }
+  else if (e.key === 'ArrowLeft' && FileGallery.list.length > 1) { e.preventDefault(); fileGalleryShow(FileGallery.i - 1); }
+  else if (e.key === 'Escape') closeModal('file-preview-modal');
+}
+
+async function fileGalleryShow(i) {
+  const n = FileGallery.list.length;
+  i = ((i % n) + n) % n;
+  FileGallery.i = i;
+  const stored = FileGallery.list[i];
+  let url = FileGallery.urls.get(i);
+  if (!url) {
+    try { url = await TCFactory.getFileUrl(stored); FileGallery.urls.set(i, url); }
+    catch (e) { showToast('Impossibile aprire il file', 'error'); return; }
+  }
+  if (FileGallery.i !== i) return;   // nel frattempo si è passati a un altro file
   const file = { ...stored, url };
   const modal = document.getElementById('file-preview-modal');
   const isImg = file.type?.startsWith('image/');
   const isPdf = file.type === 'application/pdf';
+  const piu = n > 1;
   modal.innerHTML = `
-    <div class="modal" style="max-width:800px;">
+    <div class="modal file-gallery" style="max-width:860px;">
       <div class="modal-header">
-        <span>${escapeHtml(file.name)}</span>
+        <span class="file-gallery-nome">${escapeHtml(file.name)}${piu ? ` <small>${i + 1} di ${n}</small>` : ''}</span>
         <div style="display:flex;gap:8px;">
           <a href="${file.url}" target="_blank" class="btn btn-secondary btn-sm">↗ Apri</a>
-          <button class="btn-icon" onclick="closeModal('file-preview-modal')">${Icons.x()}</button>
+          <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
-      <div class="modal-body">
-        ${isImg ? `<img src="${file.url}" style="width:100%;border-radius:var(--radius-md);">` :
-          isPdf ? `<iframe src="${file.url}" style="width:100%;height:70vh;border:none;border-radius:var(--radius-md);"></iframe>` :
+      <div class="modal-body file-gallery-body">
+        ${piu ? `<button type="button" class="file-gallery-nav prev" onclick="fileGalleryShow(FileGallery.i - 1)" aria-label="Allegato precedente">${Icons.chevronLeft(22)}</button>` : ''}
+        <div class="file-gallery-vista">
+        ${isImg ? `<img src="${file.url}" alt="${escapeHtml(file.name)}" style="width:100%;border-radius:var(--radius-md);">` :
+          isPdf ? `<iframe src="${file.url}" title="${escapeHtml(file.name)}" style="width:100%;height:70vh;border:none;border-radius:var(--radius-md);"></iframe>` :
           `<div style="text-align:center;padding:32px;color:var(--text-muted);">${Icons.paperclip(32)}<p style="margin-top:12px;">Anteprima non disponibile</p><a href="${file.url}" target="_blank" class="btn btn-primary" style="margin-top:16px;">Apri file</a></div>`}
+        </div>
+        ${piu ? `<button type="button" class="file-gallery-nav next" onclick="fileGalleryShow(FileGallery.i + 1)" aria-label="Allegato successivo">${Icons.chevronRight(22)}</button>` : ''}
       </div>
     </div>`;
   modal.classList.add('active');

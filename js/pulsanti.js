@@ -446,6 +446,14 @@ function pulsantiPills(o, colonna, filtro = () => true) {
   return Pulsanti.visibili(o, colonna).filter(filtro).map(p => {
     const st = Pulsanti.stato(o, p);
     const locked = !st.done && !Pulsanti.cliccabile(o, p);
+    // DTF da fare senza nessun file: rosso, il clic apre Carica DTF (js/dtf-carica.js)
+    if (p.collegamento === 'dtf' && !st.done && !st.mezzo && typeof DtfCarica !== 'undefined' && DtfCarica.serve(o)) {
+      return `<div class="stage-cell">
+      <button class="stage-pill senza-file" onclick="event.stopPropagation();DtfCarica.apri('${o.id}')"
+        title="${escapeHtml(Pulsanti.nome(p))} — manca il file DTF: clic per caricarlo">${escapeHtml(Pulsanti.etichetta(o, p))}</button>
+      <span class="pill-date"></span>
+    </div>`;
+    }
     return `<div class="stage-cell">
       <button class="stage-pill ${st.done ? 'done' : ''} ${st.mezzo ? 'mezzo' : ''} ${locked ? 'locked' : ''}"
         onclick="event.stopPropagation();${locked ? '' : `pulsanteToggle('${o.id}','${escapeHtml(p.id)}',${!st.done})`}" ${locked ? 'aria-disabled="true"' : ''}
