@@ -4137,9 +4137,8 @@ function startOfWeek(d) {
 }
 
 // ── Selettori del Planner (multi-selezione) ──
-// "scadenze" resta l'id interno (preferenze già salvate), in pagina si chiama "Ordini"
+// Solo ferie ed eventi: gli ordini (scadenze) non stanno più nel Planner
 const PLANNER_LAYERS = [
-  { id: 'scadenze', label: 'Ordini',   color: '#ef4444', emoji: '📦' },
   { id: 'ferie',    label: 'Ferie',    color: '#f97316', emoji: '🏖' },
   { id: 'eventi',   label: 'Eventi',   color: '#6366f1', emoji: '📅' },
 ];
@@ -4147,9 +4146,10 @@ const PLANNER_LAYERS = [
 function loadPlannerLayers() {
   try {
     const saved = JSON.parse(localStorage.getItem(PLANNER_LAYERS_KEY));
-    if (Array.isArray(saved)) return saved.filter(id => ['ferie','eventi','scadenze'].includes(id));
+    const scelti = Array.isArray(saved) ? saved.filter(id => ['ferie','eventi'].includes(id)) : [];
+    if (scelti.length) return scelti;
   } catch {}
-  return ['scadenze'];   // di default solo gli ordini
+  return ['ferie', 'eventi'];   // di default ferie ed eventi
 }
 
 function togglePlannerLayer(id) {
