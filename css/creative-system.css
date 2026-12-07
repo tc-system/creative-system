@@ -925,16 +925,15 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 @media (max-width: 700px) { .ordini-tb { flex-wrap: wrap; } }
 .ordini-tb-cerca input:focus, .ordini-tb-cerca input:focus-visible { outline: none !important; box-shadow: none !important; border: none !important; background: none !important; }
 
-/* Ordini: triangolo d'attenzione prima del nome e riquadro giallo su ciò che manca (modulo, bozze, totale, lavorazione) */
+/* Ordini: triangolo d'attenzione nella striscia a sinistra della card e riquadro giallo su ciò che manca (modulo, bozze, totale, lavorazione) */
 /* Nome su una riga; il triangolo sta in un margine fisso a sinistra, allineato in tutte le righe */
 .list-shell .order-row-grid > .orc-name { display: flex; flex-direction: column; justify-content: center; align-items: stretch; min-width: 0; padding-left: 0; }
-.orc-nome { position: relative; display: block; align-self: flex-start; max-width: 100%; box-sizing: border-box; padding-left: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.orc-attenzione { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: inline-flex; color: #EF4444; }
+.orc-nome { position: relative; display: block; align-self: flex-start; max-width: 100%; box-sizing: border-box; padding-left: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orc-attenzione { position: absolute; left: 5px; top: 50%; z-index: 1; transform: translateY(-50%); display: inline-flex; color: #EF4444; }
 button.orc-attenzione { padding: 2px; margin: -2px; border: none; background: none; cursor: pointer; border-radius: 6px; transition: transform .15s, color .15s; }
 button.orc-attenzione:hover { color: #DC2626; transform: translateY(-50%) scale(1.2); }
 button.orc-attenzione:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.list-shell .orc-name.orc-hdr { padding-left: 21px !important; }
-.list-shell .orc-name .orc-desc { padding-left: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-shell .orc-name .orc-desc { padding-left: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Tipologia: quadratino piccolo con la sigla (BFL, BJ, SAL, T&C) */
 .list-shell .orc-tags { flex-wrap: nowrap; justify-content: center; }
 .list-shell .orc-tag { font-size: 0.68rem; font-weight: 900; padding: 4px 0; min-width: 38px; justify-content: center; letter-spacing: 0.02em; border-radius: 8px; }
@@ -1190,7 +1189,7 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .list-shell .order-row-item.order-urgent:hover,
 .list-shell .order-row-item.order-near-deadline:hover { background-color: transparent; background-image: var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi); }
 .list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline)::before {
-  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 14px; pointer-events: none;
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 25px; pointer-events: none;
   border-radius: 20px 0 0 20px; background: var(--angolo);
 }
 .list-shell .order-row-item.order-giallo { --angolo: #FFE08A; }
@@ -1201,3 +1200,6 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .legenda-ordini .leg-riga:is(.leg-giallo, .leg-rosso)::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 8px; background: #FFE08A; }
 .legenda-ordini .leg-riga.leg-rosso::before { background: #F5A97A; }
 .legenda-ordini .leg-riga.leg-rosso.leg-bordo::before { background: #F28B8B; }
+/* Striscia di 25px: il contenuto parte dopo, il triangolo d'attenzione sta dentro (più scuro sulla striscia colorata) */
+.list-shell .order-row-item { padding-left: 35px; }
+.list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline) > .orc-attenzione { color: #991B1B; }
