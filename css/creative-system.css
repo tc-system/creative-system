@@ -1237,3 +1237,7 @@ html.dark .evas-trk-link { color: color-mix(in srgb, var(--trk) 55%, #fff); }
 }
 .evas-trk-mod:hover { opacity: 1; color: var(--text-primary); }
 @media (max-width: 768px) { .order-row-item .evas-trk-box { width: auto; flex: 1 1 150px; min-width: 96px; max-width: 150px; } }
+/* Ordini: tasto Bozze accanto a Nuovo ordine, col numero */
+.ordini-bozze-n { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; font-size: 0.78rem; font-weight: 800; background: var(--lq-pill-active); color: var(--lq-pill-active-fg); }
+.ordini-bozze-btn.active { background: var(--lq-pill-active); color: var(--lq-pill-active-fg); }
+.ordini-bozze-btn.active .ordini-bozze-n { background: var(--lq-pill-active-fg); color: var(--lq-pill-active); }

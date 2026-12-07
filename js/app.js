@@ -240,12 +240,12 @@ function renderOrderList() {
   // Niente più schede Attivi / Evasione / Da riscuotere. Tutti = ordini attivi (non evasi, non
   // archiviati); Archivio (box quadrata in fondo alle lavorazioni) = archiviati + evasi, pagati o no.
   // DTF-FILE (box accanto ad Archivio, js/dtf-file.js): al posto della lista, cosa manca ai file DTF
-  if (!['archived', 'dtffile'].includes(AppState.view)) AppState.view = 'active';
+  if (!['archived', 'dtffile', 'bozze'].includes(AppState.view)) AppState.view = 'active';
   const nArchived = ordiniArchivio().length;
   if (typeof TrackingOrdini !== 'undefined') { TrackingOrdini.controlla(); TrackingOrdini.caricaStati(); }
   if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
 
-  let source = AppState.view === 'archived' ? ordiniArchivio() : ordiniAttivi();
+  let source = AppState.view === 'archived' ? ordiniArchivio() : AppState.view === 'bozze' ? ordiniBozze() : ordiniAttivi();
 
   // Filtro archivio
   if (AppState.view === 'archived' && AppState.filterArchive !== 'all') {
@@ -298,11 +298,11 @@ function renderOrderList() {
       <span class="lav-box-n">${n}</span>
     </button>`;
   };
-  const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile';
+  const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile', bozzeOn = AppState.view === 'bozze';
   const nDff = typeof DtfFile !== 'undefined' ? DtfFile.totale() : 0;
   const lavBoxRow = `<div class="lav-boxes-wrap">
     <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
-      ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn ? ordiniAttivi().length : lavTotale)}
+      ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
       title="${dffOn ? 'Torna agli ordini' : 'File DTF da caricare, TIF da creare, file da rinominare'}">
@@ -380,6 +380,7 @@ function renderOrderList() {
   const emptyMsg =
     q || AppState.filterTags.length > 0 || AppState.filterCreator || lavSel ? 'Nessun risultato.' :
     AppState.view === 'archived'       ? 'Nessun ordine archiviato.' :
+    AppState.view === 'bozze'          ? 'Nessuna bozza.' :
     'Nessun ordine.';
 
   // Header colonne: una per ogni etichetta dei pulsanti che compare in questa scheda
@@ -559,10 +560,13 @@ function setLavFilter(key) {
 }
 // Attivi = non evasi e non archiviati; Archivio = archiviati o evasi (pagati o no)
 const inArchivio = (o) => !!o.archived || isEvasoOrdine(o);
-const ordiniAttivi = () => TCFactory.getOrders().filter(o => !o.deletedAt && !inArchivio(o));
+const ordiniAttivi = () => TCFactory.getOrders().filter(o => !o.deletedAt && !inArchivio(o) && !TCFactory.isBozza(o));
+// Bozze: ordini salvati incompleti, stanno nel tasto Bozze accanto a Nuovo ordine (non nella lista)
+const ordiniBozze = () => TCFactory.getOrders().filter(o => !o.deletedAt && !inArchivio(o) && TCFactory.isBozza(o));
 const ordiniArchivio = () => TCFactory.getOrders().filter(o => !o.deletedAt && inArchivio(o));
 // Tutti: lista completa (esce anche dall'archivio)
 function setOrdiniTutti() { AppState.filterLav = ''; AppState.view = 'active'; renderOrderList(); }
+function setOrdiniBozze() { AppState.view = AppState.view === 'bozze' ? 'active' : 'bozze'; renderOrderList(); renderHeader(); }
 function setOrdiniArchivio() { AppState.view = AppState.view === 'archived' ? 'active' : 'archived'; renderOrderList(); }
 function setOrdiniDtfFile() { AppState.view = AppState.view === 'dtffile' ? 'active' : 'dtffile'; renderOrderList(); }
 // Colonne dei pulsanti: quelle della scheda Attivi (anche nella ricerca: la spedizione ora è la colonna EVASIONE)
@@ -1960,7 +1964,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
         </div>
         <div class="of-header-actions">
           <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
-          ${!isEdit || TCFactory.isBozza(order) ? `<button type="button" class="btn btn-secondary of-bozza-btn" onclick="submitOrderForm({ bozza: true })" title="Salva l'ordine incompleto: resta tra gli ordini con l'etichetta BOZZA e non va in lavorazione finché non lo crei">Salva come bozza</button>` : ''}
+          ${!isEdit || TCFactory.isBozza(order) ? `<button type="button" class="btn btn-secondary of-bozza-btn" onclick="submitOrderForm({ bozza: true })" title="Salva l'ordine incompleto: va in Bozze (accanto a Nuovo ordine) e non va in lavorazione finché non lo crei">Salva come bozza</button>` : ''}
           <button class="btn btn-primary" onclick="submitOrderForm()">${ofTestoSalva()}</button>
           <button class="btn-icon" onclick="closeModal('order-form-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>

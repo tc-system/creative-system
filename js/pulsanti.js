@@ -347,8 +347,12 @@ const Pulsanti = {
     return `Cliccabile solo con ${def.testo(other ? this.nome(other) : '…')}`;
   },
   _ruolo(o, ruolo) { return this.visibili(o).filter(p => p.ruolo === ruolo); },
-  // Lavorazione chiusa: tutti i pulsanti "chiude" spuntati
-  chiusa(o) { const l = this._ruolo(o, 'chiude'); return l.length > 0 && l.every(p => this.stato(o, p).done); },
+  // Lavorazione chiusa: archiviato (Archivia chiude l'ordine), oppure tutti i pulsanti "chiude" spuntati
+  // (la vecchia spunta ✔ «ordineStampato», tolta il 2026-12-07: chi l'aveva già data resta chiuso)
+  chiusa(o) {
+    if (o?.archived || o?.stages?.ordineStampato?.done) return true;
+    const l = this._ruolo(o, 'chiude'); return l.length > 0 && l.every(p => this.stato(o, p).done);
+  },
   obbligatoriOk(o) { return this._ruolo(o, 'obbligatorio').every(p => this.stato(o, p).done); },
   isEvaso(o) { const l = this._ruolo(o, 'evade'); return l.length > 0 && l.every(p => this.stato(o, p).done); },
   // Riga gialla: un pulsante "riga gialla" è fatto ma restano altre lavorazioni (pulsanti collegati) da fare
@@ -491,7 +495,6 @@ function pulsantiSettingsHtml() {
   const all = Pulsanti.all();
   const attivi = all.filter(p => p.attivo !== false && !Pulsanti.orfano(p));
   const warn = [
-    !attivi.some(p => p.ruolo === 'chiude') && 'Nessun pulsante "Chiude la lavorazione": gli ordini resteranno in Attivi.',
     !attivi.some(p => p.ruolo === 'evade')  && 'Nessun pulsante "Evade l\'ordine": gli ordini non arriveranno in Da riscuotere / Archivio.',
   ].filter(Boolean);
   const sel = (p, field, options) => `<select class="form-select" onchange="pulsantiSet('${escapeHtml(p.id)}','${field}',this.value)">${options}</select>`;

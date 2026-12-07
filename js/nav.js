@@ -349,7 +349,9 @@ function renderHeader() {
        ${window.MailBozze?.lista.length ? `<button class="btn btn-secondary" onclick="openMailBozze()">${Icons.mail(15)} <span class="new-order-btn-text">Bozze</span> <b class="mail-bozze-n">${MailBozze.lista.length}</b></button>` : ''}
        <button class="btn btn-primary" onclick="openMailCompose()">${Icons.plus()} <span class="new-order-btn-text">Nuova mail</span></button>`
     : Nav.current === 'ordini'
-    ? `<button class="btn btn-primary" onclick="openOrderForm()">${Icons.plus()} <span class="new-order-btn-text">Nuovo ordine</span></button>`
+    ? `<button class="btn btn-secondary ordini-bozze-btn ${AppState.view === 'bozze' ? 'active' : ''}" aria-pressed="${AppState.view === 'bozze'}" onclick="setOrdiniBozze()"
+         title="${AppState.view === 'bozze' ? 'Torna agli ordini' : 'Ordini salvati come bozza'}">${Icons.edit(15)} <span class="new-order-btn-text">Bozze</span> <b class="ordini-bozze-n">${ordiniBozze().length}</b></button>
+       <button class="btn btn-primary" onclick="openOrderForm()">${Icons.plus()} <span class="new-order-btn-text">Nuovo ordine</span></button>`
     : Nav.current === 'planner'
     ? `<button class="btn btn-primary" onclick="openCalEventDialog(null,null)">${Icons.plus()} <span class="new-order-btn-text">Nuovo evento</span></button>`
     : Nav.current === 'dtf' && dtfSection()
