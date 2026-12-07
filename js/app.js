@@ -242,7 +242,7 @@ function renderOrderList() {
   // DTF-FILE (box accanto ad Archivio, js/dtf-file.js): al posto della lista, cosa manca ai file DTF
   if (!['archived', 'dtffile'].includes(AppState.view)) AppState.view = 'active';
   const nArchived = ordiniArchivio().length;
-  if (typeof TrackingOrdini !== 'undefined') TrackingOrdini.controlla();
+  if (typeof TrackingOrdini !== 'undefined') { TrackingOrdini.controlla(); TrackingOrdini.caricaStati(); }
   if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
 
   let source = AppState.view === 'archived' ? ordiniArchivio() : ordiniAttivi();
@@ -589,6 +589,7 @@ async function setEvasoOrdine(id, done) {
 async function setTrackingOrdine(id, numero, info = {}) {
   const o = TCFactory.getOrderById(id);
   if (!o) return;
+  TrackingOrdini._statiAt = 0;   // numero nuovo: si rilegge lo stato della spedizione
   const { tracking: _, ...stages } = o.stages || {};
   stages.tracking = numero
     ? { numero, auto: !!info.auto, date: localISODate(new Date()), ...(info.spedita ? { spedita: info.spedita } : {}) }
@@ -613,6 +614,14 @@ async function evasioneClick(id) {
   renderApp();
 }
 // Campo tracking nella riga: Invio o uscita dal campo salvano; vuoto toglie il tracking
+// Cambiare (o togliere) il numero di tracking già salvato
+async function modificaTracking(id) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  const v = await uiPrompt(`Numero di tracking di ${o.nome}\n\nLascia vuoto per toglierlo.`, { value: TrackingOrdini.numeroDi(o), ok: 'Salva' });
+  if (v === null || v === undefined) return;
+  trackingInput(id, v);
+}
 async function trackingInput(id, valore) {
   const o = TCFactory.getOrderById(id);
   if (!o) return;
@@ -762,10 +771,14 @@ function renderOrderRow(o) {
         <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
           title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
       </div>
-      ${inArchivio(o) ? `<input type="text" class="evas-trk ${trk ? 'has' : ''}" value="${escapeHtml(trk)}" placeholder="Tracking" maxlength="40" spellcheck="false" autocomplete="off"
+      ${!inArchivio(o) ? '' : trk ? `<div class="evas-trk-box trk-${TrackingOrdini.colore(trk)}">
+        <a class="evas-trk-link" href="${escapeHtml(TrackingOrdini.url(trk))}" target="_blank" rel="noopener" onclick="event.stopPropagation()"
+          title="${escapeHtml(TrackingOrdini.testoStato(trk))} — apri il tracciamento" aria-label="Tracciamento ${escapeHtml(trk)}: ${escapeHtml(TrackingOrdini.testoStato(trk))}">${escapeHtml(trk)}</a>
+        <button type="button" class="evas-trk-mod" onclick="event.stopPropagation();modificaTracking('${o.id}')" title="Cambia il numero di tracking" aria-label="Cambia il numero di tracking">${Icons.edit(13)}</button>
+      </div>` : `<input type="text" class="evas-trk ${trk ? 'has' : ''}" value="${escapeHtml(trk)}" placeholder="Tracking" maxlength="40" spellcheck="false" autocomplete="off"
         aria-label="Numero di tracking di ${escapeHtml(o.nome)}" title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS' : 'Numero di tracking') : 'Scrivi il numero di tracking: l\'ordine diventa evaso'}"
         onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
-        onchange="trackingInput('${o.id}', this.value)">` : ''}
+        onchange="trackingInput('${o.id}', this.value)">`}
     </div>`;
   // Lavorazione mancante: bordo rosso sulle colonne delle lavorazioni (es. INTERNA / ESTERNA)
   const mancaLav = (g) => manca.lavorazione && Pulsanti.gruppoLavorazioni(g.id) ? 'manca' : '';

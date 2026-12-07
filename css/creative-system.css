@@ -871,7 +871,7 @@ html.dark .pay-data { color: #4ADE80; }
 .list-shell .order-row-item { padding-left: 12px; padding-right: 12px; }
 .list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { letter-spacing: 0.04em !important; }
 .list-shell .orc-pills .stage-pill { padding-left: 10px; padding-right: 10px; }
-.evas-trk { width: 80px; }
+.evas-trk { width: 150px; }
 
 /* Colonna ORDINE: maglietta delle bozze (colorata se ci sono, grigia e ferma se no) */
 .file-quick-btn.bozze-btn { color: #2563EB; }
@@ -960,7 +960,7 @@ button.pay-manca:hover { color: var(--text-primary); background: color-mix(in sr
   .order-row-item .order-row-grid > div { min-width: 0; }
   .order-row-item .orc-gruppo.orc-pills, .order-row-item .orc-files, .order-row-item .orc-payment, .order-row-item .pay-tasti { flex-wrap: wrap; }
   .order-row-item .orc-evasione { gap: 6px; }
-  .order-row-item .evas-trk { width: auto; flex: 1 1 80px; min-width: 56px; max-width: 80px; }
+  .order-row-item .evas-trk { width: auto; flex: 1 1 150px; min-width: 96px; max-width: 150px; }
   .orc-hdr, .orc-hdr .sort-hdr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
@@ -1214,3 +1214,26 @@ html.dark .list-shell .order-row-item { --striscia-ombra: rgba(0, 0, 0, 0.42); }
 /* Filtri dell'archivio (Tutti, Da riscuotere, Fatturati, Non fatturati): come i tasti dei brand, un po' più bassi */
 .arch-filtri .tag-sezione { min-height: 44px; padding: 8px 16px; font-size: 0.92rem; }
 .arch-filtri .tag-sezione-n { font-size: 1.1rem; }
+/* Tracking nell'Archivio: cliccabile, apre il tracciamento. Giallo partita, rosso problema, verde consegnata */
+.evas-trk-box {
+  --trk: #EAB308; display: inline-flex; align-items: center; width: 150px; height: 34px; border-radius: 10px; corner-shape: squircle;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--trk) 26%, var(--bg-card)), color-mix(in srgb, var(--trk) 16%, var(--bg-card)));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--trk) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 14px -8px var(--trk);
+  transition: transform .15s, box-shadow .2s;
+}
+.evas-trk-box.trk-problema { --trk: #EF4444; }
+.evas-trk-box.trk-consegnata { --trk: #22C55E; }
+.evas-trk-box:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1.5px var(--trk), inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 10px 18px -8px var(--trk); }
+.evas-trk-link {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; padding: 0 4px 0 11px;
+  font-size: 0.84rem; font-weight: 800; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; text-decoration: none;
+  color: color-mix(in srgb, var(--trk) 70%, #000); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html.dark .evas-trk-link { color: color-mix(in srgb, var(--trk) 55%, #fff); }
+.evas-trk-link:focus-visible, .evas-trk-mod:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 8px; }
+.evas-trk-mod {
+  flex-shrink: 0; width: 28px; height: 100%; display: inline-flex; align-items: center; justify-content: center;
+  border: none; background: none; cursor: pointer; color: var(--text-muted); opacity: .7; transition: opacity .15s, color .15s;
+}
+.evas-trk-mod:hover { opacity: 1; color: var(--text-primary); }
+@media (max-width: 768px) { .order-row-item .evas-trk-box { width: auto; flex: 1 1 150px; min-width: 96px; max-width: 150px; } }

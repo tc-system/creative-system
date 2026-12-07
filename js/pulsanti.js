@@ -157,13 +157,13 @@ const Pulsanti = {
   // Le colonne delle etichette partono larghe quanto il loro contenuto; adattaColonne le allinea poi tra le righe
   gridStyle(view) {
     const mc = (n) => Array(n).fill('max-content');
-    this._evas = view === 'archived' ? 144 : 80;   // il campo del tracking c'è solo negli archiviati
+    this._evas = view === 'archived' ? 210 : 80;   // il campo del tracking c'è solo negli archiviati
     return `grid-template-columns: ${this._cols(mc(this.gruppiCentro(view).length), 'max-content', mc(this.gruppiFondo(view).length))};`;
   },
   // Larghezze fisse: Tipo (sigla), Creato, Scade (data corta)
-  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, `${this._evas || 144}px`, '170px', ...fondo, '62px'].join(' '); },
+  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, `${this._evas || 210}px`, '170px', ...fondo, '62px'].join(' '); },
   // Minimi compatti delle colonne elastiche sul computer: pulsanti, file e pagamento vanno a capo
-  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(80, w)), evasione: (this._evas || 144) > 100 ? 110 : 80, pagamento: 156 }; },
+  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(80, w)), evasione: (this._evas || 210) > 100 ? 196 : 80, pagamento: 156 }; },
   // Colonne elastiche: crescono in proporzione alla larghezza naturale e si stringono fino ai minimi,
   // così sul computer la riga sta sempre nello schermo (niente scorrimento di lato). Il nome ha la
   // precedenza: resta intero su una riga e si accorcia coi puntini solo se lo schermo è troppo stretto.
@@ -171,18 +171,18 @@ const Pulsanti = {
   _colsFluide(gruppi, ordine, fondo = [], nome = 150, nomeMin = 120) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
     if (this._telefono()) {
-      return [fr(nome, 2.4), '56px', '80px', '80px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(this._evas || 144, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+      return [fr(nome, 2.4), '56px', '80px', '80px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(this._evas || 210, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
     }
     const m = this._minimi(gruppi, ordine);
     return [fr(nomeMin, nome), '56px', '80px', '80px', fr(m.ordine, ordine), ...gruppi.map((w, i) => fr(m.gruppi[i], w)),
-      fr(m.evasione, this._evas || 144), fr(m.pagamento, 175), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+      fr(m.evasione, this._evas || 210), fr(m.pagamento, 175), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
   _telefono() { return !!window.matchMedia?.('(max-width: 768px)').matches; },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
   adattaColonne(root) {
     if (!root || !root.getClientRects().length) return;
-    this._evas = root.querySelector('.evas-trk') ? 144 : 80;   // tracking solo negli ordini archiviati
+    this._evas = root.querySelector('.evas-trk, .evas-trk-box') ? 210 : 80;   // tracking solo negli ordini archiviati
     const grids = [...root.querySelectorAll('.order-row-grid')];
     const centro = (g) => g.querySelectorAll(':scope > .orc-gruppo:not(.orc-gruppo-fondo)');
     const fondo  = (g) => g.querySelectorAll(':scope > .orc-gruppo-fondo');
