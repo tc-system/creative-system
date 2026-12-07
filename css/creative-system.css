@@ -931,20 +931,26 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 /* Nome su una riga; il triangolo sta in un margine fisso a sinistra, allineato in tutte le righe */
 .list-shell .order-row-grid > .orc-name { display: flex; flex-direction: column; justify-content: center; align-items: stretch; min-width: 0; padding-left: 0; }
 .orc-nome { position: relative; display: block; align-self: flex-start; max-width: 100%; box-sizing: border-box; padding-left: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.orc-attenzione { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: inline-flex; color: #F59E0B; }
+.orc-attenzione { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: inline-flex; color: #EF4444; }
+button.orc-attenzione { padding: 2px; margin: -2px; border: none; background: none; cursor: pointer; border-radius: 6px; transition: transform .15s, color .15s; }
+button.orc-attenzione:hover { color: #DC2626; transform: translateY(-50%) scale(1.2); }
+button.orc-attenzione:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .list-shell .orc-name.orc-hdr { padding-left: 21px !important; }
 .list-shell .orc-name .orc-desc { padding-left: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Tipologia: quadratino piccolo con la sigla (BFL, BJ, SAL, T&C) */
 .list-shell .orc-tags { flex-wrap: nowrap; justify-content: center; }
 .list-shell .orc-tag { font-size: 0.68rem; font-weight: 900; padding: 4px 0; min-width: 38px; justify-content: center; letter-spacing: 0.02em; border-radius: 8px; }
-.file-quick-btn.manca, .file-quick-btn.bozze-btn.manca:disabled { border-color: #F59E0B; box-shadow: inset 0 0 0 1px #F59E0B; opacity: 1; }
+.file-quick-btn.manca, .file-quick-btn.bozze-btn.manca, .file-quick-btn.bozze-btn.manca:disabled { border-color: #EF4444; box-shadow: inset 0 0 0 1px #EF4444; opacity: 1; }
 .file-quick-btn.manca .manca-ico { filter: grayscale(1); opacity: 0.6; }
 .file-quick-btn.manca:hover .manca-ico { filter: none; opacity: 1; }
 .file-quick-btn.bozze-btn.manca:disabled { color: var(--text-muted); }
-.pay-manca { font-size: 0.85rem; font-weight: 800; color: var(--text-muted); padding: 4px 9px; border-radius: 10px; box-shadow: inset 0 0 0 2px #F59E0B; white-space: nowrap; }
+.pay-manca { font-size: 0.85rem; font-weight: 800; color: var(--text-muted); padding: 4px 9px; border-radius: 10px; box-shadow: inset 0 0 0 2px #EF4444; white-space: nowrap; }
+button.pay-manca { border: none; background: none; font-family: inherit; cursor: pointer; }
+button.pay-manca:hover { color: var(--text-primary); background: color-mix(in srgb, #EF4444 10%, transparent); }
 /* Lavorazione mancante (ordine non Neutro): riga tratteggiata gialla a metà delle colonne vuote */
 .orc-gruppo.manca { position: relative; }
-.orc-gruppo.manca::before { content: ''; position: absolute; left: 10px; right: 10px; top: 50%; border-top: 2px dashed #F59E0B; }
+.orc-gruppo.manca::before { content: ''; position: absolute; left: 10px; right: 10px; top: 50%; border-top: 2px dashed #EF4444; }
+.orc-gruppo.manca { cursor: pointer; }
 .file-quick-btn.allegati-vuoto { cursor: default; }
 .file-quick-btn.allegati-vuoto .manca-ico { filter: grayscale(1); opacity: 0.35; }
 .file-quick-btn.allegati-vuoto:hover { border-color: var(--border); background: none; }
@@ -998,7 +1004,7 @@ html.dark .legenda-ordini { --leg-bg: #1C1E23; --leg-box: #262930; }
 .legenda-ordini .leg-riga.leg-bordo { box-shadow: inset 0 0 0 2px #E5484D; }
 .legenda-ordini .leg-tri { position: static; transform: none; }
 .legenda-ordini .file-quick-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: 5px 6px; font-size: 1.05rem; cursor: default; }
-.legenda-ordini .leg-tratteggio { display: block; width: 110px; border-top: 2px dashed #F59E0B; }
+.legenda-ordini .leg-tratteggio { display: block; width: 110px; border-top: 2px dashed #EF4444; }
 .legenda-ordini .leg-sigle { display: flex; gap: 4px; }
 .legenda-ordini .leg-sigla { font-size: 0.64rem; font-weight: 900; padding: 4px 6px; border-radius: 7px; color: var(--tag); background: color-mix(in srgb, var(--tag) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tag) 35%, transparent); }
 .legenda-ordini .leg-date { display: flex; gap: 10px; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
@@ -1143,3 +1149,35 @@ span.file-quick-btn.allegati-btn { display: inline-flex; }
 .file-gallery-nav:hover { background: var(--fill-hover, var(--bg-secondary)); transform: scale(1.06); }
 .file-gallery-nav:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 @media (max-width: 600px) { .file-gallery-nav { width: 34px; height: 34px; } .file-gallery-body { gap: 6px; } }
+
+/* ── «Cosa manca» (js/ordine-manca.js) ── */
+.om-modal { max-width: 640px; }
+.om-modal .modal-header h2 { display: flex; align-items: center; gap: 8px; }
+.om-tri { display: inline-flex; color: #EF4444; }
+.om-modal .modal-body { gap: 12px; }
+.om-card { padding: 14px 16px; border-radius: 18px; background: var(--bg-secondary); display: flex; flex-direction: column; gap: 10px; }
+.om-card.manca { background: color-mix(in srgb, #EF4444 7%, var(--bg-card)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #EF4444 45%, transparent); }
+.om-card.ok { background: color-mix(in srgb, #22C55E 8%, var(--bg-card)); }
+.om-card-head { display: flex; align-items: center; gap: 8px; }
+.om-card-head h3 { margin: 0; font-size: 0.98rem; font-weight: 800; flex: 1; }
+.om-stato { display: inline-flex; }
+.om-card.manca .om-stato { color: #EF4444; }
+.om-card.ok .om-stato, .om-fatto { color: #16A34A; }
+html.dark .om-card.ok .om-stato, html.dark .om-fatto { color: #4ADE80; }
+.om-fatto { font-size: 0.78rem; font-weight: 800; }
+.om-card p { margin: 0; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.45; }
+.om-card .lavpop-gruppo { margin: 0; }
+.om-neutro { align-self: flex-start; }
+.om-riga { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.om-riga .form-input { width: 150px; }
+.om-euro { font-weight: 800; color: var(--text-secondary); }
+.om-nota { font-size: 0.78rem; color: var(--text-muted); }
+.om-errore { color: #DC2626 !important; font-weight: 700; }
+.om-nas { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.82rem; color: var(--text-secondary); }
+.om-nas span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.om-fine { display: flex; align-items: center; gap: 10px; }
+.om-fine > span { flex: 1; font-size: 0.85rem; font-weight: 700; color: var(--text-secondary); }
+.om-tutto { color: #16A34A !important; }
+html.dark .om-tutto { color: #4ADE80 !important; }
+.om-card { --lp-box: var(--bg-card); }
+.om-card .lavpop-gruppo { margin: 0; box-shadow: none; }

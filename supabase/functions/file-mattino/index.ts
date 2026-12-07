@@ -161,7 +161,7 @@ Deno.serve(async (req) => {
 
   // DTF caricati dal gestionale (js/dtf-carica.js): il Mac mini li scarica in 1. Stampare/<cartella>
   if (body.azione === 'dtf-caricati') {
-    const { data: righe, error } = await db.from('dtf_caricamenti').select('id, cartella, file, percorso, peso')
+    const { data: righe, error } = await db.from('dtf_caricamenti').select('id, tipo, cartella, file, percorso, peso')
       .eq('esito', 'attesa').order('created_at').limit(50);
     if (error) return fail(error.message, 500);
     if (!righe?.length) return reply({ success: true, file: [] });

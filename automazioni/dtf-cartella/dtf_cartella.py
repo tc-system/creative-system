@@ -976,24 +976,38 @@ def nome_sicuro(s):
     return re.sub(r'\s+', ' ', s).strip(' .')
 
 
+BOZZA_DIR = re.compile(r'^(Clienti|CrossFit)/[^/]+(/[^/]+){0,3}$')
+
+
 def scarica_caricati(cfg, cartella, prova):
-    """File caricati dal gestionale → 1. Stampare/<cliente-descrizione>/<file>. Ritorna le righe del giro."""
+    """File caricati dal gestionale. DTF → 1. Stampare/<cliente-descrizione>/<file>;
+    bozze (popup «Cosa manca») → DATI/<cartella del cliente>/<nome bozza>.pdf. Ritorna le righe del giro."""
     elenco = file_mattino(cfg, {'azione': 'dtf-caricati'}).get('file') or []
     if not elenco:
         return []
+    dati_root = os.path.normpath(os.path.join(cartella, '..', '..', '..'))
     righe, fatti, errori = [], {}, {}
     for c in elenco:
-        nome_dir, nome = nome_sicuro(c.get('cartella')), nome_sicuro(os.path.basename(c.get('file') or ''))
-        if not nome_dir or not nome or not EXT.search(nome) or SALTA_DIR.search(nome_dir):
-            errori[c['id']] = f'nome non valido: {nome_dir}/{nome}'
-            continue
+        bozza = c.get('tipo') == 'bozza'
+        nome = nome_sicuro(os.path.basename(c.get('file') or ''))
+        if bozza:
+            rel = '/'.join(nome_sicuro(x) for x in str(c.get('cartella') or '').split('/') if x.strip())
+            if not BOZZA_DIR.match(rel) or not re.search(r'\.pdf$', nome, re.I):
+                errori[c['id']] = f'percorso della bozza non valido: {rel}/{nome}'
+                continue
+            nome_dir, base_dir = rel, dati_root
+        else:
+            nome_dir, base_dir = nome_sicuro(c.get('cartella')), cartella
+            if not nome_dir or not nome or not EXT.search(nome) or SALTA_DIR.search(nome_dir):
+                errori[c['id']] = f'nome non valido: {nome_dir}/{nome}'
+                continue
         if not c.get('link'):
             errori[c['id']] = 'file non trovato nel gestionale'
             continue
         if prova:
-            righe.append(f'caricato da scaricare: {nome_dir}/{nome}')
+            righe.append(f'{"bozza" if bozza else "DTF"} caricato da scaricare: {nome_dir}/{nome}')
             continue
-        dest_dir = os.path.join(cartella, nome_dir)
+        dest_dir = os.path.join(base_dir, nome_dir)
         tmp = None
         try:
             os.makedirs(dest_dir, exist_ok=True)
@@ -1008,7 +1022,7 @@ def scarica_caricati(cfg, cartella, prova):
                 shutil.copyfile(tmp, dest + '.part')
                 os.replace(dest + '.part', dest)
             fatti[c['id']] = f'{nome_dir}/{os.path.basename(dest)}'
-            righe.append(f'caricato dal gestionale: {fatti[c["id"]]}')
+            righe.append(f'{"bozza" if bozza else "DTF"} caricato dal gestionale: {fatti[c["id"]]}')
         except Exception as e:
             errori[c['id']] = str(e)
             righe.append(f'ERRORE caricato {nome_dir}/{nome}: {e}')

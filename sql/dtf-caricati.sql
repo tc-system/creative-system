@@ -1,4 +1,4 @@
--- DTF caricati dal gestionale (richiesta Riccardo 2026-12-07)
+-- DTF e bozze caricati dal gestionale (richiesta Riccardo 2026-12-07). Si può rieseguire.
 -- Tasto DTF rosso nella lista ordini (ordine col DTF ma senza file) → scheda "Carica DTF" (js/dtf-carica.js):
 -- i file col nome giusto (cliente-descrizione-<N>pz) vanno nel bucket privato dtf-caricati e qui una riga per file.
 -- Il Mac mini (automazioni/dtf-cartella/dtf_cartella.py, ogni minuto) li scarica in
@@ -28,6 +28,21 @@ create policy dtf_caricamenti_legge on public.dtf_caricamenti for select to auth
 drop policy if exists dtf_caricamenti_scrive on public.dtf_caricamenti;
 create policy dtf_caricamenti_scrive on public.dtf_caricamenti for insert to authenticated with check (app_is_staff() and esito = 'attesa');
 grant select, insert on public.dtf_caricamenti to authenticated;
+
+-- Bozze caricate dal popup «Cosa manca» della lista ordini (js/ordine-manca.js, 2026-12-07)
+-- Stessa coda dei DTF caricati (sql/dtf-caricati.sql) con tipo = 'bozza': cartella = percorso dentro DATI
+-- suggerito dal giro delle bozze (ordini_bozze_stato.cartella o .suggerito, es. "Clienti/N/Nets Service/2026"),
+-- file = nome da dare al PDF (ordini_bozze_stato.nome_file, es. "NETS SERVICE bozza.pdf").
+-- Il Mac mini (dtf_cartella.py) lo copia lì; bozze_nas.py lo trova al giro dopo e l'ordine ha la bozza.
+alter table public.dtf_caricamenti add column if not exists tipo text not null default 'dtf';
+alter table public.dtf_caricamenti drop constraint if exists dtf_caricamenti_tipo_check;
+alter table public.dtf_caricamenti add constraint dtf_caricamenti_tipo_check check (tipo in ('dtf', 'bozza'));
+-- Le cartelle delle bozze non sono cartelle di 1. Stampare: fuori dalla mappa cartella → ordine del Mac mini
+create or replace function public._tc_dtf_caricati_mappa()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(c.cartella, c.order_id), '{}'::jsonb) from (
+    select distinct on (cartella) cartella, order_id from dtf_caricamenti where tipo = 'dtf' order by cartella, created_at desc) c;
+$$;
 
 -- Bucket privato, senza limite di peso (i TIF dei DTF pesano anche centinaia di MB)
 insert into storage.buckets (id, name, public, file_size_limit)
@@ -66,8 +81,7 @@ begin
     'da_preparare', _tc_dtf_da_preparare(),
     'preparati', coalesce((select jsonb_object_agg(regexp_replace(p.cartella, '^.*/', ''), p.order_id)
        from dtf_preparati p where p.esito = 'copiato' and p.cartella is not null), '{}'::jsonb)
-      || coalesce((select jsonb_object_agg(c.cartella, c.order_id) from (
-           select distinct on (cartella) cartella, order_id from dtf_caricamenti order by cartella, created_at desc) c), '{}'::jsonb),
+      || _tc_dtf_caricati_mappa(),
     'approvati', coalesce((select jsonb_agg(jsonb_build_object('id', p.order_id, 'nome', o.nome, 'files', p.approvati))
        from dtf_preparati p join orders o on o.id = p.order_id where p.esito = 'approvato' and o.deleted_at is null), '[]'::jsonb),
     'items', coalesce((select jsonb_object_agg(o.id, coalesce(o.dtf_items, '[]'::jsonb))
