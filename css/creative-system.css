@@ -1190,14 +1190,14 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .list-shell .order-row-item.order-urgent:hover,
 .list-shell .order-row-item.order-near-deadline:hover { background-color: transparent; background-image: var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi); }
 .list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline)::before {
-  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 8px; pointer-events: none;
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 14px; pointer-events: none;
   border-radius: 20px 0 0 20px; background: var(--angolo);
 }
-.list-shell .order-row-item.order-giallo { --angolo: #F5C518; }
-.list-shell .order-row-item.order-urgent { --angolo: #C2410C; }
-.list-shell .order-row-item.order-near-deadline { --angolo: #DC2626; }
+.list-shell .order-row-item.order-giallo { --angolo: #FFE08A; }
+.list-shell .order-row-item.order-urgent { --angolo: #F5A97A; }
+.list-shell .order-row-item.order-near-deadline { --angolo: #F28B8B; }
 .legenda-ordini .leg-riga.leg-giallo,
 .legenda-ordini .leg-riga.leg-rosso { position: relative; overflow: hidden; background: var(--leg-bg); box-shadow: var(--shadow-sm); }
-.legenda-ordini .leg-riga:is(.leg-giallo, .leg-rosso)::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 5px; background: #F5C518; }
-.legenda-ordini .leg-riga.leg-rosso::before { background: #C2410C; }
-.legenda-ordini .leg-riga.leg-rosso.leg-bordo::before { background: #DC2626; }
+.legenda-ordini .leg-riga:is(.leg-giallo, .leg-rosso)::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 8px; background: #FFE08A; }
+.legenda-ordini .leg-riga.leg-rosso::before { background: #F5A97A; }
+.legenda-ordini .leg-riga.leg-rosso.leg-bordo::before { background: #F28B8B; }
