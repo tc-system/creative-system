@@ -250,6 +250,7 @@ function renderOrderList() {
   // Filtro archivio
   if (AppState.view === 'archived' && AppState.filterArchive !== 'all') {
     source = source.filter(o =>
+      AppState.filterArchive === 'dariscuotere' ? !o.paymentDone && !o.archived :   // evasi, non pagati, non archiviati a mano (come la vecchia scheda)
       AppState.filterArchive === 'fatturati' ? o.invoiceConfirmed : !o.invoiceConfirmed
     );
   }
@@ -362,11 +363,11 @@ function renderOrderList() {
   const archiveFilterRow = AppState.view === 'archived' ? `
     <div style="padding:6px 16px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;">
       <span style="font-size:0.72rem;color:var(--text-muted);font-weight:600;">Filtro:</span>
-      ${['all','fatturati','non-fatturati'].map(f => {
-        const labels = {all:'Tutti', fatturati:'Fatturati 🧾', 'non-fatturati':'Non fatturati'};
+      ${['all','dariscuotere','fatturati','non-fatturati'].map(f => {
+        const labels = {all:'Tutti', dariscuotere:`€ Da riscuotere · ${ordiniArchivio().filter(o => !o.paymentDone && !o.archived).length}`, fatturati:'Fatturati 🧾', 'non-fatturati':'Non fatturati'};
         const active = AppState.filterArchive === f;
         return `<button class="chip chip-btn" onclick="setArchiveFilter('${f}')"
-          style="background:${active ? 'var(--brand-gold)' : 'var(--bg-secondary)'};color:${active ? '#fff' : 'var(--text-primary)'};border:1px solid var(--border);">
+          style="background:${active ? 'var(--brand-gold)' : 'var(--bg-secondary)'};color:${active ? '#fff' : f === 'dariscuotere' ? '#ef4444' : 'var(--text-primary)'};border:1px solid var(--border);${f === 'dariscuotere' ? 'font-weight:800;' : ''}">
           ${labels[f]}
         </button>`;
       }).join('')}
