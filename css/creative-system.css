@@ -1196,9 +1196,15 @@ html.dark .list-shell .order-row-item { --striscia-ombra: rgba(0, 0, 0, 0.42); }
   background-size: 25px 100%, 25px 100%, 25px 100%, 12px 100%, 25px 100%, 100% 100%;
   background-position: 0 0, 0 0, 0 0, 25px 0, 0 0, 0 0;
   box-shadow: var(--lq-rim), var(--lq-drop);
+  transition: background-size .55s cubic-bezier(.22, .8, .24, 1), background-position .55s cubic-bezier(.22, .8, .24, 1), box-shadow .25s, transform .25s;
 }
+/* Passando sopra: la striscia si allarga con un'animazione e colora tutta la card */
 .list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline):hover {
-  background-color: transparent; background-image: var(--striscia), var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi);
+  background-color: transparent; background-image: var(--striscia), var(--lq-fill-hover);
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 0 100%, 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0, 100% 0, 0 0, 0 0;
+  box-shadow: var(--lq-rim), var(--lq-drop-hi);
 }
 .list-shell .order-row-item.order-giallo { --angolo: #FFE08A; }
 .list-shell .order-row-item.order-urgent { --angolo: #F5A97A; }
