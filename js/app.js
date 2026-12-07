@@ -488,7 +488,7 @@ function legendaOrdiniHtml() {
       <section><h4>Colonne</h4>
         ${voce('<span class="leg-sigle"><span class="leg-sigla" style="--tag:#E5484D">BFL</span><span class="leg-sigla" style="--tag:#F59E0B">BJ</span><span class="leg-sigla" style="--tag:#22A34A">SAL</span><span class="leg-sigla" style="--tag:#2F6FCB">T&amp;C</span></span>', '<b>Tipo</b>: Box Factory Lab, Bienjugado, Salvatore, T&amp;C Factory. Cliccando filtri gli ordini di quel negozio.')}
         ${voce('<span class="leg-date"><span>21/10/26</span><b>05/11/26</b></span>', '<b>Creato</b>: data dell\'ordine. <b>Scade</b>: la scadenza. Cliccando l\'intestazione si ordina la lista.')}
-        ${voce(btn('', '📄') + btn('', '📋') + btn('bozze-btn', Icons.maglietta(17)), '<b>Ordine</b>: allegati, modulo d\'ordine, bozze (maglietta blu = ci sono, cliccala per vederle).')}
+        ${voce(btn('allegati-btn', '📄<span class="file-quick-n">3</span>') + btn('', '📋') + btn('bozze-btn', Icons.maglietta(17)), '<b>Ordine</b>: allegati (un\'icona sola, il numero dice quanti sono: cliccala e scorrili con le frecce), modulo d\'ordine, bozze (maglietta blu = ci sono, cliccala per vederle).')}
         ${voce('<span class="prev-badge">Preventivo da approvare</span>', 'Accanto al nome: ci sono righe in preventivo, non ordinarle finché il cliente non approva.')}
       </section>
       <section><h4>Pulsanti delle lavorazioni</h4>
@@ -684,13 +684,15 @@ function renderOrderRow(o) {
   }).join('');
 
   // Allegati ordine + modulo
-  const filesBtns = (o.files || []).slice(0, 2).map((f, i) => {
-    const icon = f.type?.startsWith('image/') ? '🖼' : f.type === 'application/pdf' ? '📄' : '📎';
-    return `<button class="file-quick-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',${i})" title="${escapeHtml(f.name)}">${icon}</button>`;
-  }).join('');
-  // Allegati: icona sempre presente, grigia e ferma se non ce ne sono (non è un dato obbligatorio)
-  const filesVuoto = (o.files || []).length ? '' : `<button type="button" class="file-quick-btn allegati-vuoto" disabled title="Nessun allegato" aria-label="Nessun allegato"><span class="manca-ico">📄</span></button>`;
-  const filesExtra = (o.files||[]).length > 2 ? `<span style="font-size:0.65rem;color:var(--text-muted);">+${(o.files||[]).length - 2}</span>` : '';
+  // Allegati: UNA sola icona col numero in apice se sono più di uno; il clic li apre e si scorrono.
+  // Grigia e ferma se non ce ne sono (non è un dato obbligatorio)
+  const nFiles = (o.files || []).length;
+  const f0 = (o.files || [])[0];
+  const filesIco = nFiles === 1 && f0.type?.startsWith('image/') ? '🖼' : nFiles === 1 && f0.type !== 'application/pdf' ? '📎' : '📄';
+  const filesBtns = nFiles
+    ? `<button class="file-quick-btn allegati-btn" onclick="event.stopPropagation();quickPreviewFile('${o.id}',0)"
+        title="${nFiles === 1 ? escapeHtml(f0.name) : `${nFiles} allegati: clic per vederli`}" aria-label="${nFiles === 1 ? `Allegato: ${escapeHtml(f0.name)}` : `${nFiles} allegati`}">${filesIco}${nFiles > 1 ? `<span class="file-quick-n" aria-hidden="true">${nFiles}</span>` : ''}</button>`
+    : `<button type="button" class="file-quick-btn allegati-vuoto" disabled title="Nessun allegato" aria-label="Nessun allegato"><span class="manca-ico">📄</span></button>`;
   // Cosa manca all'ordine (solo tra gli attivi): lavorazione, totale €, modulo d'ordine, bozze.
   // Gli ordini Neutri non hanno lavorazione né bozze.
   const neutro = TCFactory.isNeutro(o);
@@ -745,7 +747,7 @@ function renderOrderRow(o) {
   const bozzeBtn = `<button type="button" class="file-quick-btn bozze-btn ${manca.bozze ? 'manca' : ''}" ${nBozze ? '' : 'disabled'}
       onclick="event.stopPropagation();apriBozzeOrdine('${o.id}')" title="${nBozze ? (nBozze > 1 ? `Apri le bozze (${nBozze})` : 'Apri la bozza') : 'Nessuna bozza'}"
       aria-label="${nBozze ? 'Apri le bozze' : 'Nessuna bozza'}">${Icons.maglietta(17)}</button>`;
-  const ordineCell   = `<div class="orc-files">${filesBtns}${filesVuoto}${filesExtra}${moduleBtn}${bozzeBtn}</div>`;
+  const ordineCell   = `<div class="orc-files">${filesBtns}${moduleBtn}${bozzeBtn}</div>`;
 
   // Pulsanti di avanzamento, una colonna per etichetta (Impostazioni → Pulsanti ordine, js/pulsanti.js)
   const section = AppState.searchQuery.trim() ? AppState.sectionOf?.get(o.id) : '';
@@ -792,10 +794,10 @@ function renderOrderRow(o) {
     </div>`;
 }
 
-function quickPreviewFile(orderId, fileIndex) {
+function quickPreviewFile(orderId, fileIndex = 0) {
   const order = TCFactory.getOrderById(orderId);
-  if (!order || !order.files[fileIndex]) return;
-  previewFile(order.files[fileIndex]);
+  if (!order || !order.files?.[fileIndex]) return;
+  previewFiles(order.files, fileIndex);
 }
 
 
@@ -1814,27 +1816,63 @@ async function deleteOrderConfirm(id) {
 }
 
 async function previewFile(stored) {
-  if (!stored) return;
-  let url;
-  try { url = await TCFactory.getFileUrl(stored); }
-  catch (e) { showToast('Impossibile aprire il file', 'error'); return; }
+  if (stored) previewFiles([stored], 0);
+}
+
+// Visualizzatore degli allegati: con più file frecce ‹ › (anche da tastiera) e "2 di 5"
+const FileGallery = { list: [], i: 0, urls: new Map() };
+
+async function previewFiles(list, i = 0) {
+  FileGallery.list = (list || []).filter(Boolean);
+  FileGallery.urls = new Map();
+  if (!FileGallery.list.length) return;
+  await fileGalleryShow(i);
+  document.removeEventListener('keydown', fileGalleryKey);
+  document.addEventListener('keydown', fileGalleryKey);
+}
+
+function fileGalleryKey(e) {
+  const modal = document.getElementById('file-preview-modal');
+  if (!modal?.classList.contains('active')) { document.removeEventListener('keydown', fileGalleryKey); return; }
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.key === 'ArrowRight' && FileGallery.list.length > 1) { e.preventDefault(); fileGalleryShow(FileGallery.i + 1); }
+  else if (e.key === 'ArrowLeft' && FileGallery.list.length > 1) { e.preventDefault(); fileGalleryShow(FileGallery.i - 1); }
+  else if (e.key === 'Escape') closeModal('file-preview-modal');
+}
+
+async function fileGalleryShow(i) {
+  const n = FileGallery.list.length;
+  i = ((i % n) + n) % n;
+  FileGallery.i = i;
+  const stored = FileGallery.list[i];
+  let url = FileGallery.urls.get(i);
+  if (!url) {
+    try { url = await TCFactory.getFileUrl(stored); FileGallery.urls.set(i, url); }
+    catch (e) { showToast('Impossibile aprire il file', 'error'); return; }
+  }
+  if (FileGallery.i !== i) return;   // nel frattempo si è passati a un altro file
   const file = { ...stored, url };
   const modal = document.getElementById('file-preview-modal');
   const isImg = file.type?.startsWith('image/');
   const isPdf = file.type === 'application/pdf';
+  const piu = n > 1;
   modal.innerHTML = `
-    <div class="modal" style="max-width:800px;">
+    <div class="modal file-gallery" style="max-width:860px;">
       <div class="modal-header">
-        <span>${escapeHtml(file.name)}</span>
+        <span class="file-gallery-nome">${escapeHtml(file.name)}${piu ? ` <small>${i + 1} di ${n}</small>` : ''}</span>
         <div style="display:flex;gap:8px;">
           <a href="${file.url}" target="_blank" class="btn btn-secondary btn-sm">↗ Apri</a>
-          <button class="btn-icon" onclick="closeModal('file-preview-modal')">${Icons.x()}</button>
+          <button class="btn-icon" onclick="closeModal('file-preview-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
-      <div class="modal-body">
-        ${isImg ? `<img src="${file.url}" style="width:100%;border-radius:var(--radius-md);">` :
-          isPdf ? `<iframe src="${file.url}" style="width:100%;height:70vh;border:none;border-radius:var(--radius-md);"></iframe>` :
+      <div class="modal-body file-gallery-body">
+        ${piu ? `<button type="button" class="file-gallery-nav prev" onclick="fileGalleryShow(FileGallery.i - 1)" aria-label="Allegato precedente">${Icons.chevronLeft(22)}</button>` : ''}
+        <div class="file-gallery-vista">
+        ${isImg ? `<img src="${file.url}" alt="${escapeHtml(file.name)}" style="width:100%;border-radius:var(--radius-md);">` :
+          isPdf ? `<iframe src="${file.url}" title="${escapeHtml(file.name)}" style="width:100%;height:70vh;border:none;border-radius:var(--radius-md);"></iframe>` :
           `<div style="text-align:center;padding:32px;color:var(--text-muted);">${Icons.paperclip(32)}<p style="margin-top:12px;">Anteprima non disponibile</p><a href="${file.url}" target="_blank" class="btn btn-primary" style="margin-top:16px;">Apri file</a></div>`}
+        </div>
+        ${piu ? `<button type="button" class="file-gallery-nav next" onclick="fileGalleryShow(FileGallery.i + 1)" aria-label="Allegato successivo">${Icons.chevronRight(22)}</button>` : ''}
       </div>
     </div>`;
   modal.classList.add('active');

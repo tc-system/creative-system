@@ -1119,3 +1119,27 @@ html.dark .dtfc-motivi { color: #fca5a5; }
 .dtfc-gia-riga.errore em { color: #dc2626; white-space: normal; }
 .dtfc-azioni { display: flex; align-items: center; gap: 8px; }
 .dtfc-tot { flex: 1; min-width: 0; font-size: 0.82rem; font-weight: 700; color: var(--text-secondary); overflow-wrap: anywhere; }
+
+/* ── Ordini: un solo tasto allegati col numero in apice; visualizzatore che scorre ── */
+.file-quick-btn.allegati-btn { position: relative; overflow: visible; }
+.file-quick-n {
+  position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 9px; background: var(--lq-blue, #5B86E5); color: #fff;
+  font: 800 0.66rem/18px Nunito, system-ui, sans-serif; text-align: center; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg-card); pointer-events: none;
+}
+.leg-pill-wrap .file-quick-n, .file-quick-btn .file-quick-n { font-style: normal; }
+span.file-quick-btn.allegati-btn { display: inline-flex; }
+.file-gallery-nome { min-width: 0; overflow-wrap: anywhere; }
+.file-gallery-nome small { margin-left: 8px; font-size: 0.78rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+.file-gallery-body { position: relative; display: flex; flex-direction: row; align-items: center; gap: 10px; }
+.file-gallery-vista { flex: 1; min-width: 0; }
+.file-gallery-nav {
+  flex: 0 0 auto; width: 40px; height: 40px; border: none; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-secondary); color: var(--text-primary); box-shadow: var(--shadow-sm);
+  transition: background-color .15s, transform .15s;
+}
+.file-gallery-nav:hover { background: var(--fill-hover, var(--bg-secondary)); transform: scale(1.06); }
+.file-gallery-nav:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (max-width: 600px) { .file-gallery-nav { width: 34px; height: 34px; } .file-gallery-body { gap: 6px; } }
