@@ -472,9 +472,9 @@ function legendaOrdiniHtml() {
     <div class="leg-corpo">
       <section><h4>Colore della riga</h4>
         ${voce(riga('', 'Ordine'), 'Normale: niente da segnalare.')}
-        ${voce(riga('leg-giallo', 'Ordine'), '<b>Angolo giallo</b>: il DTF è fatto ma l\'ordine non è finito (c\'è ancora un\'altra lavorazione da fare, o manca la spunta finale).')}
-        ${voce(riga('leg-rosso', 'Ordine'), '<b>Angolo arancione</b> (urgente): priorità «Urgente» scelta a mano, oppure mancano 3 giorni o meno alla scadenza (anche scaduto). Vince sul giallo.')}
-        ${voce(riga('leg-rosso leg-bordo', 'Ordine'), '<b>Angolo rosso</b>: la scadenza messa a mano è a 3 giorni o meno, o è già passata. Vince su tutti.')}
+        ${voce(riga('leg-giallo', 'Ordine'), '<b>Striscia gialla</b>: il DTF è fatto ma l\'ordine non è finito (c\'è ancora un\'altra lavorazione da fare, o manca la spunta finale).')}
+        ${voce(riga('leg-rosso', 'Ordine'), '<b>Striscia arancione</b> (urgente): priorità «Urgente» scelta a mano, oppure mancano 3 giorni o meno alla scadenza (anche scaduto). Vince sul giallo.')}
+        ${voce(riga('leg-rosso leg-bordo', 'Ordine'), '<b>Striscia rossa</b>: la scadenza messa a mano è a 3 giorni o meno, o è già passata. Vince su tutti.')}
         <p class="leg-nota">Gli ordini evasi non diventano mai arancioni né rossi.</p>
       </section>
       <section><h4>Cose che mancano</h4>

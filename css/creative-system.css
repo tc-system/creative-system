@@ -1180,7 +1180,7 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .om-card { --lp-box: var(--bg-card); }
 .om-card .lavpop-gruppo { margin: 0; box-shadow: none; }
 
-/* Colore dell'ordine solo nell'angolo in alto a sinistra, non su tutta la card:
+/* Colore dell'ordine solo nella striscia a sinistra (da cima a fondo), non su tutta la card:
    giallo = DTF fatto ma non finito, arancione scuro = urgente, rosso = scadenza a 3 giorni o meno */
 .list-shell .order-row-item { position: relative; }
 .list-shell .order-row-item.order-giallo,
@@ -1190,14 +1190,14 @@ html.dark .om-tutto { color: #4ADE80 !important; }
 .list-shell .order-row-item.order-urgent:hover,
 .list-shell .order-row-item.order-near-deadline:hover { background-color: transparent; background-image: var(--lq-fill-hover); box-shadow: var(--lq-rim), var(--lq-drop-hi); }
 .list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline)::before {
-  content: ''; position: absolute; top: 0; left: 0; width: 28px; height: 28px; pointer-events: none;
-  border-top-left-radius: inherit; clip-path: polygon(0 0, 100% 0, 0 100%); background: var(--angolo);
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 8px; pointer-events: none;
+  border-radius: 20px 0 0 20px; background: var(--angolo);
 }
 .list-shell .order-row-item.order-giallo { --angolo: #F5C518; }
 .list-shell .order-row-item.order-urgent { --angolo: #C2410C; }
 .list-shell .order-row-item.order-near-deadline { --angolo: #DC2626; }
 .legenda-ordini .leg-riga.leg-giallo,
 .legenda-ordini .leg-riga.leg-rosso { position: relative; overflow: hidden; background: var(--leg-bg); box-shadow: var(--shadow-sm); }
-.legenda-ordini .leg-riga:is(.leg-giallo, .leg-rosso)::before { content: ''; position: absolute; top: 0; left: 0; width: 16px; height: 16px; clip-path: polygon(0 0, 100% 0, 0 100%); background: #F5C518; }
+.legenda-ordini .leg-riga:is(.leg-giallo, .leg-rosso)::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 5px; background: #F5C518; }
 .legenda-ordini .leg-riga.leg-rosso::before { background: #C2410C; }
 .legenda-ordini .leg-riga.leg-rosso.leg-bordo::before { background: #DC2626; }
