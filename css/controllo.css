@@ -774,11 +774,12 @@ html.dark .gz-tipo, html.dark .gz-red { color: #fca5a5 !important; }
   transition: box-shadow .15s ease, opacity .15s ease;
 }
 .com-negozio-btn img { max-width: 100%; max-height: 46px; object-fit: contain; pointer-events: none; }
-.com-negozio-btn:not(.is-on) img { opacity: .72; transition: opacity .15s ease; }
-.com-negozio-btn:not(.is-on):hover img { opacity: 1; }
-.com-negozio-btn.is-on { box-shadow: 0 0 0 2px var(--accent), 0 6px 18px rgba(34, 44, 80, .12); }
-.com-negozio-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.com-negozio-btn.is-drag { position: relative; z-index: 5; cursor: grabbing; box-shadow: 0 0 0 2px var(--accent), 0 16px 36px rgba(34, 44, 80, .22); }
+.com-negozio-btn:not(.is-on) img { opacity: .45; filter: grayscale(1); transition: opacity .15s ease, filter .15s ease; }
+.com-negozio-btn:not(.is-on):hover img { opacity: .85; filter: none; }
+/* Brand scelto: anello pieno e logo a colori, anche col tema scuro (html.dark .glass-card altrimenti vince) */
+.com-negozio-btn.is-on, html.dark .com-negozio-btn.is-on { box-shadow: 0 0 0 3px var(--accent), 0 8px 22px rgba(34, 44, 80, .18); }
+.com-negozio-btn:focus-visible, html.dark .com-negozio-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+html .com-negozio-btn.is-drag { position: relative; z-index: 5; cursor: grabbing; box-shadow: 0 0 0 2px var(--accent), 0 16px 36px rgba(34, 44, 80, .22); }
 .com-negozio-btn.is-drag img { opacity: 1; filter: none; }
 body.com-dragging, body.com-dragging * { cursor: grabbing !important; user-select: none; }
 
