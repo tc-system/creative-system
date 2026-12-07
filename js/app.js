@@ -709,13 +709,12 @@ function renderOrderRow(o) {
 
   // Pagamento con importo colorato condizionalmente
   const payDone  = o.paymentDone || false;
-  const payDate  = o.paymentDate;
   const invConf  = o.invoiceConfirmed || false;
   const importo  = parseFloat(o.importo) || 0;
   const impColor = payDone ? '#22c55e' : (importo > 0 ? '#ef4444' : 'var(--text-muted)');
   const impStr   = importo > 0 ? `€ ${importo.toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2})}` : '';
 
-  // Pagamento su una riga: fattura, €, poi l'importo (grande) con la data del pagamento sotto
+  // Pagamento su una riga: fattura, €, poi l'importo (grande)
   const paymentCell = `
     <div class="orc-payment">
       <div class="pay-tasti">
@@ -729,9 +728,8 @@ function renderOrderRow(o) {
           style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
       ${manca.totale ? `<button type="button" class="pay-manca manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il totale in €: clic per scriverlo">€ —</button>` : ''}
-      ${impStr || (payDone && payDate) ? `<div class="pay-importo">
+      ${impStr ? `<div class="pay-importo">
         ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
-        ${payDone && payDate ? `<span class="pay-data">${TCFactory.formatDate(payDate,{day:'2-digit',month:'2-digit'})}</span>` : ''}
       </div>` : ''}
     </div>`;
 
@@ -759,10 +757,10 @@ function renderOrderRow(o) {
         <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
           title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
       </div>
-      <input type="text" class="evas-trk ${trk ? 'has' : ''}" value="${escapeHtml(trk)}" placeholder="Tracking" maxlength="40" spellcheck="false" autocomplete="off"
+      ${inArchivio(o) ? `<input type="text" class="evas-trk ${trk ? 'has' : ''}" value="${escapeHtml(trk)}" placeholder="Tracking" maxlength="40" spellcheck="false" autocomplete="off"
         aria-label="Numero di tracking di ${escapeHtml(o.nome)}" title="${trk ? (trkAuto ? 'Trovato in automatico dalle spedizioni GLS' : 'Numero di tracking') : 'Scrivi il numero di tracking: l\'ordine diventa evaso'}"
         onclick="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=this.defaultValue;this.blur();}"
-        onchange="trackingInput('${o.id}', this.value)">
+        onchange="trackingInput('${o.id}', this.value)">` : ''}
     </div>`;
   // Lavorazione mancante: bordo rosso sulle colonne delle lavorazioni (es. INTERNA / ESTERNA)
   const mancaLav = (g) => manca.lavorazione && Pulsanti.gruppoLavorazioni(g.id) ? 'manca' : '';
@@ -1691,7 +1689,7 @@ function renderOrderDetail() {
       <h3 class="of-card-title">Pagamento</h3>
       ${riga('Importo', importo ? euro(importo) : '—')}
       ${acconto ? riga('Acconto', euro(acconto)) : ''}
-      <div class="od-saldo ${pagato ? 'pagato' : saldo > 0 ? 'dovuto' : ''}"><span>${pagato ? `Pagato${order.paymentDate ? ' il ' + TCFactory.formatDate(order.paymentDate) : ''}` : 'Da incassare'}</span><strong>${pagato ? euro(importo) : euro(saldo)}</strong></div>
+      <div class="od-saldo ${pagato ? 'pagato' : saldo > 0 ? 'dovuto' : ''}"><span>${pagato ? 'Pagato' : 'Da incassare'}</span><strong>${pagato ? euro(importo) : euro(saldo)}</strong></div>
       <div class="od-tasti">
         <button type="button" class="od-tasto ${pagato ? 'on' : ''}" aria-pressed="${pagato}" onclick="odAzione('${id}', () => togglePayment('${id}', ${!pagato}))">€ ${pagato ? 'Pagato' : 'Segna pagato'}</button>
         <button type="button" class="od-tasto ${fatt ? 'on' : ''}" aria-pressed="${fatt}" onclick="odAzione('${id}', () => toggleInvoiceConfirmed('${id}', ${!fatt}))">🧾 ${fatt ? 'Fatturato' : 'Fattura'}</button>
