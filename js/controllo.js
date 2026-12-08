@@ -2370,12 +2370,11 @@ function renderCostiVivi() {
     </section>`;
   const set = TCFactory._settings || {};
   const ora = d.costo_ora?.valore ?? 11.31;
-  const lavSenza = d.lavorazioni.filter(l => l.valore == null);
   const tip = d.tipologie, tipSenzaTempo = tip.filter(t => t.prodotti && t.secondi_pezzo == null);
   const comm = [['shopify', 'Shopify Payments', 'Carte e wallet dal checkout di Shopify'], ['paypal', 'PayPal', '']];
   const commSenza = comm.filter(([k]) => val[`comm:${k}_pct`] == null && val[`comm:${k}_eur`] == null).length;
   const fasce = d.fasce, fasceSenza = fasce.length ? fasce.filter(f => f.imballaggio == null || f.spedizione == null).length : 1;
-  const daFare = lavSenza.length + d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
+  const daFare = d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
   return `
     <div class="tempi-totale">
       <div><span>Costi da impostare</span><strong class="${daFare ? 'task-late' : ''}">${daFare}</strong></div>
@@ -2425,14 +2424,6 @@ function renderCostiVivi() {
             <td>${input(set[m], `cvSalvaDtf('${m}', this.value)`, `Metri ${nome}`)}</td>
             <td>${alM ? consEuro(alM) : cvDaImpostare}</td></tr>`;
         }).join('')}</tbody>
-      </table></div>`)}
-
-    ${sez('Lavorazioni esterne', lavSenza.length ? `${lavSenza.length} da impostare` : 0, 'Costo a pezzo: × i pezzi con quella lavorazione', `
-      <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Lavorazione</th><th>Ordini (90 giorni)</th><th>€ a pezzo</th><th></th></tr></thead>
-        <tbody>${d.lavorazioni.map(l => `<tr><td><strong>${escapeHtml(l.nome)}</strong></td><td>${l.ordini}</td>
-          <td>${input(l.valore, `cvSalvaVoce('${escapeHtml(l.voce)}', this.value)`, `Costo a pezzo ${l.nome}`)}</td>
-          <td>${l.valore == null ? cvDaImpostare : ''}</td></tr>`).join('')}</tbody>
       </table></div>`)}
 
     ${sez('Imballaggio e spedizione', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `

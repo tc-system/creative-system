@@ -1966,6 +1966,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
   const mod = order?.orderModule || { rows: [], acconto: '' };
   AppState.formModuleRows    = mod.rows.map(r => ({...r}));
   AppState.formModuleAcconto = mod.acconto || '';
+  AppState.formCostoEsterne  = mod.costoEsterne ?? '';
   AppState.formModuleCount   = AppState.formModuleRows.reduce((m, r) => Math.max(m, modGroup(r)), 0) + 1;
   AppState.formModuleClosed  = [];
   AppState.formPrevGroups    = prevGroupsOf(AppState.formModuleRows);
@@ -2410,7 +2411,12 @@ function ofLavTipiHtml() {
       </div>`;
   };
   if (AppState.formLavNeutro) return '';
-  return group('interne', 'INTERNA', AppState.formLavInterna) + group('esterne', 'ESTERNA', AppState.formLavEsterna);
+  // Costo della lavorazione esterna: diverso ogni volta, si scrive sull'ordine (conta nel margine)
+  const costo = AppState.formLavEsterna ? `
+      <label class="of-lav-costo" for="of-costo-esterne"><span>Costo lavorazione esterna</span>
+        <span class="of-money-input small"><span>€</span><input id="of-costo-esterne" type="number" step="0.01" min="0" inputmode="decimal"
+          value="${escapeHtml(String(AppState.formCostoEsterne ?? ''))}" placeholder="0,00" oninput="AppState.formCostoEsterne = this.value"></span></label>` : '';
+  return group('interne', 'INTERNA', AppState.formLavInterna) + group('esterne', 'ESTERNA', AppState.formLavEsterna) + costo;
 }
 function ofToggleLavTipo(kind, id, on) {
   const sel = AppState.formLavTipi[kind];
@@ -3180,6 +3186,8 @@ async function submitOrderForm(opts = {}) {
       descrizione: ofUpper((document.getElementById('of-descrizione')?.value || '').trim()),
       lavInterne: AppState.formLavInterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.interne] : [],
       lavEsterne: AppState.formLavEsterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.esterne] : [],
+      ...(AppState.formLavEsterna && !AppState.formLavNeutro && String(AppState.formCostoEsterne ?? '').trim() !== ''
+            && !isNaN(parseFloat(AppState.formCostoEsterne)) ? { costoEsterne: Math.round(parseFloat(AppState.formCostoEsterne) * 100) / 100 } : {}),
       bozza },
   };
   // Cliente collegato solo se il nome scritto è ancora quello del cliente scelto

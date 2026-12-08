@@ -6,7 +6,7 @@
 --   • Prodotti: costo del prodotto in anagrafica (le righe Shopify non sono collegate: da impostare)
 --   • Operatore: pezzi × secondi a pezzo della tipologia × manodopera (€/h)
 --   • Materiale DTF: metri misurati dei file × €/m
---   • Lavorazioni esterne: € a pezzo (costi_vivi "lav:<id>")
+--   • Lavorazioni esterne: costo scritto sul modulo d'ordine (order_module.costoEsterne)
 --   • Imballaggio e spedizione: fascia per numero di pezzi (spedizione solo se parte col corriere)
 --   • Commissioni: Shopify Payments e PayPal (% + fisso sul lordo), rappresentante del cliente (% sul netto)
 --   • IVA: aliquota unica; gestionale = importo IVA esclusa, Shopify = totale IVA compresa
@@ -194,6 +194,8 @@ alter table clients add column if not exists rappresentante_id uuid references r
 alter table shopify_orders add column if not exists pagamento text;
 
 insert into costi_vivi (voce, valore) values ('iva', 22) on conflict (voce) do nothing;
+-- (2026-12-08) le lavorazioni esterne non hanno più un costo a pezzo: si scrive sull'ordine
+delete from costi_vivi where voce like 'lav:%';
 
 create or replace function _tc_cv(p_voce text)
 returns numeric stable language sql security definer set search_path = public as $$
@@ -292,19 +294,12 @@ begin
     if coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro'; else v_dtf := v_metri * v_dtf_m; end if;
   end if;
 
-  -- Lavorazioni esterne: pezzi delle righe con quella lavorazione, o tutti se è dell'intero ordine
-  for l in
-    select x->>'id' id, x->>'nome' nome,
-           greatest(
-             (select coalesce(sum(_tc_num(y->>'qnt')), 0) from jsonb_array_elements(v_rows) y where y->>'esterna' = x->>'id'),
-             case when o.lavorazione_esterna and coalesce(o.order_module->'lavEsterne', '[]'::jsonb) ? (x->>'id') then v_pezzi else 0 end) pezzi,
-           (select c.valore from costi_vivi c where c.voce = 'lav:' || (x->>'id')) valore
-      from jsonb_array_elements(coalesce((select value from app_settings where key = 'lavorazioni_esterne'), '[]'::jsonb)) x
-  loop
-    continue when l.pezzi <= 0;
-    if l.valore is null then v_manca := v_manca || ('Lavorazione ' || l.nome || ': costo a pezzo');
-    else v_lav := v_lav + l.pezzi * l.valore; end if;
-  end loop;
+  -- Lavorazioni esterne: costo scritto sul modulo d'ordine (order_module.costoEsterne), diverso ogni volta
+  if not v_neutro and (o.lavorazione_esterna
+      or exists (select 1 from jsonb_array_elements(v_rows) y where coalesce(y->>'esterna', '') <> '')) then
+    if coalesce(o.order_module->>'costoEsterne', '') = '' then v_manca := v_manca || text 'Lavorazione esterna: costo sul modulo d''ordine';
+    else v_lav := _tc_num(o.order_module->>'costoEsterne'); end if;
+  end if;
 
   -- Ricavo: importo dell'ordine (IVA esclusa), altrimenti la somma delle righe
   v_netto := case when coalesce(o.importo, 0) > 0 then o.importo else
@@ -451,7 +446,7 @@ begin
   return jsonb_build_object('success', true,
     'costo_ora', (select value from app_settings where key = 'costo_ora'),
     'dtf_costo_m', round(_tc_dtf_costo_m(), 4),
-    'valori', coalesce((select jsonb_object_agg(voce, valore) from costi_vivi where voce not like 'lav:%'), '{}'::jsonb),
+    'valori', coalesce((select jsonb_object_agg(voce, valore) from costi_vivi), '{}'::jsonb),
     'tipologie', coalesce((
       with titoli as (
         select r->>'titolo' titolo, max(r->>'tipo') tipo from shopify_orders s, jsonb_array_elements(s.righe) r
@@ -474,14 +469,6 @@ begin
       select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale,
                'clienti', (select count(*) from clients c where c.rappresentante_id = r.id)) order by r.nome)
         from rappresentanti r), '[]'::jsonb),
-    'lavorazioni', coalesce((
-      select jsonb_agg(jsonb_build_object('voce', 'lav:' || (x->>'id'), 'id', x->>'id', 'nome', x->>'nome',
-               'valore', (select c.valore from costi_vivi c where c.voce = 'lav:' || (x->>'id')),
-               'ordini', (select count(*) from orders o where o.deleted_at is null and o.created_at > now() - interval '90 days'
-                            and (exists (select 1 from jsonb_array_elements(coalesce(o.order_module->'rows', '[]')) r where r->>'esterna' = x->>'id')
-                              or coalesce(o.order_module->'lavEsterne', '[]') ? (x->>'id'))))
-               order by x->>'nome')
-        from jsonb_array_elements(coalesce((select value from app_settings where key = 'lavorazioni_esterne'), '[]'::jsonb)) x), '[]'::jsonb),
     'prodotti_senza_costo', coalesce((
       select jsonb_agg(jsonb_build_object('id', p.id, 'nome', coalesce(nullif(p.descrizione, ''), p.codice), 'codice', p.codice)
                        order by coalesce(nullif(p.descrizione, ''), p.codice))
