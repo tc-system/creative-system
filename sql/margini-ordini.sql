@@ -41,13 +41,16 @@ end $$;
 create or replace function _tc_radice(w text) returns text immutable language sql as $$
   select case when length(w) > 4 then regexp_replace(w, '[aeiouàèéìòù]+$', '') else w end;
 $$;
+-- Senza trattini dentro le parole: «t-shirt» e «tshirt» sono la stessa parola
 create or replace function _tc_parole(t text) returns text[] immutable language sql as $$
-  select coalesce(array_agg(_tc_radice(x)), '{}') from unnest(regexp_split_to_array(lower(coalesce(t, '')), '[^a-z0-9àèéìòù-]+')) x
-   where x not in ('', '-');
+  select coalesce(array_agg(_tc_radice(x)), '{}') from unnest(regexp_split_to_array(lower(replace(coalesce(t, ''), '-', '')), '[^a-z0-9àèéìòù]+')) x
+   where x <> '';
 $$;
 
 -- Parole del nome della tipologia, calcolate una volta sola
 alter table product_categories add column if not exists parole text[] generated always as (_tc_parole(nome)) stored;
+-- Parole delle tipologie ricalcolate se la regola delle parole è cambiata
+update product_categories set nome = nome where parole is distinct from _tc_parole(nome);
 
 -- Tipologia di un titolo: la prima parola del titolo è la prima del nome della tipologia;
 -- vince quella con tutte le parole nel titolo e, a pari merito, quella più precisa
