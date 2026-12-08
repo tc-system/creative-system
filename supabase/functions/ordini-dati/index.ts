@@ -111,7 +111,7 @@ async function scriviTelefono(db: SupabaseClient, o: Row, telefono: string) {
 }
 
 // Civico che manca nella spedizione ma c'è nella fatturazione (stessa via): scritto su Shopify.
-// Restituisce l'ordine con la via nuova, o null se non c'era niente da prendere.
+// Restituisce l'ordine con la via com'è ora su Shopify (null se non è più da spedire).
 const CIVICO = 'Manca il numero civico';
 async function civicoDallaFatturazione(db: SupabaseClient, o: Row, registro: string[]) {
   const { store, token } = await negozio(db, o.store_id);
@@ -119,7 +119,9 @@ async function civicoDallaFatturazione(db: SupabaseClient, o: Row, registro: str
   const a = order?.shippingAddress;
   if (!order || !a || order.cancelledAt || order.displayFulfillmentStatus !== 'UNFULFILLED') return null;
   const nuova = civicoDaFatturazione(a, order.billingAddress);
-  if (!nuova) return null;
+  // Niente da prendere: si usa comunque la via letta adesso da Shopify (un altro giro o una persona
+  // può averla già sistemata, e il database non lo sa ancora: senza questo partiva la mail lo stesso)
+  if (!nuova) return { ...o, indirizzo: { ...o.indirizzo, via: [a.address1, a.address2].filter(Boolean).join(', ') } };
   const scritta = await aggiornaSpedizione(store, token, o, a, { address1: nuova });
   const dopo = (await shopify(store, token, LEGGI, { id: o.shopify_id })).order?.shippingAddress;
   if (dopo?.address1 !== scritta) throw new Error(`Shopify non ha preso il civico: ora c'è "${dopo?.address1 || ''}"`);
