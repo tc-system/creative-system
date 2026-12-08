@@ -1251,7 +1251,14 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 .marg-table th, .marg-table td { padding-left: 10px; padding-right: 10px; }
 .marg-table td:first-child { min-width: 200px; max-width: 280px; }
 
-/* Costi vivi e Margini: la tabella scorre dentro il riquadro e l'intestazione resta sempre visibile */
-.cv-scroll { max-height: 70vh; overflow: auto; }
-.cv-scroll thead th { position: sticky; top: 0; z-index: 2;
+/* Costi vivi e Margini: l'intestazione delle tabelle resta sotto la barra in alto mentre la pagina scorre.
+   overflow: clip (non hidden) sul riquadro, altrimenti l'intestazione non può restare ferma */
+.page-card.cv-card { overflow: clip; }
+.cv-scroll { overflow: visible; }
+.cv-scroll thead th { position: sticky; top: var(--toolbar-h, 0px); z-index: 2;
   background-color: var(--surface, #fff); background-image: linear-gradient(var(--bg-secondary), var(--bg-secondary)); }
+/* Testi e elenchi allineati alle colonne delle tabelle; i numeri non vanno a capo */
+.cv-card > .tempi-h3, .cv-card > .tempi-senza, .cv-card > p, .cv-card > .ctrl-skill-people, .cv-card > .tempi-totale,
+.cv-card > .tempi-foot, .cv-card > .empty-list { margin-left: 16px; margin-right: 16px; }
+.cv-card .tempi-senza li > span:last-child { white-space: nowrap; flex: none; }
+.cv-card > .tempi-senza:last-child, .cv-card > p:last-child { margin-bottom: 16px; }
