@@ -2268,7 +2268,7 @@ function renderCostiVivi() {
       <div class="cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th><th>DTF a pezzo (cm)</th><th>Costo a pezzo €</th><th>Titoli Shopify che iniziano con</th></tr></thead>
         <tbody>${tip.map(t => `<tr>
-          <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
+          <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">operatore ${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
           <td>${t.prodotti || '<span class="ctrl-cell-sub">—</span>'}</td>
           <td>${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}</td>
           <td>${input(t.dtf_cm, `cvSalvaTipologia('${t.id}', 'dtf_cm', this.value)`, `Centimetri di DTF a pezzo ${t.nome}`)}</td>
