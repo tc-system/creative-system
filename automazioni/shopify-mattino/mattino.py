@@ -1157,10 +1157,7 @@ def giro(args, applica, reg):
     dati = dati_gestionale()
     if fascia and args.negozio:   # rigenerazione di un negozio solo: gli altri (e i loro fogli DTF sul NAS) non si toccano
         dati['negozi'] = [n for n in dati['negozi'] if n['id'] in args.negozio]
-    # Weekend, festivi e chiusure del Planner: il giorno del rientro fa tutto in un'unica sessione
-    if not dati['lavorativo'] and not fascia:
-        reg.scrivi(f"{oggi} giorno non lavorativo ({dati.get('motivo')}): nessun giro")
-        return 0, 'saltato', {'motivo': dati.get('motivo')}
+    # Il giro si fa TUTTI i giorni, anche weekend e festivi (decisione utente 2026-12-08)
     cartella.mkdir(parents=True, exist_ok=True)
     if args.libreria_remota:
         try:
