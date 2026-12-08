@@ -2088,8 +2088,7 @@ const cvSalvaDtf = (key, v) => cvSalva(() => TCFactory.setSetting(key, cvNum(v) 
 // Tipologie = categorie dei prodotti
 function cvSalvaTipologia(id, campo, v) {
   let val = v;
-  if (campo === 'inizia_con') val = String(v).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-  else if (campo === 'secondi_pezzo') { val = cvNum(v); if (val != null) val = Math.round(val); if (val > 36000) { showToast('Al massimo 36.000 secondi', 'error'); return loadCostiVivi(); } }
+  if (campo === 'secondi_pezzo') { val = cvNum(v); if (val != null) val = Math.round(val); if (val > 36000) { showToast('Al massimo 36.000 secondi', 'error'); return loadCostiVivi(); } }
   else val = cvNum(v);
   return cvSalva(async () => cvFail(await supabaseClient.from('product_categories').update({ [campo]: val }).eq('id', id)), 'Tipologia salvata');
 }
@@ -2097,7 +2096,7 @@ async function cvAggiungiTipologia() {
   const nome = (await uiPrompt('Nome della tipologia', { placeholder: 'es. BANDIERE', ok: 'Aggiungi' }))?.trim().toUpperCase();
   if (!nome) return;
   cvSalva(async () => {
-    const { error } = await supabaseClient.from('product_categories').insert({ nome, inizia_con: [nome.toLowerCase()] });
+    const { error } = await supabaseClient.from('product_categories').insert({ nome });
     if (error) throw error.code === '23505' ? new Error('Esiste già una tipologia con questo nome') : Ctrl._fail(error);
   }, 'Tipologia aggiunta');
 }
@@ -2266,18 +2265,16 @@ function renderCostiVivi() {
 
     ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Solo la manodopera: secondi per lavorare 1 pezzo × costo orario', `
       <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th><th>Titoli Shopify che iniziano con</th></tr></thead>
+        <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th></tr></thead>
         <tbody>${tip.map(t => `<tr>
           <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">operatore ${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
           <td>${t.prodotti || '<span class="ctrl-cell-sub">—</span>'}</td>
-          <td>${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}</td>
-          <td><input class="form-input" value="${escapeHtml((t.inizia_con || []).join(', '))}" aria-label="Titoli Shopify ${escapeHtml(t.nome)}"
-            onchange="cvSalvaTipologia('${t.id}', 'inizia_con', this.value)"></td></tr>`).join('')}</tbody>
+          <td>${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}</td></tr>`).join('')}</tbody>
       </table></div>
       <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiTipologia()">${Icons.plus(14)} Aggiungi tipologia</button>
-        <span class="ctrl-cell-sub">Titoli Shopify: dicono a quale tipologia appartiene un prodotto del sito (es. «calzini» per «Calzini - Santo Silvio»).</span></div>
+        <span class="ctrl-cell-sub">I prodotti dei siti prendono la tipologia dal loro nome (es. «Calzino - Faccia» → CALZE).</span></div>
       ${d.shopify_senza_tipologia.length ? `
-        <h3 class="tempi-h3">Prodotti Shopify senza tipologia <span class="ctrl-cell-sub">· ultimi 60 giorni: aggiungi l'inizio del titolo a una tipologia</span></h3>
+        <h3 class="tempi-h3">Prodotti dei siti senza tipologia <span class="ctrl-cell-sub">· ultimi 60 giorni: il nome non comincia con quello di una tipologia</span></h3>
         <ul class="tempi-senza">${d.shopify_senza_tipologia.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.pezzi} pz</span></li>`).join('')}</ul>` : ''}`)}
 
     ${sez('DTF', 0, `Materiali del rotolo: ${Number(d.dtf_costo_m) > 0 ? `<strong>${consEuro(d.dtf_costo_m)} al metro</strong>` : cvDaImpostare} · × i metri dei DTF dell'ordine`, `
@@ -4472,7 +4469,7 @@ const CtrlTempi = { categorie: null, prova: null, error: null };
 async function loadTempiLavorazione() {
   try {
     const [cat, prova] = await Promise.all([
-      supabaseClient.from('product_categories').select('id, nome, secondi_pezzo, inizia_con').order('nome'),
+      supabaseClient.from('product_categories').select('id, nome, secondi_pezzo').order('nome'),
       Ctrl._rpc('tc_tempi_test'),
     ]);
     if (cat.error) throw Ctrl._fail(cat.error);
@@ -4511,11 +4508,11 @@ function renderTempiLavorazione() {
   });
   const ordini = Object.values(perOrdine).sort((a, b) => b.at.localeCompare(a.at));
 
-  // Tipologie coi titoli Shopify: i tempi si impostano in Costi vivi
-  const conTitoli = cats.filter(c => (c.inizia_con || []).length);
+  // Tipologie col tempo: si impostano in Costi vivi
+  const conTitoli = cats.filter(c => c.secondi_pezzo != null);
   const righe = conTitoli.map(c => `
-    <tr><td><strong>${escapeHtml(c.nome)}</strong></td><td>${escapeHtml(c.inizia_con.join(', '))}</td>
-      <td class="tempi-capo">${c.secondi_pezzo == null ? cvDaImpostare : tempiFmtSec(c.secondi_pezzo)}</td></tr>`).join('');
+    <tr><td><strong>${escapeHtml(c.nome)}</strong></td>
+      <td class="tempi-capo">${tempiFmtSec(c.secondi_pezzo)}</td></tr>`).join('');
 
   // Confronto per categoria: solo i lotti con capi di una categoria sola
   const perCat = {};
@@ -4532,9 +4529,9 @@ function renderTempiLavorazione() {
   return `
     <section class="glass-card page-card ctrl-group">
       <div class="page-card-head"><h2>Tempi per tipologia</h2><span class="table-count">${conTitoli.length}</span>
-        <span class="ctrl-group-hint">Un prodotto Shopify è della tipologia se il titolo inizia con una delle parole</span></div>
+        <span class="ctrl-group-hint">Un prodotto dei siti prende la tipologia dal suo nome</span></div>
       <div class="table-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Tipologia</th><th>Il titolo inizia con</th><th>A pezzo</th></tr></thead>
+        <thead><tr><th>Tipologia</th><th>A pezzo</th></tr></thead>
         <tbody>${righe}</tbody>
       </table></div>
       <div class="tempi-foot"><button class="ctrl-btn" onclick="setControlView('costivivi')">Imposta in Costi vivi → Tipologie</button>

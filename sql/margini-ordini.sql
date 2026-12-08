@@ -12,35 +12,22 @@
 --   • IVA: aliquota unica; gestionale = importo IVA esclusa, Shopify = totale IVA compresa
 --
 -- Tipologie = categorie dei prodotti (product_categories): SOLO i secondi di lavorazione a pezzo.
--- Le parole "il titolo inizia con" dicono la tipologia delle righe Shopify e sostituiscono tempi_categorie
--- anche nella stima dei lotti di lavorazione.
+-- La tipologia di una riga Shopify si legge dal nome del prodotto (es. «Calzino - Faccia» → CALZE),
+-- anche nella stima dei lotti di lavorazione (prima c'era tempi_categorie).
 --
 -- Richiede costi-vivi.sql e tempi-lavorazione.sql. Si può rieseguire.
 -- ════════════════════════════════════════════════════════
 
 -- ─────────────────────────────────────────────
--- 1. Tipologie: secondi di lavorazione a pezzo e parole del titolo Shopify
+-- 1. Tipologie: secondi di lavorazione a pezzo
 -- ─────────────────────────────────────────────
 
 alter table product_categories add column if not exists secondi_pezzo int check (secondi_pezzo is null or secondi_pezzo between 0 and 36000);
-alter table product_categories add column if not exists inizia_con text[] not null default '{}';
-
--- Una volta sola: i tempi dei titoli Shopify (tempi_categorie) passano alle tipologie
-do $$
-declare m record;
-begin
-  if exists (select 1 from product_categories where cardinality(inizia_con) > 0 or secondi_pezzo is not null) then return; end if;
-  for m in select * from (values ('Calzini', 'CALZE'), ('T-shirt', 'T-SHIRT'), ('Felpa', 'FELPE CAPPUCCIO'), ('Pantalone', 'PANTALONI')) v(da, a) loop
-    update product_categories pc set inizia_con = t.inizia_con, secondi_pezzo = t.secondi * t.stampe
-      from tempi_categorie t where t.nome = m.da and upper(pc.nome) = m.a;
-  end loop;
-end $$;
-
--- Tipologia di un titolo: quella con la parola più lunga che corrisponde all'inizio del titolo
--- (2026-12-08) la tipologia ha solo il tempo: niente costo a pezzo né DTF a pezzo
+-- (2026-12-08) la tipologia ha solo il tempo: niente costo a pezzo, DTF a pezzo né parole del titolo
 drop function if exists _tc_categoria_tempo(text);
 alter table product_categories drop column if exists costo_pezzo;
 alter table product_categories drop column if exists dtf_cm;
+alter table product_categories drop column if exists inizia_con;
 do $$ begin
   if exists (select 1 from pg_attribute a join pg_type t on t.typrelid = a.attrelid where t.typname = 'tc_tipologia' and a.attname = 'dtf_cm') then
     drop type tc_tipologia;
@@ -50,14 +37,47 @@ do $$ begin
   end if;
 end $$;
 
+-- Radice di una parola: senza le vocali finali, così singolare e plurale coincidono (calzino/calze → calz…, felpa/felpe → felp)
+create or replace function _tc_radice(w text) returns text immutable language sql as $$
+  select case when length(w) > 4 then regexp_replace(w, '[aeiouàèéìòù]+$', '') else w end;
+$$;
+create or replace function _tc_parole(t text) returns text[] immutable language sql as $$
+  select coalesce(array_agg(_tc_radice(x)), '{}') from unnest(regexp_split_to_array(lower(coalesce(t, '')), '[^a-z0-9àèéìòù-]+')) x
+   where x not in ('', '-');
+$$;
+
+-- Parole del nome della tipologia, calcolate una volta sola
+alter table product_categories add column if not exists parole text[] generated always as (_tc_parole(nome)) stored;
+
+-- Tipologia di un titolo: la prima parola del titolo è la prima del nome della tipologia;
+-- vince quella con tutte le parole nel titolo e, a pari merito, quella più precisa
+-- (es. «T-shirt Donna - …» → T-SHIRT DONNA, «T-shirt - …» → T-SHIRT)
 create function _tc_categoria_tempo(p_titolo text)
-returns tc_tipologia stable language sql security definer set search_path = public as $$
-  select c.id, c.nome, c.secondi_pezzo, 1
-    from product_categories c,
-         lateral (select max(length(trim(p))) l from unnest(c.inizia_con) p
-                   where trim(p) <> '' and lower(trim(coalesce(p_titolo, ''))) like lower(trim(p)) || '%') w
-   where w.l is not null
-   order by w.l desc, c.nome limit 1;
+returns tc_tipologia stable language plpgsql security definer set search_path = public as $$
+declare
+  tw text[] := _tc_parole(p_titolo); c record; w text; x text; tr int; le int; pieno boolean; preso boolean;
+  b_id uuid; b_nome text; b_sec int; b_pieno boolean := false; b_le int := -1; b_n int := 0;
+begin
+  if cardinality(tw) = 0 then return null; end if;
+  for c in select id, nome, secondi_pezzo, parole from product_categories where cardinality(parole) > 0 order by nome loop
+    continue when not (tw[1] = c.parole[1] or (length(c.parole[1]) >= 4 and left(tw[1], length(c.parole[1])) = c.parole[1]));
+    tr := 0; le := 0;
+    foreach w in array c.parole loop
+      preso := false;
+      foreach x in array tw loop
+        if x = w or (length(w) >= 4 and left(x, length(w)) = w) then preso := true; exit; end if;
+      end loop;
+      if preso then tr := tr + 1; le := le + length(w); end if;
+    end loop;
+    pieno := tr = cardinality(c.parole);
+    if b_id is null or (pieno and not b_pieno)
+       or (pieno = b_pieno and (le > b_le or (le = b_le and cardinality(c.parole) < b_n))) then
+      b_id := c.id; b_nome := c.nome; b_sec := c.secondi_pezzo; b_pieno := pieno; b_le := le; b_n := cardinality(c.parole);
+    end if;
+  end loop;
+  if b_id is null then return null; end if;
+  return row(b_id, b_nome, b_sec, 1)::tc_tipologia;
+end;
 $$;
 
 -- Cambiate le tipologie: si ricalcolano i lotti di lavorazione aperti
@@ -352,7 +372,7 @@ begin
     'dtf_costo_m', round(_tc_dtf_costo_m(), 4),
     'valori', coalesce((select jsonb_object_agg(voce, valore) from costi_vivi where voce not like 'lav:%'), '{}'::jsonb),
     'tipologie', coalesce((
-      select jsonb_agg(jsonb_build_object('id', c.id, 'nome', c.nome, 'inizia_con', c.inizia_con, 'secondi_pezzo', c.secondi_pezzo,
+      select jsonb_agg(jsonb_build_object('id', c.id, 'nome', c.nome, 'secondi_pezzo', c.secondi_pezzo,
                'prodotti', (select count(*) from products p where p.categoria_id = c.id and coalesce(p.attivo, true)))
              order by c.nome) from product_categories c), '[]'::jsonb),
     'shopify_senza_tipologia', coalesce((
