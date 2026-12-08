@@ -1262,3 +1262,18 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 .cv-card > .tempi-foot, .cv-card > .empty-list { margin-left: 16px; margin-right: 16px; }
 .cv-card .tempi-senza li > span:last-child { white-space: nowrap; flex: none; }
 .cv-card > .tempi-senza:last-child, .cv-card > p:last-child { margin-bottom: 16px; }
+
+/* Tipologie di prodotto: riquadri su più colonne, in rosso quelli senza tempo */
+.cv-tip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin: 6px 16px 0; }
+.cv-tip { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 4px 12px; align-items: center;
+  padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, #64748B 7%, var(--surface, #fff));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
+.cv-tip-testa { display: flex; flex-direction: column; min-width: 0; }
+.cv-tip-testa strong { font-size: 0.88rem; overflow-wrap: anywhere; }
+.cv-tip-testa span, .cv-tip-costo { font-size: 0.74rem; color: var(--text-muted); }
+.cv-tip-costo { grid-column: 1 / -1; }
+.cv-tip-sec { grid-row: 1; grid-column: 2; display: flex; align-items: center; gap: 6px; font-size: 0.76rem; color: var(--text-muted); }
+.cv-tip-sec .tempi-num { width: 72px; text-align: right; font-weight: 700; }
+.cv-tip.is-manca { background: color-mix(in srgb, #DC2626 9%, var(--surface, #fff)); }
+.cv-tip.is-manca strong, .cv-tip.is-manca .cv-tip-costo { color: #B91C1C; }
+.cv-tip.is-manca .tempi-num { background: var(--surface, #fff); box-shadow: inset 0 0 0 1.5px #FCA5A5; }

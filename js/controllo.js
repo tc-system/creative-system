@@ -2264,13 +2264,14 @@ function renderCostiVivi() {
       </table></div>`)}
 
     ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Solo la manodopera: secondi per lavorare 1 pezzo × costo orario', `
-      <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th></tr></thead>
-        <tbody>${tip.map(t => `<tr>
-          <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">operatore ${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
-          <td>${t.prodotti || '<span class="ctrl-cell-sub">—</span>'}</td>
-          <td>${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}</td></tr>`).join('')}</tbody>
-      </table></div>
+      <div class="cv-tip-grid">${tip.map(t => {
+        const manca = t.secondi_pezzo == null;
+        return `<div class="cv-tip ${manca ? 'is-manca' : ''}">
+          <div class="cv-tip-testa"><strong>${escapeHtml(t.nome)}</strong><span>${t.prodotti ? `${t.prodotti} prodott${t.prodotti === 1 ? 'o' : 'i'}` : 'nessun prodotto'}</span></div>
+          <label class="cv-tip-sec">${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}<span>sec</span></label>
+          <div class="cv-tip-costo">${manca ? 'Tempo da impostare' : `operatore ${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo`}</div>
+        </div>`;
+      }).join('')}</div>
       <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiTipologia()">${Icons.plus(14)} Aggiungi tipologia</button>
         <span class="ctrl-cell-sub">I prodotti dei siti prendono la tipologia dal loro nome (es. «Calzino - Faccia» → CALZE).</span></div>
       ${d.shopify_senza_tipologia.length ? `
