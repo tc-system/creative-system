@@ -256,8 +256,8 @@ const TCFactory = {
   // Evasione: lavorazione chiusa con tutti gli obbligatori, non ancora evasi
   getEvasioneOrders()       { return this.getOrders().filter(o => !o.deletedAt && !o.archived && !this.isBozza(o) && !Pulsanti.isEvaso(o)
                                 && (this.isNeutro(o) || (Pulsanti.chiusa(o) && Pulsanti.obbligatoriOk(o)))); },
-  // Da riscuotere: evasi ma NON ancora pagati (il promemoria "hai spedito senza farti pagare")
-  getDaRiscuotereOrders()   { return this.getOrders().filter(o => !o.deletedAt && !o.archived && Pulsanti.isEvaso(o) && !o.paymentDone); },
+  // Da riscuotere: in archivio (evasi o archiviati col tasto Archivia) ma NON ancora pagati
+  getDaRiscuotereOrders()   { return this.getOrders().filter(o => !o.deletedAt && (o.archived || Pulsanti.isEvaso(o)) && !o.paymentDone); },
   // Archivio: solo quando ENTRAMBI evaso E pagato
   getArchivedOrders()       { return this.getOrders().filter(o => !o.deletedAt && o.archived); },
   getTrashedOrders()        { return this.getOrders().filter(o => !!o.deletedAt); },

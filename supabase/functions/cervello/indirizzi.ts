@@ -8,6 +8,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
+import { righeIndirizzo, soloCivico } from '../_shared/ordini-dati.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -75,7 +76,7 @@ async function shopify(store: Store, token: string, query: string, variables: Ro
 }
 
 const LEGGI = `query($id: ID!) { order(id: $id) { displayFulfillmentStatus cancelledAt tags
-  shippingAddress { firstName lastName company phone address2 city zip provinceCode countryCodeV2 } } }`;
+  shippingAddress { firstName lastName company phone address1 address2 city zip provinceCode countryCodeV2 } } }`;
 const AGGIORNA = `mutation($input: OrderInput!) { orderUpdate(input: $input) { userErrors { field message } } }`;
 
 async function applica(db: SupabaseClient, t: Row) {
@@ -101,14 +102,24 @@ async function applica(db: SupabaseClient, t: Row) {
   if (blocco) return { blocco };
 
   const n = a.indirizzo_nuovo, ora = order.shippingAddress || {};
+  // Il civico va sempre nella riga 1. Il cliente che manda solo il civico ("15") lo aggiunge alla via dell'ordine;
+  // un vecchio civico nella riga 2 è sostituito da quello nuovo, non tenuto.
+  let riga1 = String(n.via || '').trim();
+  if (n.dal_ordine && soloCivico(riga1)) {
+    const via = String(ora.address1 || '').trim().replace(/[\s,]+$/, '');
+    if (!/[a-z]{2}/i.test(via)) return { blocco: `il cliente ha scritto solo il civico (${riga1}) e nell'ordine manca la via` };
+    if (/\d/.test(via)) return { blocco: `il cliente ha scritto solo il civico (${riga1}) ma la via dell'ordine ha già un numero ("${via}")` };
+    riga1 = `${via} ${riga1}`;
+  }
+  const riga2 = (n.presso || '').trim() || (n.dal_ordine && !soloCivico(ora.address2) ? ora.address2 : '');
   const { orderUpdate } = await shopify(store as Store, token, AGGIORNA, { input: {
     id: ordine.shopify_id,
     shippingAddress: {
       firstName: ora.firstName, lastName: ora.lastName, company: ora.company, phone: n.telefono || ora.phone,
-      address1: n.via.trim(),
+      ...righeIndirizzo(riga1, riga2),
       ...(n.dal_ordine
-        ? { address2: (n.presso || '').trim() || ora.address2 || null, city: ora.city, zip: ora.zip, provinceCode: ora.provinceCode, countryCode: ora.countryCodeV2 }
-        : { address2: (n.presso || '').trim() || null, city: n.citta.trim(), zip: n.cap.trim(),
+        ? { city: ora.city, zip: ora.zip, provinceCode: ora.provinceCode, countryCode: ora.countryCodeV2 }
+        : { city: n.citta.trim(), zip: n.cap.trim(),
             provinceCode: (n.provincia || '').trim().toUpperCase() || null, countryCode: n.paese.toUpperCase() }),
     },
   } });

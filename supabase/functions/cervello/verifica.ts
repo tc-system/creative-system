@@ -177,3 +177,31 @@ export async function verificaTask(db: SupabaseClient, client: Anthropic, consum
   const risultati = await Promise.all(lista.slice(0, n).map((id: string) => verificaUno(db, client, consumo, negozi, id, prova, modello)));
   return { risultati, altri: lista.length > n };
 }
+
+// Mail dei doppioni (richiesta utente 2026-12-08): il cliente scrive due volte la stessa cosa, il
+// secondo task si chiude come doppione e la risposta parte dall'altra conversazione. La mail del
+// doppione resterebbe in arrivo senza risposta: quando il task originale è chiuso e al cliente è
+// arrivata una nostra mail dopo, si archivia (solo una volta: se qualcuno la rimette in arrivo resta lì).
+export async function archiviaDoppioni(db: SupabaseClient) {
+  const da = new Date(Date.now() - 30 * 86400_000).toISOString();
+  const { data: ver } = await db.from('task_verifiche').select('task_id, doppione_di')
+    .eq('esito', 'doppione').eq('chiuso', true).eq('prova', false).not('doppione_di', 'is', null).gt('at', da);
+  for (const v of ver || []) {
+    const { data: t } = await db.from('tasks').select('id, stato, mail_id, analisi').eq('id', v.task_id).maybeSingle();
+    if (!t?.mail_id || t.stato !== 'completato' || t.analisi?.doppione_archiviato) continue;
+    const { data: orig } = await db.from('tasks').select('stato').eq('id', v.doppione_di).maybeSingle();
+    if (orig?.stato !== 'completato') continue;
+    const { data: mail } = await db.from('mail_messaggi').select('casella_id, da_email, ricevuto_at, filo').eq('id', t.mail_id).maybeSingle();
+    const cliente = (mail?.da_email || '').toLowerCase();
+    if (!mail || !/^[^\s,()*%"\\]+@[^\s,()*%"\\]+$/.test(cliente)) continue;
+    const { data: risposta } = await db.from('mail_messaggi').select('ricevuto_at').eq('casella_id', mail.casella_id)
+      .eq('direzione', 'out').ilike('a', `%${cliente}%`).gt('ricevuto_at', mail.ricevuto_at).order('ricevuto_at').limit(1);
+    if (!risposta?.length) continue;
+    // Le mail del cliente in quella conversazione fino alla risposta; quelle arrivate dopo restano
+    const q = db.from('mail_messaggi').update({ cartella_voluta: 'archivio' }).eq('casella_id', mail.casella_id)
+      .eq('direzione', 'in').eq('cartella', 'inbox').is('cartella_voluta', null).lte('ricevuto_at', risposta[0].ricevuto_at);
+    const { error } = await (mail.filo ? q.eq('filo', mail.filo) : q.eq('id', t.mail_id));
+    if (error) { console.error('Archivio doppione', t.id, error.message); continue; }
+    await db.from('tasks').update({ analisi: { ...t.analisi, doppione_archiviato: true } }).eq('id', t.id);
+  }
+}
