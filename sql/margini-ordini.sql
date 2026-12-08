@@ -324,12 +324,16 @@ begin
   if not found then return null; end if;
 
   for r in
-    select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, m.*
+    select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, x->>'titolo' titolo, m.*
       from jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) x
       left join lateral _tc_categoria_riga(x) m on true
   loop
     v_pezzi := v_pezzi + r.q;
-    if r.id is null then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; continue; end if;
+    if r.id is null then
+      -- «Non si lavora» (scelto a mano, senza tipologia): nessun tempo e nessun avviso
+      if not exists (select 1 from tipologie_titoli where titolo = r.titolo) then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; end if;
+      continue;
+    end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
   end loop;
   -- Le righe Shopify non sono collegate ai prodotti dell'anagrafica: costo dei prodotti e DTF non ancora contati
@@ -442,9 +446,9 @@ begin
       select jsonb_agg(x order by x.pezzi desc) from (
         select r->>'titolo' titolo, sum(greatest(1, coalesce(_tc_num(r->>'qnt'), 1))) pezzi
           from shopify_orders s, jsonb_array_elements(s.righe) r
-         where s.creato_at > now() - interval '60 days' and s.annullato_at is null
-           and _tc_categoria_riga(r) is null
-         group by 1 order by 2 desc limit 40) x), '[]'::jsonb),
+         where s.creato_at > now() - interval '90 days' and s.annullato_at is null and coalesce(r->>'titolo', '') <> ''
+           and _tc_categoria_riga(r) is null and not exists (select 1 from tipologie_titoli t where t.titolo = r->>'titolo')
+         group by 1 order by 2 desc limit 200) x), '[]'::jsonb),
     'fasce', coalesce((select jsonb_agg(to_jsonb(f) order by f.fino_a_pezzi) from costi_spedizione f), '[]'::jsonb),
     'rappresentanti', coalesce((
       select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale,

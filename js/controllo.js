@@ -2221,6 +2221,14 @@ function cvTipAutomatica(i) {
   cvTipAzione(async () => cvFail(await supabaseClient.from('tipologie_titoli').delete().eq('titolo', x.titolo)), 'Tipologia di nuovo automatica');
 }
 
+// Prodotto dei siti senza tipologia: la si sceglie dall'elenco (o «Non si lavora»)
+function cvAssegnaSito(i, v) {
+  const x = CtrlVivi.dati?.shopify_senza_tipologia?.[i]; if (!x) return;
+  const cat = v === 'nessuna' ? null : v;
+  cvSalva(async () => cvFail(await supabaseClient.from('tipologie_titoli').upsert({ titolo: x.titolo, categoria_id: cat, updated_at: new Date().toISOString(), updated_by: Ctrl._me() })),
+    cat ? `${x.titolo} → ${cvTipNome(cat)}` : `${x.titolo}: non si lavora`);
+}
+
 // Imballaggio e spedizione per fasce di pezzi
 const cvSalvaFascia = (id, campo, v) => {
   const val = campo === 'fino_a_pezzi' ? Math.round(cvNum(v) || 0) : cvNum(v);
@@ -2397,8 +2405,14 @@ function renderCostiVivi() {
       <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiTipologia()">${Icons.plus(14)} Aggiungi tipologia</button>
         <span class="ctrl-cell-sub">I prodotti dei siti prendono la tipologia dal loro nome (es. «Calzino - Faccia» → CALZE).</span></div>
       ${d.shopify_senza_tipologia.length ? `
-        <h3 class="tempi-h3">Prodotti dei siti senza tipologia <span class="ctrl-cell-sub">· ultimi 60 giorni: il nome non comincia con quello di una tipologia</span></h3>
-        <ul class="tempi-senza">${d.shopify_senza_tipologia.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.pezzi} pz</span></li>`).join('')}</ul>` : ''}`)}
+        <h3 class="tempi-h3">Prodotti dei siti senza tipologia <span class="ctrl-cell-sub">· ultimi 90 giorni: scegli la tipologia, o «Non si lavora» per le aggiunte come Stampa Nome</span></h3>
+        <ul class="cv-senza">${d.shopify_senza_tipologia.map((x, i) => `
+          <li><span class="cv-senza-nome">${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.pezzi} pz</span>
+            <select class="form-select cv-tip-sposta" aria-label="Tipologia di ${escapeHtml(x.titolo || '')}" onchange="cvAssegnaSito(${i}, this.value)">
+              <option value="" disabled selected>Tipologia…</option>
+              ${tip.map(t => `<option value="${t.id}">${escapeHtml(t.nome)}</option>`).join('')}
+              <option value="nessuna">Non si lavora</option>
+            </select></li>`).join('')}</ul>` : ''}`)}
 
     ${sez('DTF', 0, `Materiali del rotolo: ${Number(d.dtf_costo_m) > 0 ? `<strong>${consEuro(d.dtf_costo_m)} al metro</strong>` : cvDaImpostare} · × i metri dei DTF dell'ordine`, `
       <div class="cv-scroll"><table class="data-table tempi-table">

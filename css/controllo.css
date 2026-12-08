@@ -1294,3 +1294,10 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 .cv-tip-voce small { font-size: 0.74rem; color: var(--text-muted); }
 .cv-tip-sposta { width: 170px; flex: none; font-size: 0.8rem; padding-top: 6px; padding-bottom: 6px; }
 li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem; }
+
+/* Prodotti dei siti senza tipologia: nome, pezzi e tipologia da scegliere */
+.cv-senza { list-style: none; margin: 0 16px 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 6px 12px; }
+.cv-senza li { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; background: color-mix(in srgb, #64748B 6%, var(--surface, #fff)); font-size: 0.86rem; }
+.cv-senza-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cv-senza .ctrl-cell-sub { white-space: nowrap; flex: none; }
+.cv-senza .cv-tip-sposta { width: 150px; }
