@@ -2391,9 +2391,10 @@ function renderCostiVivi() {
       </table></div>`)}
 
     ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Solo la manodopera: secondi per lavorare 1 pezzo × costo orario', `
-      <div class="cv-tip-grid">${tip.map(t => {
+      <div class="cv-tip-grid">${[...tip].sort((a, b) => (b.nome === 'DA COLLOCARE') - (a.nome === 'DA COLLOCARE')).map(t => {
         const manca = t.secondi_pezzo == null;
-        return `<div class="cv-tip ${manca ? 'is-manca' : ''}">
+        // DA COLLOCARE: i prodotti ancora da mettere nella tipologia giusta, in cima e su tutta la riga
+        return `<div class="cv-tip ${manca ? 'is-manca' : ''} ${t.nome === 'DA COLLOCARE' ? 'is-collocare' : ''}">
           <button type="button" class="cv-tip-testa" onclick="cvApriTipologia('${t.id}')" aria-label="Prodotti di ${escapeHtml(t.nome)}">
             <strong>${escapeHtml(t.nome)}</strong>
             <span>${[t.prodotti ? `${t.prodotti} in anagrafica` : '', t.siti ? `${t.siti} sui siti` : ''].filter(Boolean).join(' · ') || 'nessun prodotto'} ›</span></button>

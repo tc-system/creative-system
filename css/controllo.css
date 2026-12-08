@@ -1265,6 +1265,7 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 
 /* Tipologie di prodotto: riquadri su più colonne, in rosso quelli senza tempo */
 .cv-tip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin: 6px 16px 0; }
+.cv-tip.is-collocare { grid-column: 1 / -1; }
 .cv-tip { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 4px 12px; align-items: center;
   padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, #64748B 7%, var(--surface, #fff));
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
