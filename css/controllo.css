@@ -1250,3 +1250,8 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 .marg-table td:first-child { white-space: normal; min-width: 220px; }
 .marg-table th, .marg-table td { padding-left: 10px; padding-right: 10px; }
 .marg-table td:first-child { min-width: 200px; max-width: 280px; }
+
+/* Costi vivi e Margini: la tabella scorre dentro il riquadro e l'intestazione resta sempre visibile */
+.cv-scroll { max-height: 70vh; overflow: auto; }
+.cv-scroll thead th { position: sticky; top: 0; z-index: 2;
+  background-color: var(--surface, #fff); background-image: linear-gradient(var(--bg-secondary), var(--bg-secondary)); }

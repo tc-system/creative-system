@@ -2179,7 +2179,7 @@ function renderMargini() {
         <div><span>Margine</span><strong>${consEuro(tot.margine)} ${margPct(tot.margine_pct)}</strong></div>
         <div><span>Ordini con costi da impostare</span><strong class="${tot.incompleti ? 'task-late' : ''}">${tot.incompleti}</strong></div>
       </div>
-      <div class="table-scroll"><table class="data-table tempi-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Da completare</th></tr></thead>
         <tbody>${origini.map(o => `<tr><td><strong>${escapeHtml(o.origine)}</strong></td><td>${o.ordini}</td><td>${consEuro(o.ricavo)}</td>
           <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
@@ -2190,7 +2190,7 @@ function renderMargini() {
         <ul class="tempi-senza">${m.mancano.slice(0, 15).map(x => `<li><span>${escapeHtml(x.voce)}</span><span class="ctrl-cell-sub">${x.ordini} ${x.ordini === 1 ? 'ordine' : 'ordini'}</span></li>`).join('')}</ul>
         ${m.mancano.length > 15 ? `<p class="ctrl-cell-sub">E altre ${m.mancano.length - 15} voci, in ordini singoli.</p>` : ''}` : ''}
       ${ordini.length ? `<h3 class="tempi-h3">Ordini del gestionale <span class="ctrl-cell-sub">· per i siti conta il totale del negozio</span></h3>
-      <div class="table-scroll"><table class="data-table tempi-table marg-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table marg-table">
         <thead><tr><th>Ordine</th><th>Ricavo</th><th>Prodotti</th><th>Operatore</th><th>DTF</th><th>Lavorazioni</th><th>Imballo e sped.</th><th>Commissioni</th><th>Costi</th><th>Margine</th></tr></thead>
         <tbody>${ordini.map(o => `
           <tr><td>${o.origine === 'Gestionale' ? `<button type="button" class="marg-link" onclick="margApri('${escapeHtml(o.id)}')"><strong>${escapeHtml(o.nome)}</strong></button>` : `<strong>${escapeHtml(o.nome)}</strong>`}
@@ -2246,14 +2246,14 @@ function renderCostiVivi() {
     </div>
 
     ${sez('Manodopera', 0, 'Costo lordo all\'ora di un dipendente: × il tempo a pezzo delle tipologie', `
-      <div class="table-scroll"><table class="data-table tempi-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Voce</th><th>€ all'ora</th></tr></thead>
         <tbody><tr><td><strong>Manodopera</strong>${d.costo_ora?.nota ? `<div class="ctrl-cell-sub">${escapeHtml(d.costo_ora.nota)}</div>` : ''}</td>
           <td>${input(ora, 'cvSalvaOra(this.value)', 'Manodopera all\'ora')}</td></tr></tbody>
       </table></div>`)}
 
     ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Tempo per stampare 1 pezzo: operatore = pezzi × tempo × manodopera', `
-      <div class="table-scroll"><table class="data-table tempi-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th><th>DTF a pezzo (cm)</th><th>Costo a pezzo €</th><th>Titoli Shopify che iniziano con</th></tr></thead>
         <tbody>${tip.map(t => `<tr>
           <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
@@ -2271,7 +2271,7 @@ function renderCostiVivi() {
         <ul class="tempi-senza">${d.shopify_senza_tipologia.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.pezzi} pz</span></li>`).join('')}</ul>` : ''}`)}
 
     ${sez('DTF', 0, `Materiali del rotolo: ${Number(d.dtf_costo_m) > 0 ? `<strong>${consEuro(d.dtf_costo_m)} al metro</strong>` : cvDaImpostare} · × i metri dei DTF dell'ordine`, `
-      <div class="table-scroll"><table class="data-table tempi-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Materiale</th><th>Prezzo €</th><th>Metri stampati</th><th>€ al metro</th></tr></thead>
         <tbody>${DTF_MATERIALI_CV.map(([nome, eur, m, per]) => {
           const e = parseFloat(set[eur]) || 0, mm = parseFloat(set[m]) || (eur === 'dtf_supporto_eur' ? 100 : 0);
@@ -2284,7 +2284,7 @@ function renderCostiVivi() {
       </table></div>`)}
 
     ${sez('Lavorazioni esterne', lavSenza.length ? `${lavSenza.length} da impostare` : 0, 'Costo a pezzo: × i pezzi con quella lavorazione', `
-      <div class="table-scroll"><table class="data-table tempi-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Lavorazione</th><th>Ordini (90 giorni)</th><th>€ a pezzo</th><th></th></tr></thead>
         <tbody>${d.lavorazioni.map(l => `<tr><td><strong>${escapeHtml(l.nome)}</strong></td><td>${l.ordini}</td>
           <td>${input(l.valore, `cvSalvaVoce('${escapeHtml(l.voce)}', this.value)`, `Costo a pezzo ${l.nome}`)}</td>
@@ -2292,7 +2292,7 @@ function renderCostiVivi() {
       </table></div>`)}
 
     ${sez('Imballaggio e spedizione', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
-      ${fasce.length ? `<div class="table-scroll"><table class="data-table tempi-table">
+      ${fasce.length ? `<div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Fino a pezzi</th><th>Imballaggio €</th><th>Spedizione €</th><th aria-label="Azioni"></th></tr></thead>
         <tbody>${fasce.map(f => `<tr>
           <td>${input(f.fino_a_pezzi, `cvSalvaFascia(${f.id}, 'fino_a_pezzi', this.value)`, 'Fino a pezzi', 'inputmode="numeric"')}</td>
@@ -2304,7 +2304,7 @@ function renderCostiVivi() {
         <span class="ctrl-cell-sub">Oltre l'ultima fascia vale l'ultima.</span></div>`)}
 
     ${sez('Commissioni e IVA', commSenza ? `${commSenza} da impostare` : 0, 'Commissioni sul totale pagato (IVA compresa); il ricavo è sempre senza IVA', `
-      <div class="table-scroll"><table class="data-table tempi-table">
+      <div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Voce</th><th>%</th><th>€ fissi a ordine</th></tr></thead>
         <tbody>${comm.map(([k, nome, nota]) => `<tr><td><strong>${nome}</strong>${nota ? `<div class="ctrl-cell-sub">${nota}</div>` : ''}</td>
             <td>${input(val[`comm:${k}_pct`], `cvSalvaVoce('comm:${k}_pct', this.value)`, `${nome} percentuale`)}</td>
@@ -2315,7 +2315,7 @@ function renderCostiVivi() {
       <p class="ctrl-cell-sub">Bonifico, contrassegno e pagamenti manuali non hanno commissioni.</p>`)}
 
     ${sez('Rappresentanti', 0, '% sul ricavo senza IVA degli ordini dei loro clienti · il rappresentante si sceglie nella scheda del cliente', `
-      ${d.rappresentanti.length ? `<div class="table-scroll"><table class="data-table tempi-table">
+      ${d.rappresentanti.length ? `<div class="table-scroll cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Nome</th><th>%</th><th>Clienti</th><th aria-label="Azioni"></th></tr></thead>
         <tbody>${d.rappresentanti.map(r => `<tr>
           <td><input class="form-input" value="${escapeHtml(r.nome)}" maxlength="80" aria-label="Nome" onchange="cvSalvaRapp('${r.id}', 'nome', this.value)"></td>
