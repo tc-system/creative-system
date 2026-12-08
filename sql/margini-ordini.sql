@@ -38,8 +38,9 @@ do $$ begin
 end $$;
 
 -- Radice di una parola: senza le vocali finali, così singolare e plurale coincidono (calzino/calze → calz…, felpa/felpe → felp)
+-- …e senza la «h» dei plurali in -che/-ghe (giacca/giacche → giacc, targa/targhe → targ)
 create or replace function _tc_radice(w text) returns text immutable language sql as $$
-  select case when length(w) > 4 then regexp_replace(w, '[aeiouàèéìòù]+$', '') else w end;
+  select case when length(w) > 4 then regexp_replace(regexp_replace(w, '[aeiouàèéìòù]+$', ''), '([cg])h$', '\1') else w end;
 $$;
 -- Senza trattini dentro le parole: «t-shirt» e «tshirt» sono la stessa parola
 create or replace function _tc_parole(t text) returns text[] immutable language sql as $$
