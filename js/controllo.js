@@ -2264,20 +2264,18 @@ function renderCostiVivi() {
           <td>${input(ora, 'cvSalvaOra(this.value)', 'Manodopera all\'ora')}</td></tr></tbody>
       </table></div>`)}
 
-    ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Tempo per stampare 1 pezzo: operatore = pezzi × tempo × manodopera', `
+    ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Solo la manodopera: secondi per lavorare 1 pezzo × costo orario', `
       <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th><th>DTF a pezzo (cm)</th><th>Costo a pezzo €</th><th>Titoli Shopify che iniziano con</th></tr></thead>
+        <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th><th>Titoli Shopify che iniziano con</th></tr></thead>
         <tbody>${tip.map(t => `<tr>
           <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">operatore ${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
           <td>${t.prodotti || '<span class="ctrl-cell-sub">—</span>'}</td>
           <td>${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}</td>
-          <td>${input(t.dtf_cm, `cvSalvaTipologia('${t.id}', 'dtf_cm', this.value)`, `Centimetri di DTF a pezzo ${t.nome}`)}</td>
-          <td>${input(t.costo_pezzo, `cvSalvaTipologia('${t.id}', 'costo_pezzo', this.value)`, `Costo a pezzo ${t.nome}`)}</td>
           <td><input class="form-input" value="${escapeHtml((t.inizia_con || []).join(', '))}" aria-label="Titoli Shopify ${escapeHtml(t.nome)}"
             onchange="cvSalvaTipologia('${t.id}', 'inizia_con', this.value)"></td></tr>`).join('')}</tbody>
       </table></div>
       <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiTipologia()">${Icons.plus(14)} Aggiungi tipologia</button>
-        <span class="ctrl-cell-sub">DTF a pezzo: lunghezza di pellicola per un pezzo, usata quando l'ordine non ha i file misurati. Costo a pezzo: solo per le righe senza prodotto in anagrafica (Shopify).</span></div>
+        <span class="ctrl-cell-sub">Titoli Shopify: dicono a quale tipologia appartiene un prodotto del sito (es. «calzini» per «Calzini - Santo Silvio»).</span></div>
       ${d.shopify_senza_tipologia.length ? `
         <h3 class="tempi-h3">Prodotti Shopify senza tipologia <span class="ctrl-cell-sub">· ultimi 60 giorni: aggiungi l'inizio del titolo a una tipologia</span></h3>
         <ul class="tempi-senza">${d.shopify_senza_tipologia.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.pezzi} pz</span></li>`).join('')}</ul>` : ''}`)}

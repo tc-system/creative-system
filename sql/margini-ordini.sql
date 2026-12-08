@@ -3,29 +3,26 @@
 --
 -- Centro di controllo → Costi vivi. Per ogni ordine (gestionale e Shopify):
 --   ricavo (IVA tolta) − costi = margine. I costi:
---   • Prodotti: costo del prodotto in anagrafica; per le righe senza prodotto (Shopify)
---     il costo a pezzo della tipologia
---   • Operatore: pezzi × tempo a pezzo della tipologia × manodopera (€/h)
---   • Materiale DTF: metri misurati dei file × €/m; senza misure, i cm a pezzo della tipologia
+--   • Prodotti: costo del prodotto in anagrafica (le righe Shopify non sono collegate: da impostare)
+--   • Operatore: pezzi × secondi a pezzo della tipologia × manodopera (€/h)
+--   • Materiale DTF: metri misurati dei file × €/m
 --   • Lavorazioni esterne: € a pezzo (costi_vivi "lav:<id>")
 --   • Imballaggio e spedizione: fascia per numero di pezzi (spedizione solo se parte col corriere)
 --   • Commissioni: Shopify Payments e PayPal (% + fisso sul lordo), rappresentante del cliente (% sul netto)
 --   • IVA: aliquota unica; gestionale = importo IVA esclusa, Shopify = totale IVA compresa
 --
--- Tipologie = categorie dei prodotti (product_categories). Le parole "il titolo inizia con"
--- servono per le righe senza prodotto (Shopify) e sostituiscono tempi_categorie
+-- Tipologie = categorie dei prodotti (product_categories): SOLO i secondi di lavorazione a pezzo.
+-- Le parole "il titolo inizia con" dicono la tipologia delle righe Shopify e sostituiscono tempi_categorie
 -- anche nella stima dei lotti di lavorazione.
 --
 -- Richiede costi-vivi.sql e tempi-lavorazione.sql. Si può rieseguire.
 -- ════════════════════════════════════════════════════════
 
 -- ─────────────────────────────────────────────
--- 1. Tipologie: tempo a pezzo, costo a pezzo fuori anagrafica, DTF a pezzo, parole del titolo
+-- 1. Tipologie: secondi di lavorazione a pezzo e parole del titolo Shopify
 -- ─────────────────────────────────────────────
 
 alter table product_categories add column if not exists secondi_pezzo int check (secondi_pezzo is null or secondi_pezzo between 0 and 36000);
-alter table product_categories add column if not exists costo_pezzo numeric(10,2) check (costo_pezzo is null or costo_pezzo >= 0);
-alter table product_categories add column if not exists dtf_cm numeric(8,1) check (dtf_cm is null or dtf_cm >= 0);
 alter table product_categories add column if not exists inizia_con text[] not null default '{}';
 
 -- Una volta sola: i tempi dei titoli Shopify (tempi_categorie) passano alle tipologie
@@ -37,20 +34,25 @@ begin
     update product_categories pc set inizia_con = t.inizia_con, secondi_pezzo = t.secondi * t.stampe
       from tempi_categorie t where t.nome = m.da and upper(pc.nome) = m.a;
   end loop;
-  update product_categories set costo_pezzo = 1.60 where upper(nome) = 'CALZE' and costo_pezzo is null;
 end $$;
 
 -- Tipologia di un titolo: quella con la parola più lunga che corrisponde all'inizio del titolo
+-- (2026-12-08) la tipologia ha solo il tempo: niente costo a pezzo né DTF a pezzo
+drop function if exists _tc_categoria_tempo(text);
+alter table product_categories drop column if exists costo_pezzo;
+alter table product_categories drop column if exists dtf_cm;
 do $$ begin
+  if exists (select 1 from pg_attribute a join pg_type t on t.typrelid = a.attrelid where t.typname = 'tc_tipologia' and a.attname = 'dtf_cm') then
+    drop type tc_tipologia;
+  end if;
   if not exists (select 1 from pg_type where typname = 'tc_tipologia') then
-    create type tc_tipologia as (id uuid, nome text, secondi int, stampe int, costo_pezzo numeric, dtf_cm numeric);
+    create type tc_tipologia as (id uuid, nome text, secondi int, stampe int);
   end if;
 end $$;
 
-drop function if exists _tc_categoria_tempo(text);
 create function _tc_categoria_tempo(p_titolo text)
 returns tc_tipologia stable language sql security definer set search_path = public as $$
-  select c.id, c.nome, c.secondi_pezzo, 1, c.costo_pezzo, c.dtf_cm
+  select c.id, c.nome, c.secondi_pezzo, 1
     from product_categories c,
          lateral (select max(length(trim(p))) l from unnest(c.inizia_con) p
                    where trim(p) <> '' and lower(trim(coalesce(p_titolo, ''))) like lower(trim(p)) || '%') w
@@ -144,9 +146,9 @@ declare
   v_ora numeric := coalesce((select (value->>'valore')::numeric from app_settings where key = 'costo_ora'), 11.31);
   v_iva numeric := coalesce(_tc_cv('iva'), 22);
   v_dtf_m numeric := _tc_dtf_costo_m();
-  v_rows jsonb; v_neutro boolean; v_interna boolean; v_solo_est boolean; v_usa_dtf boolean;
+  v_rows jsonb; v_neutro boolean; v_interna boolean; v_solo_est boolean;
   v_manca text[] := '{}'; r record; l record;
-  v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0; v_metri_stima numeric := 0;
+  v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0;
   v_senza_misura int := 0; v_dtf numeric := 0; v_lav numeric := 0; v_comm numeric := 0; v_netto numeric; v_rapp record;
   v_stampa boolean;
 begin
@@ -156,15 +158,11 @@ begin
   v_neutro  := coalesce(o.order_module->>'neutro', '') not in ('', 'false');
   v_interna := coalesce(o.order_module->>'interna', '') = 'true';
   v_solo_est := o.lavorazione_esterna and not v_interna;
-  v_usa_dtf := coalesce(o.order_module->'lavInterne', '[]'::jsonb) ? 'li-dtf'
-            or exists (select 1 from jsonb_array_elements(v_rows) x where x->>'interna' = 'li-dtf');
 
   for r in
     select _tc_num(x->>'qnt') q, x, p.id pid, p.costo,
            coalesce(pc.id, m.id) tip, coalesce(pc.nome, m.nome) tip_nome,
-           case when pc.id is not null then pc.secondi_pezzo else m.secondi end secondi,
-           case when pc.id is not null then pc.dtf_cm else m.dtf_cm end dtf_cm,
-           case when pc.id is not null then pc.costo_pezzo else m.costo_pezzo end costo_pezzo
+           case when pc.id is not null then pc.secondi_pezzo else m.secondi end secondi
       from jsonb_array_elements(v_rows) x
       left join products p on p.id::text = x->>'productId'
       left join product_categories pc on pc.id = p.categoria_id
@@ -175,8 +173,6 @@ begin
     -- Prodotti
     if r.pid is not null and coalesce(r.costo, 0) > 0 then v_prod := v_prod + r.q * r.costo;
     elsif r.pid is not null then v_manca := v_manca || text 'Prodotti: costo in anagrafica';
-    elsif r.costo_pezzo is not null then v_prod := v_prod + r.q * r.costo_pezzo;
-    elsif r.tip is not null then v_manca := v_manca || ('Costo a pezzo: ' || r.tip_nome);
     else v_manca := v_manca || text 'Prodotti: righe senza prodotto';
     end if;
     -- Stampa interna: tutto tranne il neutro e le righe che vanno solo fuori
@@ -187,24 +183,14 @@ begin
       elsif r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.tip_nome);
       else v_sec := v_sec + r.q * r.secondi;
       end if;
-      if v_usa_dtf and coalesce(r.x->>'interna', '') in ('', 'li-dtf') and r.tip is not null then
-        if r.dtf_cm is not null then v_metri_stima := v_metri_stima + r.q * r.dtf_cm / 100;
-        else v_manca := v_manca || ('DTF a pezzo: ' || r.tip_nome); end if;
-      end if;
     end if;
   end loop;
 
-  -- DTF: i metri misurati dei file; senza misure, la stima dai cm a pezzo
+  -- DTF: i metri misurati dei file
   select coalesce(sum(_tc_num(x->>'metri')), 0), count(*) filter (where coalesce(_tc_num(x->>'metri'), 0) = 0)
     into v_metri, v_senza_misura
     from jsonb_array_elements(coalesce(nullif(o.dtf_items, 'null'::jsonb), '[]'::jsonb)) x;
-  if v_metri > 0 then
-    v_manca := array(select x from unnest(v_manca) x where x not like 'DTF a pezzo:%');
-    if v_senza_misura > 0 then v_manca := v_manca || text 'DTF: file senza misura'; end if;
-  else
-    v_metri := case when v_usa_dtf then v_metri_stima else 0 end;
-    if not v_usa_dtf then v_manca := array(select x from unnest(v_manca) x where x not like 'DTF a pezzo:%'); end if;
-  end if;
+  if v_senza_misura > 0 then v_manca := v_manca || text 'DTF: file senza misura'; end if;
   if v_metri > 0 then
     if coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro'; else v_dtf := v_metri * v_dtf_m; end if;
   end if;
@@ -267,13 +253,10 @@ begin
   loop
     v_pezzi := v_pezzi + r.q;
     if r.id is null then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; continue; end if;
-    if r.costo_pezzo is null then v_manca := v_manca || ('Costo a pezzo: ' || r.nome); else v_prod := v_prod + r.q * r.costo_pezzo; end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
-    if r.dtf_cm is not null then v_metri := v_metri + r.q * r.dtf_cm / 100; end if;
   end loop;
-  if v_metri > 0 then
-    if coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro'; else v_dtf := v_metri * v_dtf_m; end if;
-  end if;
+  -- Le righe Shopify non sono collegate ai prodotti dell'anagrafica: costo dei prodotti e DTF non ancora contati
+  if v_pezzi > 0 then v_manca := v_manca || text 'Shopify: costo dei prodotti e DTF non collegati'; end if;
 
   -- Ricavo: movimenti di vendita (rimborsi compresi), altrimenti il totale. IVA compresa
   v_lordo := case when s.annullato_at is not null then 0
@@ -370,7 +353,6 @@ begin
     'valori', coalesce((select jsonb_object_agg(voce, valore) from costi_vivi where voce not like 'lav:%'), '{}'::jsonb),
     'tipologie', coalesce((
       select jsonb_agg(jsonb_build_object('id', c.id, 'nome', c.nome, 'inizia_con', c.inizia_con, 'secondi_pezzo', c.secondi_pezzo,
-               'costo_pezzo', c.costo_pezzo, 'dtf_cm', c.dtf_cm,
                'prodotti', (select count(*) from products p where p.categoria_id = c.id and coalesce(p.attivo, true)))
              order by c.nome) from product_categories c), '[]'::jsonb),
     'shopify_senza_tipologia', coalesce((
