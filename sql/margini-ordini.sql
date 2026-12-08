@@ -277,7 +277,8 @@ begin
     -- Stampa interna: tutto tranne il neutro e le righe che vanno solo fuori
     v_stampa := not v_neutro and coalesce(r.x->>'neutro', '') not in ('true')
                 and not (coalesce(r.x->>'interna', '') = '' and (coalesce(r.x->>'esterna', '') <> '' or v_solo_est));
-    if v_stampa then
+    -- Prodotto dell'anagrafica senza tipologia (es. le scarpe): neutro, nessuna lavorazione
+    if v_stampa and not (r.pid is not null and r.tip is null) then
       if r.tip is null then v_manca := v_manca || text 'Tempo: righe senza tipologia';
       elsif r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.tip_nome);
       else v_sec := v_sec + r.q * r.secondi;
