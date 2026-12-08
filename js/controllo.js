@@ -2403,7 +2403,7 @@ function renderCostiVivi() {
         </div>`;
       }).join('')}</div>
       <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiTipologia()">${Icons.plus(14)} Aggiungi tipologia</button>
-        <span class="ctrl-cell-sub">I prodotti dei siti prendono la tipologia dal loro nome (es. «Calzino - Faccia» → CALZE).</span></div>
+        <span class="ctrl-cell-sub">I prodotti dei siti prendono la tipologia dal loro nome (es. «Calzino - Faccia» → CALZINI).</span></div>
       ${d.shopify_senza_tipologia.length ? `
         <h3 class="tempi-h3">Prodotti dei siti senza tipologia <span class="ctrl-cell-sub">· ultimi 90 giorni: scegli la tipologia, o «Non si lavora» per le aggiunte come Stampa Nome</span></h3>
         <ul class="cv-senza">${d.shopify_senza_tipologia.map((x, i) => `
