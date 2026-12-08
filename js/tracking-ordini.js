@@ -6,7 +6,7 @@
 // senza tracking: il destinatario deve contenere tutte le parole del nome dell'ordine o del suo
 // cliente (o viceversa), con almeno una parola non generica (non basta "CROSSFIT"). Si abbina solo
 // quando è sicuro: una spedizione per l'ordine e un ordine per la spedizione, spedita non prima
-// della data dell'ordine. Allora si salva il numero ed l'ordine diventa evaso.
+// della data dell'ordine. Allora si salva il numero ed l'ordine diventa evaso (se non lo era).
 // ─────────────────────────────────────────────
 
 const TrackingOrdini = {
@@ -75,16 +75,35 @@ const TrackingOrdini = {
     })();
   },
 
+  // Giorno in cui l'ordine è stato segnato evaso (pulsanti "evade"), '' se non lo è
+  dataEvaso(o) {
+    if (!Pulsanti.isEvaso(o)) return '';
+    const date = Pulsanti._ruolo(o, 'evade').map(p => String(o.stages?.[Pulsanti.stageId(p)]?.date || '')).filter(d => /^\d{4}-\d{2}-\d{2}/.test(d));
+    return date.sort().pop()?.slice(0, 10) || '';
+  },
+  _piuGiorni(iso, n) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
+
   // Abbinamenti sicuri: [{ ordine, spedizione }]. Funzione pura (si prova anche fuori dalla pagina).
+  // Si guarda il destinatario e anche il riferimento della spedizione (es. "BITONTO-THROWDOWN" con
+  // destinatario "DISTRETTO 70032"). Anche gli ordini già evasi o archiviati a mano senza tracking
+  // (2026-12-08): solo se la spedizione è partita tra 7 giorni prima e 1 giorno dopo l'evasione.
+  // Mai quelli a cui qualcuno ha tolto il tracking.
   abbina(ordini, spedizioni, nomeCliente = () => '') {
     const usati = new Set(ordini.map(o => this.numeroDi(o)).filter(Boolean));
     const libere = spedizioni.filter(s => s.numero && !usati.has(s.numero));
     const candidati = ordini
-      .filter(o => !o.deletedAt && !o.archived && !this.numeroDi(o) && !Pulsanti.isEvaso(o))
+      .filter(o => !o.deletedAt && !this.numeroDi(o) && !o.stages?.tracking?.manuale)
       .map(o => {
         const nomi = [o.nome, nomeCliente(o)].filter(Boolean);
         const dal = o.dataOrdine || '0000-00-00';
-        const trovate = libere.filter(s => String(s.spedita_at || '').slice(0, 10) >= dal && this.corrisponde(nomi, s.destinatario));
+        const evaso = this.dataEvaso(o);
+        if (!evaso && (o.archived || Pulsanti.isEvaso(o))) return { ordine: o, trovate: [] };
+        const finestra = evaso ? [this._piuGiorni(evaso, -7), this._piuGiorni(evaso, 1)] : null;
+        const trovate = libere.filter(s => {
+          const g = String(s.spedita_at || '').slice(0, 10);
+          if (g < dal || (finestra && (g < finestra[0] || g > finestra[1]))) return false;
+          return this.corrisponde(nomi, s.destinatario) || this.corrisponde(nomi, s.riferimento);
+        });
         return { ordine: o, trovate };
       })
       .filter(c => c.trovate.length === 1);
