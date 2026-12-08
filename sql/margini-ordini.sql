@@ -12,7 +12,7 @@
 --   • IVA: aliquota unica; gestionale = importo IVA esclusa, Shopify = totale IVA compresa
 --
 -- Tipologie = categorie dei prodotti (product_categories): SOLO i secondi di lavorazione a pezzo.
--- La tipologia di una riga Shopify si legge dal nome del prodotto (es. «Calzino - Faccia» → CALZE),
+-- La tipologia di una riga Shopify si legge dal nome del prodotto (es. «Calzino - Faccia» → CALZINI),
 -- anche nella stima dei lotti di lavorazione (prima c'era tempi_categorie).
 --
 -- Richiede costi-vivi.sql e tempi-lavorazione.sql. Si può rieseguire.
@@ -53,7 +53,19 @@ alter table product_categories add column if not exists parole text[] generated 
 -- Parole delle tipologie ricalcolate se la regola delle parole è cambiata
 update product_categories set nome = nome where parole is distinct from _tc_parole(nome);
 
--- Tipologia di un titolo: la prima parola del titolo è la prima del nome della tipologia;
+-- Altri nomi di una tipologia (es. CANOTTA e POLO → T-SHIRT): valgono come il nome della tipologia
+create table if not exists tipologie_sinonimi (
+  nome         text primary key,
+  categoria_id uuid not null references product_categories(id) on delete cascade,
+  parole       text[] generated always as (_tc_parole(nome)) stored
+);
+alter table tipologie_sinonimi enable row level security;
+drop policy if exists "Admin gestisce sinonimi tipologie" on tipologie_sinonimi;
+create policy "Admin gestisce sinonimi tipologie" on tipologie_sinonimi for all to authenticated using (app_is_admin()) with check (app_is_admin());
+revoke all on tipologie_sinonimi from anon;
+update tipologie_sinonimi set nome = nome where parole is distinct from _tc_parole(nome);
+
+-- Tipologia di un titolo: la prima parola del titolo è la prima del nome della tipologia (o di un suo sinonimo);
 -- vince quella con tutte le parole nel titolo e, a pari merito, quella più precisa
 -- (es. «T-shirt Donna - …» → T-SHIRT DONNA, «T-shirt - …» → T-SHIRT)
 create function _tc_categoria_tempo(p_titolo text)
@@ -63,7 +75,11 @@ declare
   b_id uuid; b_nome text; b_sec int; b_pieno boolean := false; b_le int := -1; b_n int := 0;
 begin
   if cardinality(tw) = 0 then return null; end if;
-  for c in select id, nome, secondi_pezzo, parole from product_categories where cardinality(parole) > 0 order by nome loop
+  for c in select id, nome, secondi_pezzo, parole from product_categories where cardinality(parole) > 0
+           union all
+           select pc.id, pc.nome, pc.secondi_pezzo, s.parole from tipologie_sinonimi s join product_categories pc on pc.id = s.categoria_id
+            where cardinality(s.parole) > 0
+           order by 2 loop
     continue when not (tw[1] = c.parole[1] or (length(c.parole[1]) >= 4 and left(tw[1], length(c.parole[1])) = c.parole[1]));
     tr := 0; le := 0;
     foreach w in array c.parole loop
