@@ -2220,6 +2220,8 @@ function renderCostiVivi() {
   if (CtrlVivi.errore) return `<div class="glass-card page-card"><div class="empty-list">${CtrlVivi.errore.notInstalled ? 'Esegui lo script <strong>sql/margini-ordini.sql</strong> su Supabase.' : escapeHtml(CtrlVivi.errore.message)}</div></div>`;
   const d = CtrlVivi.dati;
   if (!d) return `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`;
+  // Database ancora alla versione di prima: manca la migrazione dei margini
+  if (!Array.isArray(d.tipologie)) return `<div class="glass-card page-card"><div class="empty-list">Esegui lo script <strong>sql/margini-ordini.sql</strong> su Supabase.</div></div>`;
   const val = d.valori || {};
   const input = (v, on, label, extra = '') => `<input class="form-input tempi-num" inputmode="decimal" value="${cvVal(v)}" aria-label="${escapeHtml(label)}" onchange="${on}" ${extra}>`;
   const sez = (titolo, n, hint, corpo) => `
