@@ -1320,11 +1320,27 @@ def giro(args, applica, reg):
     c = canvas.Canvas(str(tmp_ddt), pagesize=A4)
     disegna_riepilogo(c, oggi, generale, blocchi)
     cache = {}
-    for n, _, shop, _, ordini in per_negozio:
-        # Pagati e non pagati insieme, in ordine di data: i non pagati hanno la fascia in cima
-        for o in sorted(ordini + non_pagati[n['id']], key=lambda o: o['createdAt']):
-            disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
-                        n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''))
+    # In cima, prima di tutti i negozi: ordini coi Calzini - Custom, poi i non pagati, poi quelli senza tutti i file.
+    # Dopo, il resto per negozio e in ordine di data (decisione utente 2026-12-08)
+    def file_mancanti(i, o):
+        inizio = (f"{o['name']},", f"{o['name']}:")
+        return ((i, o['name']) in falliti_stampa or o['name'] in esclusi[i]
+                or any(x.startswith(inizio) for x in senza_file[i])
+                or any(x.startswith(inizio) and ': controllare la grafica ' not in x for x in dtf_a_mano[i]))
+
+    def precedenza(i, o):
+        if any(' '.join(l['title'].lower().split()) == 'calzini - custom' for l in righe_ddt(o)):
+            return 0
+        if o in non_pagati[i]:
+            return 1
+        return 2 if file_mancanti(i, o) else 3
+
+    da_disegnare = [(precedenza(n['id'], o), k, o['createdAt'], n, shop, o)
+                    for k, (n, _, shop, _, ordini) in enumerate(per_negozio)
+                    for o in ordini + non_pagati[n['id']]]
+    for _, _, _, n, shop, o in sorted(da_disegnare, key=lambda x: x[:3]):
+        disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
+                    n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''))
     pagine_ddt = c.getPageNumber() - 1
     c.save()
     conferma_pdf(tmp_ddt, finale_ddt, pagine_ddt)
