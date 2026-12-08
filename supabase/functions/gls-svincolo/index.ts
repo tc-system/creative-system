@@ -85,17 +85,21 @@ const xml = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g,
 const taglia = (s: unknown, n: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 // Primo giorno lavorativo dopo oggi (ora di Roma), nel formato GG/MM/AA che vuole GLS
-async function prossimoLavorativo(db: SupabaseClient) {
+// Prossimi giorni lavorativi (gg/mm/aa) da domani: GLS a volte vuole una data più avanti
+// (es. istruzioni date in un festivo), quindi se rifiuta la data si prova la successiva.
+async function prossimiLavorativi(db: SupabaseClient, quanti = 3) {
   const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
   const d = new Date(`${oggi}T12:00:00Z`);
-  for (let i = 0; i < 10; i++) {
+  const giorni: string[] = [];
+  for (let i = 0; i < 15 && giorni.length < quanti; i++) {
     d.setUTCDate(d.getUTCDate() + 1);
     const iso = d.toISOString().slice(0, 10);
     if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
     const { data: festivo } = await db.rpc('tc_festivo', { p: iso });
-    if (!festivo) return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
+    if (!festivo) giorni.push(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`);
   }
-  throw new Error('Nessun giorno lavorativo trovato');
+  if (!giorni.length) throw new Error('Nessun giorno lavorativo trovato');
+  return giorni;
 }
 
 // Dopo lo svincolo GLS mostra ancora "in giacenza" finché il deposito non rimette in consegna il
@@ -191,7 +195,7 @@ Deno.serve(async (req) => {
     note: taglia(!preavviso && haTelefono && !String(body.note || '').includes(telefono) ? `Tel ${telefono}. ${body.note || ''}` : body.note, 65),
     nome: taglia(body.nome, 20), via: taglia(body.via, 30), citta: taglia(body.citta, 30),
     cap: taglia(body.cap, 10), provincia: taglia(body.provincia, 2).toUpperCase(),
-    data: tipo <= 2 ? await prossimoLavorativo(db) : '',
+    data: '',
   };
   if (tipo === 2 && !(dati.nome && dati.via && dati.citta && dati.cap && dati.provincia)) return fail('Per un altro indirizzo servono nome, via, CAP, città e provincia');
   const testo = String(body.testo || '').trim();
@@ -202,10 +206,15 @@ Deno.serve(async (req) => {
     .eq('id', task.id).neq('analisi->svincolo->>stato', 'in_invio').neq('analisi->svincolo->>stato', 'inviato').select('id');
   if (!prenotato?.length) return fail('Le istruzioni sono già in invio');
 
+  const date = tipo <= 2 ? await prossimiLavorativi(db) : [''];
   const conti = [...new Set([sv.cliente_gls, CONTO_NEGOZIO[sv.negozio] || '2067', ...Object.keys(CONTI)].filter(c => c && CONTI[c]))];
   let r: Row = { esito: 'errore', testo: 'Nessun conto GLS' }, conto = '';
   for (const cli of conti) {
-    try { r = await chiamaGls(cli, dati); } catch (e) { r = { esito: 'errore', testo: e instanceof Error ? e.message : String(e) }; }
+    for (const data of date) {
+      dati.data = data;
+      try { r = await chiamaGls(cli, dati); } catch (e) { r = { esito: 'errore', testo: e instanceof Error ? e.message : String(e) }; }
+      if (!(r.esito === 'errore' && /prima data utile/i.test(r.testo))) break;
+    }
     conto = cli;
     if (r.esito !== 'non_trovata' && r.esito !== 'senza_credenziali') break;
   }
