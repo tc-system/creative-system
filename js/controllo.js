@@ -2101,6 +2101,126 @@ async function cvAggiungiTipologia() {
   }, 'Tipologia aggiunta');
 }
 
+// ── Prodotti di una tipologia: anagrafica e siti, da spostare, togliere o aggiungere ──
+const CtrlTip = { cat: null, dati: null, prodotti: null, cerca: '', errore: null };
+const cvTipNome = (id) => (CtrlVivi.dati?.tipologie || []).find(t => t.id === id)?.nome || '';
+const CV_TIP_COME = { manuale: 'scelta a mano', tipo: 'dal tipo Shopify', nome: 'dal nome' };
+
+async function cvApriTipologia(id) {
+  let modal = document.getElementById('cv-tip-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'cv-tip-modal'; modal.className = 'modal-overlay';
+    modal.onclick = (e) => { if (e.target === modal) closeModal('cv-tip-modal'); };
+    document.body.appendChild(modal);
+  }
+  Object.assign(CtrlTip, { cat: id, dati: null, cerca: '', errore: null });
+  cvTipRender();
+  modal.classList.add('active');
+  await cvTipCarica();
+}
+async function cvTipCarica() {
+  const id = CtrlTip.cat;
+  try {
+    const [d, p] = await Promise.all([
+      Ctrl._rpc('tc_tipologia_prodotti', { p_cat: id }),
+      supabaseClient.from('products').select('id, codice, descrizione, categoria_id, attivo').order('descrizione'),
+    ]);
+    if (p.error) throw Ctrl._fail(p.error);
+    if (CtrlTip.cat !== id) return;
+    CtrlTip.dati = d; CtrlTip.prodotti = p.data || []; CtrlTip.errore = null;
+  } catch (e) { CtrlTip.errore = e; }
+  cvTipRender();
+}
+function cvTipSelect(attuale, on, label) {
+  return `<select class="form-select cv-tip-sposta" aria-label="${escapeHtml(label)}" onchange="${on}">
+    <option value="" disabled selected>Sposta in…</option>
+    ${(CtrlVivi.dati?.tipologie || []).filter(t => t.id !== attuale).map(t => `<option value="${t.id}">${escapeHtml(t.nome)}</option>`).join('')}
+  </select>`;
+}
+function cvTipRender() {
+  const modal = document.getElementById('cv-tip-modal');
+  if (!modal) return;
+  const d = CtrlTip.dati, nome = cvTipNome(CtrlTip.cat);
+  const tip = (CtrlVivi.dati?.tipologie || []).find(t => t.id === CtrlTip.cat);
+  let corpo;
+  if (CtrlTip.errore) corpo = `<div class="empty-list">${escapeHtml(CtrlTip.errore.message)}</div>`;
+  else if (!d) corpo = '<div class="empty-list">Caricamento…</div>';
+  else corpo = `
+    <section class="cv-tip-sez">
+      <h3>Prodotti dell'anagrafica <span>${d.anagrafica.length}</span></h3>
+      ${d.anagrafica.length ? `<ul class="cv-tip-lista">${d.anagrafica.map((p, i) => `
+        <li><div class="cv-tip-voce"><strong>${escapeHtml(p.nome || '—')}</strong>${p.codice && p.codice !== p.nome ? `<small>${escapeHtml(p.codice)}${p.attivo ? '' : ' · non attivo'}</small>` : ''}</div>
+          ${cvTipSelect(CtrlTip.cat, `cvTipProdotto(${i}, this.value)`, `Sposta ${p.nome}`)}
+          <button type="button" class="ctrl-btn" onclick="cvTipProdotto(${i}, null)">Togli</button></li>`).join('')}</ul>`
+        : '<div class="empty-list">Nessun prodotto dell\'anagrafica.</div>'}
+    </section>
+    <section class="cv-tip-sez">
+      <h3>Prodotti dei siti <span>${d.siti.length}</span> <small>venduti negli ultimi 90 giorni</small></h3>
+      ${d.siti.length ? `<ul class="cv-tip-lista">${d.siti.map((x, i) => `
+        <li><div class="cv-tip-voce"><strong>${escapeHtml(x.titolo)}</strong>
+            <small>${x.pezzi} pz · ${CV_TIP_COME[x.come] || ''}${x.come === 'tipo' && x.tipo ? ` «${escapeHtml(x.tipo)}»` : ''}</small></div>
+          ${cvTipSelect(CtrlTip.cat, `cvTipSito('siti', ${i}, this.value)`, `Sposta ${x.titolo}`)}
+          <button type="button" class="ctrl-btn" onclick="cvTipSito('siti', ${i}, null)">Togli</button>
+          ${x.come === 'manuale' ? `<button type="button" class="ctrl-btn" title="Torna a riconoscerlo dal tipo o dal nome" onclick="cvTipAutomatica(${i})">Automatica</button>` : ''}</li>`).join('')}</ul>`
+        : '<div class="empty-list">Nessun prodotto dei siti.</div>'}
+    </section>
+    <section class="cv-tip-sez">
+      <h3>Aggiungi un prodotto</h3>
+      <input class="form-input" type="search" placeholder="Cerca nell'anagrafica e nei prodotti dei siti" aria-label="Cerca un prodotto da aggiungere"
+        value="${escapeHtml(CtrlTip.cerca)}" oninput="CtrlTip.cerca = this.value; cvTipRisultati()">
+      <ul class="cv-tip-lista" id="cv-tip-risultati">${cvTipRisultatiHtml()}</ul>
+    </section>`;
+  modal.innerHTML = `
+    <div class="modal" style="max-width:860px;" role="dialog" aria-modal="true" aria-labelledby="cv-tip-titolo">
+      <div class="modal-header">
+        <h2 id="cv-tip-titolo">${escapeHtml(nome)} <small class="cv-tip-sub">${tip?.secondi_pezzo != null ? `${tip.secondi_pezzo} sec a pezzo` : 'tempo da impostare'}</small></h2>
+        <button class="btn-icon" onclick="closeModal('cv-tip-modal')" aria-label="Chiudi">${Icons.x()}</button>
+      </div>
+      <div class="modal-body cv-tip-corpo">${corpo}</div>
+    </div>`;
+}
+// Da aggiungere: prodotti dell'anagrafica e dei siti di altre tipologie o senza; senza ricerca, i prodotti dei siti senza tipologia
+function cvTipCandidati() {
+  const d = CtrlTip.dati; if (!d) return [];
+  const q = CtrlTip.cerca.trim().toLowerCase();
+  const siti = d.altri_siti.map((x, i) => ({ tipo: 'sito', i, nome: x.titolo, sub: `${x.pezzi} pz sui siti`, cat: x.cat }));
+  const anag = (CtrlTip.prodotti || []).filter(p => p.categoria_id !== CtrlTip.cat && p.attivo !== false)
+    .map(p => ({ tipo: 'anag', id: p.id, nome: p.descrizione || p.codice, sub: p.codice, cat: p.categoria_id }));
+  if (!q) return siti.filter(x => !x.cat).slice(0, 12);
+  return [...anag, ...siti].filter(x => `${x.nome} ${x.sub || ''}`.toLowerCase().includes(q)).slice(0, 30);
+}
+function cvTipRisultatiHtml() {
+  const lista = cvTipCandidati();
+  if (!lista.length) return `<li class="cv-tip-vuoto">${CtrlTip.cerca.trim() ? 'Nessun prodotto trovato.' : 'Scrivi per cercare. I prodotti dei siti senza tipologia compaiono qui.'}</li>`;
+  return lista.map(x => `
+    <li><div class="cv-tip-voce"><strong>${escapeHtml(x.nome || '—')}</strong>
+        <small>${x.tipo === 'sito' ? 'Sito' : 'Anagrafica'}${x.sub ? ` · ${escapeHtml(x.sub)}` : ''} · ${x.cat ? `ora in ${escapeHtml(cvTipNome(x.cat))}` : 'senza tipologia'}</small></div>
+      <button type="button" class="ctrl-btn is-primary" onclick="${x.tipo === 'sito' ? `cvTipSito('altri_siti', ${x.i}, CtrlTip.cat)` : `cvTipAggiungiProdotto('${x.id}')`}">Aggiungi</button></li>`).join('');
+}
+function cvTipRisultati() { const el = document.getElementById('cv-tip-risultati'); if (el) el.innerHTML = cvTipRisultatiHtml(); }
+
+async function cvTipAzione(fn, msg) {
+  try { await fn(); showToast(msg); }
+  catch (e) { showToast(e.message || String(e), 'error'); }
+  await cvTipCarica();
+  CtrlMarg.chiave = null;
+  loadCostiVivi();
+}
+const cvTipSetProdotto = (id, cat) => cvTipAzione(async () => cvFail(await supabaseClient.from('products').update({ categoria_id: cat || null }).eq('id', id)),
+  cat ? `Spostato in ${cvTipNome(cat)}` : 'Tolto dalla tipologia');
+function cvTipProdotto(i, cat) { const p = CtrlTip.dati?.anagrafica[i]; if (p) cvTipSetProdotto(p.id, cat); }
+function cvTipAggiungiProdotto(id) { cvTipSetProdotto(id, CtrlTip.cat); }
+function cvTipSito(lista, i, cat) {
+  const x = CtrlTip.dati?.[lista]?.[i]; if (!x) return;
+  cvTipAzione(async () => cvFail(await supabaseClient.from('tipologie_titoli').upsert({ titolo: x.titolo, categoria_id: cat || null, updated_at: new Date().toISOString(), updated_by: Ctrl._me() })),
+    cat === CtrlTip.cat ? 'Aggiunto alla tipologia' : cat ? `Spostato in ${cvTipNome(cat)}` : 'Tolto dalla tipologia');
+}
+function cvTipAutomatica(i) {
+  const x = CtrlTip.dati?.siti[i]; if (!x) return;
+  cvTipAzione(async () => cvFail(await supabaseClient.from('tipologie_titoli').delete().eq('titolo', x.titolo)), 'Tipologia di nuovo automatica');
+}
+
 // Imballaggio e spedizione per fasce di pezzi
 const cvSalvaFascia = (id, campo, v) => {
   const val = campo === 'fino_a_pezzi' ? Math.round(cvNum(v) || 0) : cvNum(v);
@@ -2267,7 +2387,9 @@ function renderCostiVivi() {
       <div class="cv-tip-grid">${tip.map(t => {
         const manca = t.secondi_pezzo == null;
         return `<div class="cv-tip ${manca ? 'is-manca' : ''}">
-          <div class="cv-tip-testa"><strong>${escapeHtml(t.nome)}</strong><span>${t.prodotti ? `${t.prodotti} prodott${t.prodotti === 1 ? 'o' : 'i'}` : 'nessun prodotto'}</span></div>
+          <button type="button" class="cv-tip-testa" onclick="cvApriTipologia('${t.id}')" aria-label="Prodotti di ${escapeHtml(t.nome)}">
+            <strong>${escapeHtml(t.nome)}</strong>
+            <span>${[t.prodotti ? `${t.prodotti} in anagrafica` : '', t.siti ? `${t.siti} sui siti` : ''].filter(Boolean).join(' · ') || 'nessun prodotto'} ›</span></button>
           <label class="cv-tip-sec">${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}<span>sec</span></label>
           <div class="cv-tip-costo">${manca ? 'Tempo da impostare' : `operatore ${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo`}</div>
         </div>`;

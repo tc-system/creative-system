@@ -1277,3 +1277,20 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 .cv-tip.is-manca { background: color-mix(in srgb, #DC2626 9%, var(--surface, #fff)); }
 .cv-tip.is-manca strong, .cv-tip.is-manca .cv-tip-costo { color: #B91C1C; }
 .cv-tip.is-manca .tempi-num { background: var(--surface, #fff); box-shadow: inset 0 0 0 1.5px #FCA5A5; }
+.cv-tip-testa { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cv-tip-testa:hover strong, .cv-tip-testa:focus-visible strong { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Finestra dei prodotti di una tipologia */
+.cv-tip-sub { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-left: 6px; }
+.cv-tip-corpo { gap: 18px; }
+.cv-tip-sez { display: flex; flex-direction: column; gap: 8px; }
+.cv-tip-sez h3 { font-size: 0.92rem; display: flex; align-items: baseline; gap: 8px; }
+.cv-tip-sez h3 span { font-size: 0.76rem; font-weight: 800; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, #64748B 12%, var(--surface, #fff)); }
+.cv-tip-sez h3 small { font-size: 0.76rem; font-weight: 500; color: var(--text-muted); }
+.cv-tip-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 42vh; overflow-y: auto; }
+.cv-tip-lista li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, #64748B 6%, var(--surface, #fff)); }
+.cv-tip-voce { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cv-tip-voce strong { font-size: 0.86rem; overflow-wrap: anywhere; }
+.cv-tip-voce small { font-size: 0.74rem; color: var(--text-muted); }
+.cv-tip-sposta { width: 170px; flex: none; font-size: 0.8rem; padding-top: 6px; padding-bottom: 6px; }
+li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem; }

@@ -80,6 +80,63 @@ begin
 end;
 $$;
 
+-- ─────────────────────────────────────────────
+-- 1b. Prodotti dei siti: tipologia scelta a mano, tipo di prodotto Shopify, nome
+-- ─────────────────────────────────────────────
+
+-- Tipo di prodotto di Shopify nelle righe (riga.tipo): letto dalla sincronizzazione; tipi_letti = righe già con il tipo
+alter table shopify_orders add column if not exists tipi_letti boolean not null default false;
+
+-- Tipologia scelta a mano per un prodotto dei siti (per titolo); categoria_id null = nessuna tipologia
+create table if not exists tipologie_titoli (
+  titolo       text primary key,
+  categoria_id uuid references product_categories(id) on delete cascade,
+  updated_at   timestamptz not null default now(),
+  updated_by   text
+);
+alter table tipologie_titoli enable row level security;
+drop policy if exists "Admin gestisce tipologie titoli" on tipologie_titoli;
+create policy "Admin gestisce tipologie titoli" on tipologie_titoli for all to authenticated using (app_is_admin()) with check (app_is_admin());
+revoke all on tipologie_titoli from anon;
+
+-- Tipologia di una riga Shopify: scelta a mano, poi il tipo di prodotto Shopify, poi il nome del prodotto
+create or replace function _tc_categoria_riga(r jsonb)
+returns tc_tipologia stable language plpgsql security definer set search_path = public as $$
+declare v_cat uuid; v_man boolean := false; t tc_tipologia;
+begin
+  select categoria_id, true into v_cat, v_man from tipologie_titoli where titolo = r->>'titolo';
+  if v_man then
+    if v_cat is null then return null; end if;
+    select id, nome, secondi_pezzo, 1 into t from product_categories where id = v_cat;
+    return t;
+  end if;
+  if coalesce(r->>'tipo', '') <> '' then
+    t := _tc_categoria_tempo(r->>'tipo');
+    if t.id is not null then return t; end if;
+  end if;
+  return _tc_categoria_tempo(r->>'titolo');
+end;
+$$;
+
+-- Come è stata trovata: manuale, tipo (Shopify), nome
+create or replace function _tc_categoria_come(r jsonb)
+returns text stable language sql security definer set search_path = public as $$
+  select case when exists (select 1 from tipologie_titoli where titolo = r->>'titolo') then 'manuale'
+              when coalesce(r->>'tipo', '') <> '' and (_tc_categoria_tempo(r->>'tipo')).id is not null then 'tipo'
+              when (_tc_categoria_tempo(r->>'titolo')).id is not null then 'nome' end;
+$$;
+
+-- Le stime dei lotti e la prova dei tempi usano la tipologia della riga (non solo il titolo)
+do $$
+declare f record;
+begin
+  for f in select p.oid from pg_proc p
+            where p.proname in ('tc_tempi_test', '_tc_secondi_righe', '_tc_lotto_ricalcola')
+              and p.prosrc like '%_tc_categoria_tempo(r->>''titolo'')%' loop
+    execute replace(pg_get_functiondef(f.oid), '_tc_categoria_tempo(r->>''titolo'')', '_tc_categoria_riga(r)');
+  end loop;
+end $$;
+
 -- Cambiate le tipologie: si ricalcolano i lotti di lavorazione aperti
 drop trigger if exists product_categories_ricalcola on product_categories;
 create trigger product_categories_ricalcola after insert or update or delete on product_categories
@@ -269,7 +326,7 @@ begin
   for r in
     select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, m.*
       from jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) x
-      left join lateral _tc_categoria_tempo(x->>'titolo') m on true
+      left join lateral _tc_categoria_riga(x) m on true
   loop
     v_pezzi := v_pezzi + r.q;
     if r.id is null then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; continue; end if;
@@ -372,15 +429,21 @@ begin
     'dtf_costo_m', round(_tc_dtf_costo_m(), 4),
     'valori', coalesce((select jsonb_object_agg(voce, valore) from costi_vivi where voce not like 'lav:%'), '{}'::jsonb),
     'tipologie', coalesce((
+      with titoli as (
+        select r->>'titolo' titolo, max(r->>'tipo') tipo from shopify_orders s, jsonb_array_elements(s.righe) r
+         where s.creato_at > now() - interval '90 days' and s.annullato_at is null and coalesce(r->>'titolo', '') <> '' group by 1),
+      siti as (
+        select (_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).id cat, count(*) n from titoli group by 1)
       select jsonb_agg(jsonb_build_object('id', c.id, 'nome', c.nome, 'secondi_pezzo', c.secondi_pezzo,
-               'prodotti', (select count(*) from products p where p.categoria_id = c.id and coalesce(p.attivo, true)))
+               'prodotti', (select count(*) from products p where p.categoria_id = c.id and coalesce(p.attivo, true)),
+               'siti', coalesce((select n from siti where siti.cat = c.id), 0))
              order by c.nome) from product_categories c), '[]'::jsonb),
     'shopify_senza_tipologia', coalesce((
       select jsonb_agg(x order by x.pezzi desc) from (
         select r->>'titolo' titolo, sum(greatest(1, coalesce(_tc_num(r->>'qnt'), 1))) pezzi
           from shopify_orders s, jsonb_array_elements(s.righe) r
          where s.creato_at > now() - interval '60 days' and s.annullato_at is null
-           and _tc_categoria_tempo(r->>'titolo') is null
+           and _tc_categoria_riga(r) is null
          group by 1 order by 2 desc limit 40) x), '[]'::jsonb),
     'fasce', coalesce((select jsonb_agg(to_jsonb(f) order by f.fino_a_pezzi) from costi_spedizione f), '[]'::jsonb),
     'rappresentanti', coalesce((
@@ -442,3 +505,39 @@ grant execute on function tc_consuntivo(date, date) to authenticated;
 -- Le vecchie funzioni del costo degli ordini non servono più
 drop function if exists _tc_ordine_costo(text);
 drop function if exists _tc_shopify_costo(uuid);
+
+-- ─────────────────────────────────────────────
+-- 9. Prodotti di una tipologia (Costi vivi → clic su una tipologia)
+--    anagrafica: prodotti con quella categoria; siti: prodotti venduti negli ultimi 90 giorni
+-- ─────────────────────────────────────────────
+
+create or replace function tc_tipologia_prodotti(p_cat uuid)
+returns jsonb security definer set search_path = public language plpgsql stable as $$
+begin
+  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  return (
+    with titoli as (
+      select r->>'titolo' titolo, max(r->>'tipo') tipo, sum(greatest(1, coalesce(_tc_num(r->>'qnt'), 1))) pezzi
+        from shopify_orders s, jsonb_array_elements(s.righe) r
+       where s.creato_at > now() - interval '90 days' and s.annullato_at is null and coalesce(r->>'titolo', '') <> ''
+       group by 1
+    ),
+    t2 as (
+      select t.*, (_tc_categoria_riga(jsonb_build_object('titolo', t.titolo, 'tipo', t.tipo))).id cat,
+             _tc_categoria_come(jsonb_build_object('titolo', t.titolo, 'tipo', t.tipo)) come
+        from titoli t
+    )
+    select jsonb_build_object('success', true,
+      'anagrafica', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'codice', p.codice,
+                       'nome', coalesce(nullif(p.descrizione, ''), p.codice), 'attivo', coalesce(p.attivo, true))
+                     order by coalesce(nullif(p.descrizione, ''), p.codice))
+                   from products p where p.categoria_id = p_cat), '[]'::jsonb),
+      'siti', coalesce((select jsonb_agg(jsonb_build_object('titolo', titolo, 'tipo', tipo, 'pezzi', pezzi, 'come', come) order by pezzi desc, titolo)
+                   from t2 where cat = p_cat), '[]'::jsonb),
+      'altri_siti', coalesce((select jsonb_agg(jsonb_build_object('titolo', titolo, 'tipo', tipo, 'pezzi', pezzi, 'cat', cat) order by pezzi desc, titolo)
+                   from t2 where cat is distinct from p_cat), '[]'::jsonb))
+  );
+end;
+$$;
+revoke execute on function tc_tipologia_prodotti(uuid) from public, anon;
+grant execute on function tc_tipologia_prodotti(uuid) to authenticated;

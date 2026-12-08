@@ -51,7 +51,7 @@ query Orders($first: Int!, $after: String, $query: String!) {
       billingAddress { phone }
       shippingLine { title }
       fulfillmentOrders(first: 3) { nodes { deliveryMethod { methodType } } }
-      lineItems(first: 15) { nodes { title variantTitle sku quantity customAttributes { key value } } }
+      lineItems(first: 15) { nodes { title variantTitle sku quantity customAttributes { key value } product { productType } } }
       fulfillments(first: 5) {
         status createdAt displayStatus
         trackingInfo(first: 3) { company number url }
@@ -120,7 +120,9 @@ function toRow(storeId: string, o: any) {
     // deno-lint-ignore no-explicit-any
     // bandiere: le bandierine scelte sulla riga (Globo Product Options), per le scorte (sql/stampe-scorte-bandiere.sql)
     // deno-lint-ignore no-explicit-any
+    // tipo: il tipo di prodotto di Shopify, per la tipologia nel margine (sql/margini-ordini.sql)
     righe: (o.lineItems?.nodes || []).map((l: any) => ({ titolo: l.title, variante: l.variantTitle, sku: l.sku, qnt: l.quantity,
+      ...(l.product?.productType ? { tipo: l.product.productType } : {}),
       ...(bandiereRiga(l.customAttributes).length ? { bandiere: bandiereRiga(l.customAttributes) } : {}) })),
     indirizzo: addr ? { nome: addr.name, via: [addr.address1, addr.address2].filter(Boolean).join(', '), citta: addr.city,
                         cap: addr.zip, provincia: addr.province, paese: addr.countryCodeV2 } : null,
@@ -131,6 +133,7 @@ function toRow(storeId: string, o: any) {
       || /ritiro\s+in\s+(sede|gara)/i.test(o.shippingLine?.title || ''),
     note: o.note || null,
     tags: o.tags || [],
+    tipi_letti: true,
     vendite: null,          // ordine cambiato: i movimenti di vendita si rileggono (venditeStore)
   };
 }
@@ -223,6 +226,37 @@ async function pagamentiStore(db: SupabaseClient, store: Store, deadline: number
   return fatti;
 }
 
+// ── Tipo di prodotto nelle righe degli ordini importati prima che si leggesse (ultimi 90 giorni) ──
+
+const TIPI_QUERY = `
+query Tipi($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Order { id lineItems(first: 15) { nodes { product { productType } } } } }
+}`;
+
+async function tipiStore(db: SupabaseClient, store: Store, deadline: number) {
+  const token = await getToken(db, store);
+  const dal = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  let fatti = 0;
+  while (Date.now() < deadline) {
+    const { data: ordini, error } = await db.from('shopify_orders').select('id, shopify_id, righe')
+      .eq('store_id', store.id).eq('tipi_letti', false).gte('creato_at', dal).order('creato_at', { ascending: false }).limit(25);
+    if (error) throw new Error(`Ordini senza tipo: ${error.message}`);
+    if (!ordini?.length) break;
+    const data = await gql(store, token, { ids: ordini.map(o => o.shopify_id) }, TIPI_QUERY);
+    // deno-lint-ignore no-explicit-any
+    const per = new Map((data.nodes || []).filter(Boolean).map((n: any) => [n.id, (n.lineItems?.nodes || []).map((l: any) => l.product?.productType || null)]));
+    for (const o of ordini) {
+      const tipi = per.get(o.shopify_id) as (string | null)[] | undefined;
+      // deno-lint-ignore no-explicit-any
+      const righe = (o.righe || []).map((r: any, i: number) => (tipi?.[i] ? { ...r, tipo: tipi[i] } : r));
+      const { error: e } = await db.from('shopify_orders').update({ righe, tipi_letti: true }).eq('id', o.id);
+      if (e) throw new Error(`Salvataggio tipo: ${e.message}`);
+      fatti++;
+    }
+  }
+  return fatti;
+}
+
 // ── Un negozio ──
 
 type Vecchi = { aggiornati_da: string; creati_prima: string };
@@ -282,7 +316,11 @@ async function syncStore(db: SupabaseClient, store: Store, deadline: number, vec
   try { pagamenti = await pagamentiStore(db, store, deadline); }
   catch (e) { pagamenti = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
 
-  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, completo: finito };
+  let tipi: number | string = 0;
+  try { tipi = await tipiStore(db, store, deadline); }
+  catch (e) { tipi = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, tipi, completo: finito };
 }
 
 // ── Ingresso ──
