@@ -44,7 +44,7 @@ query Orders($first: Int!, $after: String, $query: String!) {
     nodes {
       id name createdAt updatedAt cancelledAt
       email phone note tags
-      displayFinancialStatus displayFulfillmentStatus
+      displayFinancialStatus displayFulfillmentStatus paymentGatewayNames
       totalPriceSet { shopMoney { amount currencyCode } }
       customer { displayName }
       shippingAddress { name address1 address2 city zip province countryCodeV2 phone }
@@ -109,6 +109,8 @@ function toRow(storeId: string, o: any) {
     totale: o.totalPriceSet?.shopMoney?.amount != null ? Number(o.totalPriceSet.shopMoney.amount) : null,
     valuta: o.totalPriceSet?.shopMoney?.currencyCode || null,
     stato_pagamento: o.displayFinancialStatus,
+    // Metodo di pagamento (es. "shopify_payments", "paypal"): per le commissioni nel margine (sql/margini-ordini.sql)
+    pagamento: (o.paymentGatewayNames || []).join(', '),
     stato_evasione: o.displayFulfillmentStatus,
     // deno-lint-ignore no-explicit-any
     tracking: (o.fulfillments || []).flatMap((f: any) => (f.trackingInfo?.length ? f.trackingInfo : [{}]).map((t: any) => ({
@@ -193,6 +195,34 @@ async function venditeStore(db: SupabaseClient, store: Store, deadline: number) 
   return fatti;
 }
 
+// ── Metodo di pagamento degli ordini importati prima che si leggesse (ultimi 90 giorni) ──
+
+const PAGAMENTI_QUERY = `
+query Pagamenti($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Order { id paymentGatewayNames } }
+}`;
+
+async function pagamentiStore(db: SupabaseClient, store: Store, deadline: number) {
+  const token = await getToken(db, store);
+  const dal = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  let fatti = 0;
+  while (Date.now() < deadline) {
+    const { data: ordini, error } = await db.from('shopify_orders').select('id, shopify_id')
+      .eq('store_id', store.id).is('pagamento', null).gte('creato_at', dal).order('creato_at', { ascending: false }).limit(50);
+    if (error) throw new Error(`Ordini senza pagamento: ${error.message}`);
+    if (!ordini?.length) break;
+    const data = await gql(store, token, { ids: ordini.map(o => o.shopify_id) }, PAGAMENTI_QUERY);
+    // deno-lint-ignore no-explicit-any
+    const per = new Map((data.nodes || []).filter(Boolean).map((n: any) => [n.id, (n.paymentGatewayNames || []).join(', ')]));
+    for (const o of ordini) {
+      const { error: e } = await db.from('shopify_orders').update({ pagamento: per.get(o.shopify_id) ?? '' }).eq('id', o.id);
+      if (e) throw new Error(`Salvataggio pagamento: ${e.message}`);
+      fatti++;
+    }
+  }
+  return fatti;
+}
+
 // ── Un negozio ──
 
 type Vecchi = { aggiornati_da: string; creati_prima: string };
@@ -248,7 +278,11 @@ async function syncStore(db: SupabaseClient, store: Store, deadline: number, vec
   try { vendite = await venditeStore(db, store, deadline); }
   catch (e) { vendite = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
 
-  return { negozio: store.nome, letti, nuovi, vendite, completo: finito };
+  let pagamenti: number | string = 0;
+  try { pagamenti = await pagamentiStore(db, store, deadline); }
+  catch (e) { pagamenti = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, completo: finito };
 }
 
 // ── Ingresso ──

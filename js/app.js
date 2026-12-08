@@ -1814,6 +1814,7 @@ function renderOrderDetail() {
         <div class="od-tre">${clienteCard}${tempiCard}${soldiCard}</div>
         ${fasiCard}
         ${moduloCard}
+        ${TCAuth.isAdmin() ? `<section class="of-card of-tono-soldi" id="od-margine" aria-live="polite">${odMargineHtml(order)}</section>` : ''}
         <div class="od-due">${fileCard}${noteCard}</div>
         <div class="od-fondo">
           <button class="btn btn-ghost btn-sm" style="color:var(--priority-urgent);" onclick="deleteOrderConfirm('${id}')">${Icons.trash(13)} Elimina ordine</button>
@@ -1821,6 +1822,48 @@ function renderOrderDetail() {
       </div>
     </div>
   `;
+}
+
+// Margine dell'ordine (solo admin): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
+const OdMargine = {};   // id → { chiave, dati, errore }
+function odMargineHtml(order) {
+  const chiave = `${order.id}|${order.updated_at || ''}|${order.importo || ''}`;
+  const st = OdMargine[order.id];
+  if (!st || st.chiave !== chiave) {
+    OdMargine[order.id] = { chiave };
+    supabaseClient.rpc('tc_margine_ordine', { p_ordine: order.id }).then(({ data, error }) => {
+      const cur = OdMargine[order.id];
+      if (!cur || cur.chiave !== chiave) return;
+      if (error || !data?.success) cur.errore = error?.message || data?.error || 'Margine non disponibile';
+      else cur.dati = data.margine;
+      const el = document.getElementById('od-margine');
+      if (el && AppState.selectedOrder?.id === order.id) el.innerHTML = odMargineHtml(AppState.selectedOrder);
+    });
+  }
+  const cur = OdMargine[order.id], m = cur.dati;
+  const titolo = '<h3 class="of-card-title">Margine</h3>';
+  if (cur.errore) return `${titolo}<small class="od-muted">${escapeHtml(cur.errore)}</small>`;
+  if (!m) return `${titolo}<small class="od-muted">Calcolo…</small>`;
+  const e = (n) => `€ ${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const voce = (label, v, sub = '') => v ? `<div class="od-riga"><span>${label}${sub ? ` <small class="od-muted">${sub}</small>` : ''}</span><strong>${e(v)}</strong></div>` : '';
+  const pct = m.margine_pct == null ? '' : ` <small class="od-muted">${String(m.margine_pct).replace('.', ',')}%</small>`;
+  return `${titolo}
+    <div class="od-margine">
+      <div>
+        ${voce('Ricavo senza IVA', m.ricavo, `+ IVA ${e(m.iva)}`)}
+        ${voce('Prodotti', m.prodotti, `${m.pezzi} pz`)}
+        ${voce('Operatore', m.operatore, `${String(m.minuti).replace('.', ',')} min`)}
+        ${voce('DTF', m.dtf, `${String(m.metri_dtf).replace('.', ',')} m`)}
+        ${voce('Lavorazioni esterne', m.lavorazioni)}
+        ${voce('Imballaggio', m.imballaggio)}${voce('Spedizione', m.spedizione)}
+        ${voce('Commissioni', m.commissioni, m.commissione_di ? escapeHtml(m.commissione_di) : '')}
+      </div>
+      <div>
+        <div class="od-riga"><span>Costi</span><strong>${e(m.costo)}</strong></div>
+        <div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Margine</span><strong>${e(m.margine)}${pct}</strong></div>
+        ${m.mancano.length ? `<small class="od-muted od-rosso">Da impostare in Costi vivi: ${m.mancano.map(escapeHtml).join(' · ')}</small>` : ''}
+      </div>
+    </div>`;
 }
 
 // Azione cliccata nella scheda: poi la scheda si ridisegna con l'ordine aggiornato

@@ -294,6 +294,12 @@ function openClientForm(id = null, onSaved = null, prefill = '') {
           </div>
         </fieldset>
 
+        ${window.TCAuth?.isAdmin() ? `
+        <div class="form-group">
+          <label class="form-label" for="cf-rappresentante">Rappresentante <small class="od-muted">· la sua % entra nel margine degli ordini</small></label>
+          <select id="cf-rappresentante" class="form-select" data-prima="${escapeHtml(c?.rappresentante_id || '')}" disabled><option value="">Caricamento…</option></select>
+        </div>` : ''}
+
         <div class="form-group">
           <label class="form-label" for="cf-note">Note</label>
           <textarea id="cf-note" class="form-textarea" maxlength="2000">${v('note')}</textarea>
@@ -305,10 +311,24 @@ function openClientForm(id = null, onSaved = null, prefill = '') {
       </div>
     </div>`;
   setClientFormTipo(ClientState.formTipo);
+  caricaRappresentantiForm();
   modal.classList.add('active');
   modal.onclick = (e) => { if (e.target === modal) closeModal('client-form-modal'); };
   if (!c && prefill) { const f = document.getElementById('cf-ragione_sociale'); if (f) f.value = prefill; }
   setTimeout(() => document.getElementById(ClientState.formTipo === 'azienda' ? 'cf-ragione_sociale' : 'cf-nome')?.focus(), 50);
+}
+
+// Elenco dei rappresentanti (Centro di controllo → Costi vivi) nella scheda del cliente, solo admin
+async function caricaRappresentantiForm() {
+  const sel = document.getElementById('cf-rappresentante');
+  if (!sel) return;
+  const { data, error } = await supabaseClient.from('rappresentanti').select('id, nome, percentuale').order('nome');
+  if (!document.body.contains(sel)) return;
+  const prima = sel.dataset.prima;
+  if (error) { sel.innerHTML = '<option value="">Rappresentanti non disponibili</option>'; return; }
+  sel.innerHTML = `<option value="">Nessuno</option>${(data || []).map(r =>
+    `<option value="${r.id}" ${r.id === prima ? 'selected' : ''}>${escapeHtml(r.nome)} · ${String(r.percentuale).replace('.', ',')}%</option>`).join('')}`;
+  sel.disabled = false;
 }
 
 function setClientFormTipo(tipo) {
@@ -350,7 +370,14 @@ async function submitClientForm(id) {
   const btn = document.getElementById('cf-save');
   if (btn) { btn.disabled = true; btn.textContent = 'Salvataggio…'; }
   try {
-    const saved = await TCFactory.saveClient(id, fields);
+    let saved = await TCFactory.saveClient(id, fields);
+    const rapp = document.getElementById('cf-rappresentante');
+    if (rapp && !rapp.disabled && (rapp.value || null) !== (saved.rappresentante_id || null)) {
+      const { data, error } = await supabaseClient.from('clients').update({ rappresentante_id: rapp.value || null }).eq('id', saved.id).select().single();
+      if (error) throw error;
+      TCFactory._clients = [...TCFactory._clients.filter(c => c.id !== data.id), data];
+      saved = data;
+    }
     closeModal('client-form-modal');
     showToast(id ? 'Cliente aggiornato' : `Cliente "${TCFactory.clientName(saved)}" creato`);
     if (_clientFormCallback) _clientFormCallback(saved);

@@ -2033,21 +2033,7 @@ function renderConsuntivo() {
           <tr><td><strong>${escapeHtml(p.chi)}</strong>${p.chi === 'tcfactory' ? '<div class="ctrl-cell-sub">account condiviso</div>' : ''}</td>
             <td>${p.task}</td><td>${ctrlFmtMin(p.minuti)}</td>
             <td><strong>${consEuro(p.costo)}</strong></td></tr>`).join('')}</tbody>
-      </table></div>
-      ${c.ordini.length ? `
-        <h3 class="tempi-h3">Costo degli ordini lavorati <span class="ctrl-cell-sub">· manodopera delle fasi fatte, DTF, lavorazioni e merce · i lotti Shopify divisi tra i loro ordini</span></h3>
-        <div class="table-scroll"><table class="data-table tempi-table">
-          <thead><tr><th>Ordine</th><th>Origine</th><th>Manodopera</th><th>DTF</th><th>Lavorazioni</th><th>Merce</th><th>Totale</th></tr></thead>
-          <tbody>${c.ordini.slice(0, 60).map(o => `
-            <tr><td><strong>${escapeHtml(o.nome || '—')}</strong>
-                ${(o.mancano || []).length ? `<div class="ctrl-cell-sub task-late">Manca: ${o.mancano.map(escapeHtml).join(' · ')}</div>` : ''}</td>
-              <td>${escapeHtml(o.origine)}</td>
-              <td>${consEuro(o.manodopera)}<div class="ctrl-cell-sub">${ctrlFmtMin(o.minuti)}</div></td>
-              <td>${o.dtf ? `${consEuro(o.dtf)}<div class="ctrl-cell-sub">${String(o.metri_dtf).replace('.', ',')} m</div>` : '<span class="ctrl-cell-sub">—</span>'}</td>
-              <td>${o.lavorazioni ? consEuro(o.lavorazioni) : '<span class="ctrl-cell-sub">—</span>'}</td>
-              <td>${o.merce ? consEuro(o.merce) : '<span class="ctrl-cell-sub">—</span>'}</td>
-              <td><strong>${consEuro(o.totale)}</strong></td></tr>`).join('')}</tbody>
-        </table></div>` : ''}`;
+      </table></div>`;
   return `
     <section class="glass-card page-card ctrl-group">
       <div class="page-card-head"><h2>Consuntivo</h2>
@@ -2056,12 +2042,13 @@ function renderConsuntivo() {
       <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('giorno', 'Giorno')}${chip('settimana', '7 giorni')}${chip('mese', 'Mese')}</div>
       ${corpo}
       <p class="ctrl-cell-sub">Tempo: la stima del task (tempi per categoria e minuti dei tipi di task); il cronometro serve solo nella prova dei tempi.
-        I costi si impostano in <button type="button" class="ctrl-btn" onclick="setControlView('costivivi')">Costi vivi</button>.</p>
+        Costi e margine degli ordini in <button type="button" class="ctrl-btn" onclick="setControlView('costivivi')">Costi vivi</button>.</p>
     </section>`;
 }
 
-// ── Costi vivi: manodopera, DTF, lavorazioni, merce (dal costo di ogni prodotto). Quello senza valore è "da impostare" ──
+// ── Costi vivi: margine degli ordini e tutte le voci di costo. Quello senza valore è "da impostare" ──
 const CtrlVivi = { dati: null, errore: null };
+const CtrlMarg = { periodo: 'mese', chiave: null, dati: null, errore: null, origine: '' };
 const DTF_MATERIALI_CV = [
   ['Supporto', 'dtf_supporto_eur', 'dtf_supporto_m', 'rotolo'], ['Inchiostro bianco', 'dtf_ink_white_eur', 'dtf_ink_white_m', 'inchiostro'],
   ['Inchiostro CMYK (uno dei 4)', 'dtf_ink_cmyk_eur', 'dtf_ink_cmyk_m', 'inchiostro'], ['Colla', 'dtf_colla_eur', 'dtf_colla_m', 'confezione'],
@@ -2075,25 +2062,166 @@ const cvNum = (v) => { const t = String(v ?? '').trim().replace(',', '.'); retur
 const cvVal = (v) => v == null ? '' : String(Number(v)).replace('.', ',');
 const cvDaImpostare = '<span class="td-tag" style="--c:#dc2626;">Da impostare</span>';
 async function cvSalva(fn, msg = 'Costo salvato') {
-  try { await fn(); showToast(msg); CtrlCons.chiave = null; await loadCostiVivi(); }
+  try { await fn(); showToast(msg); CtrlMarg.chiave = null; await loadCostiVivi(); }
   catch (e) { showToast(e.message || String(e), 'error'); }
 }
-const cvSalvaLav = (voce, v) => cvSalva(async () => {
-  const { error } = await supabaseClient.from('costi_vivi').upsert({ voce, valore: cvNum(v), updated_at: new Date().toISOString(), updated_by: Ctrl._me() });
-  if (error) throw Ctrl._fail(error);
-});
+const cvFail = ({ error }) => { if (error) throw Ctrl._fail(error); };
+const cvSalvaVoce = (voce, v) => cvSalva(async () => cvFail(await supabaseClient.from('costi_vivi').upsert({ voce, valore: cvNum(v), updated_at: new Date().toISOString(), updated_by: Ctrl._me() })));
 // Costo del prodotto scritto qui: si salva sul prodotto (come dalla scheda Prodotti) e sparisce dall'elenco
 const cvSalvaProdotto = (id, v) => cvNum(v) ? cvSalva(() => TCFactory.saveProduct(id, { costo: cvNum(v) }), 'Costo del prodotto salvato') : null;
 const cvSalvaOra = (v) => cvSalva(() => Ctrl._rpc('tc_costo_ora_imposta', { p_valore: cvNum(v) ?? 0 }));
 const cvSalvaDtf = (key, v) => cvSalva(() => TCFactory.setSetting(key, cvNum(v) ?? 0));
 
+// Tipologie = categorie dei prodotti
+function cvSalvaTipologia(id, campo, v) {
+  let val = v;
+  if (campo === 'inizia_con') val = String(v).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  else if (campo === 'secondi_pezzo') { val = cvNum(v); if (val != null) val = Math.round(val); if (val > 36000) { showToast('Al massimo 36.000 secondi', 'error'); return loadCostiVivi(); } }
+  else val = cvNum(v);
+  return cvSalva(async () => cvFail(await supabaseClient.from('product_categories').update({ [campo]: val }).eq('id', id)), 'Tipologia salvata');
+}
+async function cvAggiungiTipologia() {
+  const nome = (await uiPrompt('Nome della tipologia', { placeholder: 'es. BANDIERE', ok: 'Aggiungi' }))?.trim().toUpperCase();
+  if (!nome) return;
+  cvSalva(async () => {
+    const { error } = await supabaseClient.from('product_categories').insert({ nome, inizia_con: [nome.toLowerCase()] });
+    if (error) throw error.code === '23505' ? new Error('Esiste già una tipologia con questo nome') : Ctrl._fail(error);
+  }, 'Tipologia aggiunta');
+}
+
+// Imballaggio e spedizione per fasce di pezzi
+const cvSalvaFascia = (id, campo, v) => {
+  const val = campo === 'fino_a_pezzi' ? Math.round(cvNum(v) || 0) : cvNum(v);
+  if (campo === 'fino_a_pezzi' && !(val >= 1)) { showToast('Scrivi un numero di pezzi', 'error'); return loadCostiVivi(); }
+  return cvSalva(async () => {
+    const { error } = await supabaseClient.from('costi_spedizione').update({ [campo]: val }).eq('id', id);
+    if (error) throw error.code === '23505' ? new Error('Esiste già una fascia con questi pezzi') : Ctrl._fail(error);
+  });
+};
+async function cvAggiungiFascia() {
+  const ultima = Math.max(0, ...(CtrlVivi.dati?.fasce || []).map(f => f.fino_a_pezzi));
+  const v = await uiPrompt('Fino a quanti pezzi?', { value: String(ultima ? ultima * 2 : 3), ok: 'Aggiungi' });
+  const n = Math.round(cvNum(v) || 0);
+  if (!n) return;
+  cvSalva(async () => {
+    const { error } = await supabaseClient.from('costi_spedizione').insert({ fino_a_pezzi: n });
+    if (error) throw error.code === '23505' ? new Error('Esiste già una fascia con questi pezzi') : Ctrl._fail(error);
+  }, 'Fascia aggiunta');
+}
+async function cvTogliFascia(id) {
+  if (!(await uiConfirm('Togliere questa fascia?', { ok: 'Togli', danger: true }))) return;
+  cvSalva(async () => cvFail(await supabaseClient.from('costi_spedizione').delete().eq('id', id)), 'Fascia tolta');
+}
+
+// Rappresentanti: % sul netto degli ordini dei loro clienti (il rappresentante si sceglie nella scheda del cliente)
+const cvSalvaRapp = (id, campo, v) => {
+  const val = campo === 'percentuale' ? Math.min(100, cvNum(v) ?? 0) : String(v).trim();
+  if (campo === 'nome' && !val) { showToast('Il nome non può essere vuoto', 'error'); return loadCostiVivi(); }
+  return cvSalva(async () => cvFail(await supabaseClient.from('rappresentanti').update({ [campo]: val }).eq('id', id)), 'Rappresentante salvato');
+};
+async function cvAggiungiRapp() {
+  const nome = (await uiPrompt('Nome del rappresentante', { ok: 'Aggiungi' }))?.trim();
+  if (!nome) return;
+  cvSalva(async () => cvFail(await supabaseClient.from('rappresentanti').insert({ nome })), 'Rappresentante aggiunto');
+}
+async function cvTogliRapp(id, nome) {
+  if (!(await uiConfirm(`Togliere ${nome}? I suoi clienti restano senza rappresentante.`, { ok: 'Togli', danger: true }))) return;
+  cvSalva(async () => cvFail(await supabaseClient.from('rappresentanti').delete().eq('id', id)), 'Rappresentante tolto');
+}
+
+// ── Margine degli ordini del periodo ──
+function margPeriodo() {
+  const oggi = ctrlOggi(), p = CtrlMarg.periodo;
+  if (p === '7') return { dal: ctrlAddDays(oggi, -6), al: oggi };
+  if (p === 'scorso') {
+    const primo = `${oggi.slice(0, 8)}01`, fine = ctrlAddDays(primo, -1);
+    return { dal: `${fine.slice(0, 8)}01`, al: fine };
+  }
+  return { dal: `${oggi.slice(0, 8)}01`, al: oggi };
+}
+async function loadMargini() {
+  const { dal, al } = margPeriodo(), chiave = `${dal}|${al}`;
+  CtrlMarg.chiave = chiave;
+  try {
+    const r = await Ctrl._rpc('tc_margini', { p_dal: dal, p_al: al });
+    if (CtrlMarg.chiave !== chiave) return;
+    CtrlMarg.dati = r; CtrlMarg.errore = null;
+  } catch (e) { CtrlMarg.errore = e; }
+  refreshControlPage();
+}
+function setMargPeriodo(p) { CtrlMarg.periodo = p; CtrlMarg.dati = null; CtrlMarg.chiave = null; refreshControlPage(); }
+function setMargOrigine(o) { CtrlMarg.origine = o; refreshControlPage(); }
+const margPct = (p) => p == null ? '' : `<span class="marg-pct ${p < 0 ? 'is-neg' : p < 30 ? 'is-low' : ''}">${String(p).replace('.', ',')}%</span>`;
+function margApri(id) {
+  if (!TCFactory.getOrderById?.(id)) { showToast('Ordine non caricato', 'error'); return; }
+  openOrderDetail(id);
+}
+
+function renderMargini() {
+  const { dal, al } = margPeriodo();
+  if (CtrlMarg.chiave !== `${dal}|${al}`) { CtrlMarg.dati = null; loadMargini(); }
+  const m = CtrlMarg.dati, per = CtrlMarg.periodo;
+  const chip = (id, label, on, fn) => `<button type="button" class="ctrl-btn ${on ? 'is-primary' : ''}" aria-pressed="${on}" onclick="${fn}">${label}</button>`;
+  let corpo;
+  if (CtrlMarg.errore) corpo = `<div class="empty-list">${CtrlMarg.errore.notInstalled ? 'Esegui lo script <strong>sql/margini-ordini.sql</strong> su Supabase.' : escapeHtml(CtrlMarg.errore.message)}</div>`;
+  else if (!m) corpo = '<div class="empty-list">Calcolo…</div>';
+  else if (!m.totale_ordini) corpo = '<div class="empty-list">Nessun ordine in questo periodo.</div>';
+  else {
+    const tot = m.origini.find(o => o.origine === 'Totale') || {};
+    const origini = m.origini.filter(o => o.origine !== 'Totale');
+    const ordini = m.ordini.filter(o => !CtrlMarg.origine || o.origine === CtrlMarg.origine);
+    const cella = (v, sub = '') => v ? `${consEuro(v)}${sub ? `<div class="ctrl-cell-sub">${sub}</div>` : ''}` : '<span class="ctrl-cell-sub">—</span>';
+    corpo = `
+      <div class="tempi-totale">
+        <div><span>Ordini</span><strong>${tot.ordini}</strong></div>
+        <div><span>Ricavo senza IVA</span><strong>${consEuro(tot.ricavo)}</strong></div>
+        <div><span>Costi</span><strong>${consEuro(tot.costo)}</strong></div>
+        <div><span>Margine</span><strong>${consEuro(tot.margine)} ${margPct(tot.margine_pct)}</strong></div>
+        <div><span>Con costi da impostare</span><strong class="${tot.incompleti ? 'task-late' : ''}">${tot.incompleti}</strong></div>
+      </div>
+      <div class="table-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Da completare</th></tr></thead>
+        <tbody>${origini.map(o => `<tr><td><strong>${escapeHtml(o.origine)}</strong></td><td>${o.ordini}</td><td>${consEuro(o.ricavo)}</td>
+          <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
+      </table></div>
+      ${m.mancano.length ? `
+        <h3 class="tempi-h3">Cosa manca <span class="ctrl-cell-sub">· finché manca, quel costo vale zero e il margine è più alto del vero</span></h3>
+        <ul class="tempi-senza">${m.mancano.slice(0, 15).map(x => `<li><span>${escapeHtml(x.voce)}</span><span class="ctrl-cell-sub">${x.ordini} ${x.ordini === 1 ? 'ordine' : 'ordini'}</span></li>`).join('')}</ul>
+        ${m.mancano.length > 15 ? `<p class="ctrl-cell-sub">E altre ${m.mancano.length - 15} voci, in ordini singoli.</p>` : ''}` : ''}
+      <h3 class="tempi-h3">Ordini${m.totale_ordini > m.ordini.length ? ` <span class="ctrl-cell-sub">· i ${m.ordini.length} più recenti su ${m.totale_ordini}</span>` : ''}</h3>
+      <div class="ctrl-skill-people" role="group" aria-label="Origine">${chip('', 'Tutti', !CtrlMarg.origine, "setMargOrigine('')")}${origini.map(o => chip(o.origine, escapeHtml(o.origine), CtrlMarg.origine === o.origine, `setMargOrigine('${escapeHtml(o.origine)}')`)).join('')}</div>
+      <div class="table-scroll"><table class="data-table tempi-table marg-table">
+        <thead><tr><th>Ordine</th><th>Ricavo</th><th>Prodotti</th><th>Operatore</th><th>DTF</th><th>Lavorazioni</th><th>Imballo e sped.</th><th>Commissioni</th><th>Costi</th><th>Margine</th></tr></thead>
+        <tbody>${ordini.map(o => `
+          <tr><td>${o.origine === 'Gestionale' ? `<button type="button" class="marg-link" onclick="margApri('${escapeHtml(o.id)}')"><strong>${escapeHtml(o.nome)}</strong></button>` : `<strong>${escapeHtml(o.nome)}</strong>`}
+              <div class="ctrl-cell-sub">${escapeHtml(o.origine)} · ${ctrlFmtGiorno(o.giorno).toLowerCase()} · ${o.pezzi} pz</div>
+              ${o.mancano.length ? `<div class="ctrl-cell-sub task-late">Manca: ${o.mancano.map(escapeHtml).join(' · ')}</div>` : ''}</td>
+            <td>${cella(o.ricavo, o.iva ? `+ IVA ${consEuro(o.iva)}` : '')}</td>
+            <td>${cella(o.prodotti)}</td>
+            <td>${cella(o.operatore, o.minuti ? ctrlFmtMin(Math.round(o.minuti)) : '')}</td>
+            <td>${cella(o.dtf, o.metri_dtf ? `${String(o.metri_dtf).replace('.', ',')} m` : '')}</td>
+            <td>${cella(o.lavorazioni)}</td>
+            <td>${cella(o.imballaggio + o.spedizione, o.spedito ? '' : 'ritiro')}</td>
+            <td>${cella(o.commissioni, o.commissione_di ? escapeHtml(o.commissione_di) : '')}</td>
+            <td>${consEuro(o.costo)}</td>
+            <td><strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)}</div></td></tr>`).join('')}</tbody>
+      </table></div>`;
+  }
+  return `
+    <section class="glass-card page-card ctrl-group">
+      <div class="page-card-head"><h2>Margine degli ordini</h2>
+        <span class="ctrl-group-hint">Ricavo senza IVA − prodotti, operatore, DTF, lavorazioni esterne, imballo e spedizione, commissioni</span></div>
+      <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('mese', 'Questo mese', per === 'mese', "setMargPeriodo('mese')")}${chip('scorso', 'Mese scorso', per === 'scorso', "setMargPeriodo('scorso')")}${chip('7', '7 giorni', per === '7', "setMargPeriodo('7')")}</div>
+      ${corpo}
+    </section>`;
+}
+
 function renderCostiVivi() {
-  if (CtrlVivi.errore) return `<div class="glass-card page-card"><div class="empty-list">${CtrlVivi.errore.notInstalled ? 'Esegui lo script <strong>sql/costi-vivi.sql</strong> su Supabase.' : escapeHtml(CtrlVivi.errore.message)}</div></div>`;
+  if (CtrlVivi.errore) return `<div class="glass-card page-card"><div class="empty-list">${CtrlVivi.errore.notInstalled ? 'Esegui lo script <strong>sql/margini-ordini.sql</strong> su Supabase.' : escapeHtml(CtrlVivi.errore.message)}</div></div>`;
   const d = CtrlVivi.dati;
   if (!d) return `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`;
-  const lavSenza = d.lavorazioni.filter(l => l.valore == null);
-  const daFare = lavSenza.length + d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1);
-  const input = (val, on, label, extra = '') => `<input class="form-input tempi-num" inputmode="decimal" value="${cvVal(val)}" aria-label="${escapeHtml(label)}" onchange="${on}" ${extra}>`;
+  const val = d.valori || {};
+  const input = (v, on, label, extra = '') => `<input class="form-input tempi-num" inputmode="decimal" value="${cvVal(v)}" aria-label="${escapeHtml(label)}" onchange="${on}" ${extra}>`;
   const sez = (titolo, n, hint, corpo) => `
     <section class="glass-card page-card ctrl-group">
       <div class="page-card-head"><h2>${titolo}</h2>${n ? `<span class="table-count">${n}</span>` : ''}<span class="ctrl-group-hint">${hint}</span></div>
@@ -2101,21 +2229,48 @@ function renderCostiVivi() {
     </section>`;
   const set = TCFactory._settings || {};
   const ora = d.costo_ora?.valore ?? 11.31;
+  const lavSenza = d.lavorazioni.filter(l => l.valore == null);
+  const tip = d.tipologie, tipSenzaTempo = tip.filter(t => t.prodotti && t.secondi_pezzo == null);
+  const comm = [['shopify', 'Shopify Payments', 'Carte e wallet dal checkout di Shopify'], ['paypal', 'PayPal', '']];
+  const commSenza = comm.filter(([k]) => val[`comm:${k}_pct`] == null && val[`comm:${k}_eur`] == null).length;
+  const fasce = d.fasce, fasceSenza = fasce.length ? fasce.filter(f => f.imballaggio == null || f.spedizione == null).length : 1;
+  const daFare = lavSenza.length + d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
   return `
+    ${renderMargini()}
+
     <div class="tempi-totale">
       <div><span>Costi da impostare</span><strong class="${daFare ? 'task-late' : ''}">${daFare}</strong></div>
       <div><span>Manodopera</span><strong>${consEuro(ora)}/h</strong></div>
       <div><span>DTF</span><strong>${Number(d.dtf_costo_m) > 0 ? `${consEuro(d.dtf_costo_m)}/m` : 'Da impostare'}</strong></div>
+      <div><span>IVA</span><strong>${String(val.iva ?? 22).replace('.', ',')}%</strong></div>
     </div>
 
-    ${sez('Manodopera', 0, 'Costo lordo all\'ora × il tempo stimato dei task', `
+    ${sez('Manodopera', 0, 'Costo lordo all\'ora di un dipendente: × il tempo a pezzo delle tipologie', `
       <div class="table-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Voce</th><th>€ all'ora</th></tr></thead>
         <tbody><tr><td><strong>Manodopera</strong>${d.costo_ora?.nota ? `<div class="ctrl-cell-sub">${escapeHtml(d.costo_ora.nota)}</div>` : ''}</td>
           <td>${input(ora, 'cvSalvaOra(this.value)', 'Manodopera all\'ora')}</td></tr></tbody>
       </table></div>`)}
 
-    ${sez('DTF', 0, `Materiali del rotolo: ${Number(d.dtf_costo_m) > 0 ? `<strong>${consEuro(d.dtf_costo_m)} al metro</strong>` : cvDaImpostare} · nel costo dell'ordine × i metri dei suoi DTF`, `
+    ${sez('Tipologie di prodotto', tipSenzaTempo.length ? `${tipSenzaTempo.length} senza tempo` : 0, 'Tempo per stampare 1 pezzo: operatore = pezzi × tempo × manodopera', `
+      <div class="table-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Tipologia</th><th>Prodotti</th><th>Secondi a pezzo</th><th>DTF a pezzo (cm)</th><th>Costo a pezzo €</th><th>Titoli Shopify che iniziano con</th></tr></thead>
+        <tbody>${tip.map(t => `<tr>
+          <td><strong>${escapeHtml(t.nome)}</strong>${t.secondi_pezzo ? `<div class="ctrl-cell-sub">${consEuro(t.secondi_pezzo / 3600 * ora)} a pezzo</div>` : ''}</td>
+          <td>${t.prodotti || '<span class="ctrl-cell-sub">—</span>'}</td>
+          <td>${input(t.secondi_pezzo, `cvSalvaTipologia('${t.id}', 'secondi_pezzo', this.value)`, `Secondi a pezzo ${t.nome}`, 'inputmode="numeric"')}</td>
+          <td>${input(t.dtf_cm, `cvSalvaTipologia('${t.id}', 'dtf_cm', this.value)`, `Centimetri di DTF a pezzo ${t.nome}`)}</td>
+          <td>${input(t.costo_pezzo, `cvSalvaTipologia('${t.id}', 'costo_pezzo', this.value)`, `Costo a pezzo ${t.nome}`)}</td>
+          <td><input class="form-input" value="${escapeHtml((t.inizia_con || []).join(', '))}" aria-label="Titoli Shopify ${escapeHtml(t.nome)}"
+            onchange="cvSalvaTipologia('${t.id}', 'inizia_con', this.value)"></td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiTipologia()">${Icons.plus(14)} Aggiungi tipologia</button>
+        <span class="ctrl-cell-sub">DTF a pezzo: lunghezza di pellicola per un pezzo, usata quando l'ordine non ha i file misurati. Costo a pezzo: solo per le righe senza prodotto in anagrafica (Shopify).</span></div>
+      ${d.shopify_senza_tipologia.length ? `
+        <h3 class="tempi-h3">Prodotti Shopify senza tipologia <span class="ctrl-cell-sub">· ultimi 60 giorni: aggiungi l'inizio del titolo a una tipologia</span></h3>
+        <ul class="tempi-senza">${d.shopify_senza_tipologia.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.pezzi} pz</span></li>`).join('')}</ul>` : ''}`)}
+
+    ${sez('DTF', 0, `Materiali del rotolo: ${Number(d.dtf_costo_m) > 0 ? `<strong>${consEuro(d.dtf_costo_m)} al metro</strong>` : cvDaImpostare} · × i metri dei DTF dell'ordine`, `
       <div class="table-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Materiale</th><th>Prezzo €</th><th>Metri stampati</th><th>€ al metro</th></tr></thead>
         <tbody>${DTF_MATERIALI_CV.map(([nome, eur, m, per]) => {
@@ -2128,13 +2283,47 @@ function renderCostiVivi() {
         }).join('')}</tbody>
       </table></div>`)}
 
-    ${sez('Lavorazioni', lavSenza.length ? `${lavSenza.length} da impostare` : 0, 'Costo a pezzo: nel costo dell\'ordine × i pezzi con quella lavorazione', `
+    ${sez('Lavorazioni esterne', lavSenza.length ? `${lavSenza.length} da impostare` : 0, 'Costo a pezzo: × i pezzi con quella lavorazione', `
       <div class="table-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Lavorazione</th><th>Tipo</th><th>Ordini (90 giorni)</th><th>€ a pezzo</th><th></th></tr></thead>
-        <tbody>${d.lavorazioni.map(l => `<tr><td><strong>${escapeHtml(l.nome)}</strong></td><td>${l.tipo === 'interna' ? 'Interna' : 'Esterna'}</td><td>${l.ordini}</td>
-          <td>${input(l.valore, `cvSalvaLav('${escapeHtml(l.voce)}', this.value)`, `Costo a pezzo ${l.nome}`)}</td>
+        <thead><tr><th>Lavorazione</th><th>Ordini (90 giorni)</th><th>€ a pezzo</th><th></th></tr></thead>
+        <tbody>${d.lavorazioni.map(l => `<tr><td><strong>${escapeHtml(l.nome)}</strong></td><td>${l.ordini}</td>
+          <td>${input(l.valore, `cvSalvaVoce('${escapeHtml(l.voce)}', this.value)`, `Costo a pezzo ${l.nome}`)}</td>
           <td>${l.valore == null ? cvDaImpostare : ''}</td></tr>`).join('')}</tbody>
       </table></div>`)}
+
+    ${sez('Imballaggio e spedizione', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
+      ${fasce.length ? `<div class="table-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Fino a pezzi</th><th>Imballaggio €</th><th>Spedizione €</th><th aria-label="Azioni"></th></tr></thead>
+        <tbody>${fasce.map(f => `<tr>
+          <td>${input(f.fino_a_pezzi, `cvSalvaFascia(${f.id}, 'fino_a_pezzi', this.value)`, 'Fino a pezzi', 'inputmode="numeric"')}</td>
+          <td>${input(f.imballaggio, `cvSalvaFascia(${f.id}, 'imballaggio', this.value)`, `Imballaggio fino a ${f.fino_a_pezzi} pezzi`)}</td>
+          <td>${input(f.spedizione, `cvSalvaFascia(${f.id}, 'spedizione', this.value)`, `Spedizione fino a ${f.fino_a_pezzi} pezzi`)}</td>
+          <td class="ctrl-cell-actions"><button class="btn-icon" onclick="cvTogliFascia(${f.id})" aria-label="Togli la fascia fino a ${f.fino_a_pezzi} pezzi">${Icons.trash()}</button></td></tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty-list">Nessuna fascia: aggiungine una, per esempio fino a 3 pezzi.</div>'}
+      <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiFascia()">${Icons.plus(14)} Aggiungi fascia</button>
+        <span class="ctrl-cell-sub">Oltre l'ultima fascia vale l'ultima.</span></div>`)}
+
+    ${sez('Commissioni e IVA', commSenza ? `${commSenza} da impostare` : 0, 'Commissioni sul totale pagato (IVA compresa); il ricavo è sempre senza IVA', `
+      <div class="table-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Voce</th><th>%</th><th>€ fissi a ordine</th></tr></thead>
+        <tbody>${comm.map(([k, nome, nota]) => `<tr><td><strong>${nome}</strong>${nota ? `<div class="ctrl-cell-sub">${nota}</div>` : ''}</td>
+            <td>${input(val[`comm:${k}_pct`], `cvSalvaVoce('comm:${k}_pct', this.value)`, `${nome} percentuale`)}</td>
+            <td>${input(val[`comm:${k}_eur`], `cvSalvaVoce('comm:${k}_eur', this.value)`, `${nome} euro fissi`)}</td></tr>`).join('')}
+          <tr><td><strong>IVA</strong><div class="ctrl-cell-sub">Gestionale: l'importo è senza IVA · Shopify: il totale è con IVA</div></td>
+            <td>${input(val.iva ?? 22, `cvSalvaVoce('iva', this.value)`, 'Aliquota IVA')}</td><td></td></tr></tbody>
+      </table></div>
+      <p class="ctrl-cell-sub">Bonifico, contrassegno e pagamenti manuali non hanno commissioni.</p>`)}
+
+    ${sez('Rappresentanti', 0, '% sul ricavo senza IVA degli ordini dei loro clienti · il rappresentante si sceglie nella scheda del cliente', `
+      ${d.rappresentanti.length ? `<div class="table-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Nome</th><th>%</th><th>Clienti</th><th aria-label="Azioni"></th></tr></thead>
+        <tbody>${d.rappresentanti.map(r => `<tr>
+          <td><input class="form-input" value="${escapeHtml(r.nome)}" maxlength="80" aria-label="Nome" onchange="cvSalvaRapp('${r.id}', 'nome', this.value)"></td>
+          <td>${input(r.percentuale, `cvSalvaRapp('${r.id}', 'percentuale', this.value)`, `Percentuale ${r.nome}`)}</td>
+          <td>${r.clienti}</td>
+          <td class="ctrl-cell-actions"><button class="btn-icon" onclick="cvTogliRapp('${r.id}', '${escapeHtml(r.nome).replace(/'/g, '&#39;')}')" aria-label="Togli ${escapeHtml(r.nome)}">${Icons.trash()}</button></td></tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty-list">Nessun rappresentante.</div>'}
+      <div class="tempi-foot"><button class="ctrl-btn" onclick="cvAggiungiRapp()">${Icons.plus(14)} Aggiungi rappresentante</button></div>`)}
 
     ${sez('Prodotti senza costo', d.prodotti_senza_costo.length, 'Si imposta nella scheda Prodotti', `
       ${d.prodotti_senza_costo.length ? `<ul class="cv-prodotti">${d.prodotti_senza_costo.map(x => `
@@ -4273,7 +4462,7 @@ const CtrlTempi = { categorie: null, prova: null, error: null };
 async function loadTempiLavorazione() {
   try {
     const [cat, prova] = await Promise.all([
-      supabaseClient.from('tempi_categorie').select('*').order('ordine').order('id'),
+      supabaseClient.from('product_categories').select('id, nome, secondi_pezzo, inizia_con').order('nome'),
       Ctrl._rpc('tc_tempi_test'),
     ]);
     if (cat.error) throw Ctrl._fail(cat.error);
@@ -4312,16 +4501,11 @@ function renderTempiLavorazione() {
   });
   const ordini = Object.values(perOrdine).sort((a, b) => b.at.localeCompare(a.at));
 
-  const righe = cats.map(c => `
-    <tr>
-      <td><input class="form-input" value="${escapeHtml(c.nome)}" maxlength="60" aria-label="Nome" onchange="saveTempoCategoria(${c.id}, 'nome', this.value)"></td>
-      <td><input class="form-input" value="${escapeHtml((c.inizia_con || []).join(', '))}" aria-label="Il titolo inizia con" placeholder="es. calzin, calzino"
-        onchange="saveTempoCategoria(${c.id}, 'inizia_con', this.value)"></td>
-      <td><input class="form-input tempi-num" type="number" min="0" max="3600" value="${c.secondi}" aria-label="Secondi a stampa" onchange="saveTempoCategoria(${c.id}, 'secondi', this.value)"></td>
-      <td><input class="form-input tempi-num" type="number" min="1" max="10" value="${c.stampe}" aria-label="Stampe per capo" onchange="saveTempoCategoria(${c.id}, 'stampe', this.value)"></td>
-      <td class="tempi-capo">${tempiFmtSec(c.secondi * c.stampe)}</td>
-      <td class="ctrl-cell-actions"><button class="btn-icon" onclick="removeTempoCategoria(${c.id})" aria-label="Elimina ${escapeHtml(c.nome)}">${Icons.trash()}</button></td>
-    </tr>`).join('');
+  // Tipologie coi titoli Shopify: i tempi si impostano in Costi vivi
+  const conTitoli = cats.filter(c => (c.inizia_con || []).length);
+  const righe = conTitoli.map(c => `
+    <tr><td><strong>${escapeHtml(c.nome)}</strong></td><td>${escapeHtml(c.inizia_con.join(', '))}</td>
+      <td class="tempi-capo">${c.secondi_pezzo == null ? cvDaImpostare : tempiFmtSec(c.secondi_pezzo)}</td></tr>`).join('');
 
   // Confronto per categoria: solo i lotti con capi di una categoria sola
   const perCat = {};
@@ -4337,14 +4521,14 @@ function renderTempiLavorazione() {
 
   return `
     <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Tempi per categoria</h2><span class="table-count">${cats.length}</span>
-        <span class="ctrl-group-hint">Stampa, applicazione DTF o lavorazione simile. Un prodotto è della categoria se il titolo inizia con una delle parole.</span></div>
+      <div class="page-card-head"><h2>Tempi per tipologia</h2><span class="table-count">${conTitoli.length}</span>
+        <span class="ctrl-group-hint">Un prodotto Shopify è della tipologia se il titolo inizia con una delle parole</span></div>
       <div class="table-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Categoria</th><th>Il titolo inizia con</th><th>Secondi a stampa</th><th>Stampe a capo</th><th>A capo</th><th><span class="sr-only">Azioni</span></th></tr></thead>
+        <thead><tr><th>Tipologia</th><th>Il titolo inizia con</th><th>A pezzo</th></tr></thead>
         <tbody>${righe}</tbody>
       </table></div>
-      <div class="tempi-foot"><button class="ctrl-btn" onclick="addTempoCategoria()">${Icons.plus(14)} Aggiungi categoria</button>
-        <span class="ctrl-cell-sub">La stima di un lotto "Lavorazione ordini" è la somma dei capi dei suoi ordini.</span></div>
+      <div class="tempi-foot"><button class="ctrl-btn" onclick="setControlView('costivivi')">Imposta in Costi vivi → Tipologie</button>
+        <span class="ctrl-cell-sub">La stima di un lotto "Lavorazione ordini" è la somma dei pezzi dei suoi ordini.</span></div>
     </section>
 
     <section class="glass-card page-card ctrl-group">
@@ -4405,36 +4589,6 @@ function renderTempiLavorazione() {
       ${senza.length ? `<ul class="tempi-senza">${senza.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.capi} ${x.capi === 1 ? 'capo' : 'capi'}</span></li>`).join('')}</ul>`
         : `<div class="empty-list">Tutti i prodotti hanno una categoria.</div>`}
     </section>`;
-}
-
-async function saveTempoCategoria(id, campo, valore) {
-  let v = valore;
-  if (campo === 'inizia_con') v = valore.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-  if (campo === 'secondi' || campo === 'stampe') v = parseInt(valore, 10);
-  if (campo === 'nome' && !String(v).trim()) { showToast('Il nome non può essere vuoto', 'error'); return loadTempiLavorazione(); }
-  if ((campo === 'secondi' && !(v >= 0 && v <= 3600)) || (campo === 'stampe' && !(v >= 1 && v <= 10))) {
-    showToast(campo === 'secondi' ? 'Secondi tra 0 e 3600' : 'Stampe tra 1 e 10', 'error'); return loadTempiLavorazione();
-  }
-  const { error } = await supabaseClient.from('tempi_categorie').update({ [campo]: typeof v === 'string' ? v.trim() : v }).eq('id', id);
-  if (error) showToast(Ctrl._fail(error).message, 'error'); else showToast('Tempo salvato, stime dei lotti aggiornate');
-  loadTempiLavorazione();
-}
-
-async function addTempoCategoria() {
-  const nome = (await uiPrompt('Nome della categoria', { placeholder: 'es. Canotta', ok: 'Aggiungi' }))?.trim();
-  if (!nome) return;
-  const ordine = Math.max(0, ...CtrlTempi.categorie.map(c => c.ordine)) + 1;
-  const { error } = await supabaseClient.from('tempi_categorie').insert({ nome, inizia_con: [nome.toLowerCase()], secondi: 0, stampe: 1, ordine });
-  if (error) showToast(error.code === '23505' ? 'Esiste già una categoria con questo nome' : Ctrl._fail(error).message, 'error');
-  loadTempiLavorazione();
-}
-
-async function removeTempoCategoria(id) {
-  const c = CtrlTempi.categorie.find(x => x.id === id);
-  if (!(await uiConfirm(`Eliminare la categoria "${c?.nome}"? I suoi prodotti resteranno senza tempo.`, { ok: 'Elimina', danger: true }))) return;
-  const { error } = await supabaseClient.from('tempi_categorie').delete().eq('id', id);
-  if (error) showToast(Ctrl._fail(error).message, 'error');
-  loadTempiLavorazione();
 }
 
 async function setTempiTest(attivo) {

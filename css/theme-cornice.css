@@ -1612,3 +1612,8 @@ a.od-cliente:hover { color: var(--accent-ink); }
 .od-note { white-space: pre-wrap; font-size: 0.88rem; line-height: 1.45; }
 .od-fondo { display: flex; justify-content: flex-end; }
 @media (max-width: 860px) { .od-tre { grid-template-columns: 1fr; } .od-tab th:nth-child(6), .od-tab td:nth-child(6), .od-tab th:nth-child(7), .od-tab td:nth-child(7) { display: none; } }
+
+/* Scheda ordine: margine (solo admin) */
+.od-margine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.od-margine > div { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 760px) { .od-margine { grid-template-columns: 1fr; } }

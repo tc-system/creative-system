@@ -1239,3 +1239,14 @@ html .ctrl-btn.task-open:hover:not(:disabled) { background: linear-gradient(180d
 .costi-assist-tot > div { flex: 1 1 140px; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 16px; background: var(--bg-secondary); }
 .costi-assist-tot span { font-size: 0.78rem; color: var(--text-secondary); }
 .costi-assist-tot strong { font-size: 1.15rem; }
+
+/* Margine degli ordini (Costi vivi) */
+.marg-pct { display: inline-block; font-size: 0.74rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: #F0FDF4; color: #15803D; font-variant-numeric: tabular-nums; }
+.marg-pct.is-low { background: #FFFBEB; color: #B45309; }
+.marg-pct.is-neg { background: #FEF2F2; color: #B91C1C; }
+.marg-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.marg-link:hover strong, .marg-link:focus-visible strong { color: var(--accent-ink); }
+.marg-table td { vertical-align: top; white-space: nowrap; }
+.marg-table td:first-child { white-space: normal; min-width: 220px; }
+.marg-table th, .marg-table td { padding-left: 10px; padding-right: 10px; }
+.marg-table td:first-child { min-width: 200px; max-width: 280px; }
