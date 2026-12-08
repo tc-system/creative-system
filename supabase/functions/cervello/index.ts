@@ -19,7 +19,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
 import { applicaIndirizzi, indirizzoDaMail } from './indirizzi.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
-import { MODELLI_VERIFICA, verificaTask } from './verifica.ts';
+import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
@@ -723,6 +723,7 @@ Deno.serve(async (req) => {
   }
 
   await applicaIndirizzi(db);
+  await archiviaDoppioni(db).catch(e => console.error('Archivio doppioni', e));
 
   const { data: eventi, error } = await db.rpc('_tc_eventi_prendi', { p_n: PER_GIRO });
   if (error) return fail(`Eventi non leggibili: ${error.message}`, 500);
