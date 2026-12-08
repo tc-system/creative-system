@@ -638,7 +638,7 @@ function renderControlPage() {
     return;
   }
 
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
@@ -650,6 +650,7 @@ function renderControlPage() {
     : Ctrl.view === 'attivazioni' ? renderControlAttivazioni()
     : Ctrl.view === 'uso' ? renderUsoMac()
     : Ctrl.view === 'costi' ? renderControlCosti()
+    : Ctrl.view === 'margini' ? renderMargini()
     : Ctrl.view === 'costivivi' ? renderCostiVivi()
     : renderControlMyDay();
 
@@ -2042,13 +2043,13 @@ function renderConsuntivo() {
       <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('giorno', 'Giorno')}${chip('settimana', '7 giorni')}${chip('mese', 'Mese')}</div>
       ${corpo}
       <p class="ctrl-cell-sub">Tempo: la stima del task (tempi per categoria e minuti dei tipi di task); il cronometro serve solo nella prova dei tempi.
-        Costi e margine degli ordini in <button type="button" class="ctrl-btn" onclick="setControlView('costivivi')">Costi vivi</button>.</p>
+        Margine degli ordini in <button type="button" class="ctrl-btn" onclick="setControlView('margini')">Margini</button>.</p>
     </section>`;
 }
 
 // ── Costi vivi: margine degli ordini e tutte le voci di costo. Quello senza valore è "da impostare" ──
 const CtrlVivi = { dati: null, errore: null };
-const CtrlMarg = { periodo: 'mese', chiave: null, dati: null, errore: null, origine: '' };
+const CtrlMarg = { periodo: 'mese', chiave: null, dati: null, errore: null };
 const DTF_MATERIALI_CV = [
   ['Supporto', 'dtf_supporto_eur', 'dtf_supporto_m', 'rotolo'], ['Inchiostro bianco', 'dtf_ink_white_eur', 'dtf_ink_white_m', 'inchiostro'],
   ['Inchiostro CMYK (uno dei 4)', 'dtf_ink_cmyk_eur', 'dtf_ink_cmyk_m', 'inchiostro'], ['Colla', 'dtf_colla_eur', 'dtf_colla_m', 'confezione'],
@@ -2150,7 +2151,6 @@ async function loadMargini() {
   refreshControlPage();
 }
 function setMargPeriodo(p) { CtrlMarg.periodo = p; CtrlMarg.dati = null; CtrlMarg.chiave = null; refreshControlPage(); }
-function setMargOrigine(o) { CtrlMarg.origine = o; refreshControlPage(); }
 const margPct = (p) => p == null ? '' : `<span class="marg-pct ${p < 0 ? 'is-neg' : p < 30 ? 'is-low' : ''}">${String(p).replace('.', ',')}%</span>`;
 function margApri(id) {
   if (!TCFactory.getOrderById?.(id)) { showToast('Ordine non caricato', 'error'); return; }
@@ -2169,7 +2169,7 @@ function renderMargini() {
   else {
     const tot = m.origini.find(o => o.origine === 'Totale') || {};
     const origini = m.origini.filter(o => o.origine !== 'Totale');
-    const ordini = m.ordini.filter(o => !CtrlMarg.origine || o.origine === CtrlMarg.origine);
+    const ordini = m.ordini.filter(o => o.origine === 'Gestionale');
     const cella = (v, sub = '') => v ? `${consEuro(v)}${sub ? `<div class="ctrl-cell-sub">${sub}</div>` : ''}` : '<span class="ctrl-cell-sub">—</span>';
     corpo = `
       <div class="tempi-totale">
@@ -2177,7 +2177,7 @@ function renderMargini() {
         <div><span>Ricavo senza IVA</span><strong>${consEuro(tot.ricavo)}</strong></div>
         <div><span>Costi</span><strong>${consEuro(tot.costo)}</strong></div>
         <div><span>Margine</span><strong>${consEuro(tot.margine)} ${margPct(tot.margine_pct)}</strong></div>
-        <div><span>Con costi da impostare</span><strong class="${tot.incompleti ? 'task-late' : ''}">${tot.incompleti}</strong></div>
+        <div><span>Ordini con costi da impostare</span><strong class="${tot.incompleti ? 'task-late' : ''}">${tot.incompleti}</strong></div>
       </div>
       <div class="table-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Da completare</th></tr></thead>
@@ -2185,11 +2185,11 @@ function renderMargini() {
           <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
       </table></div>
       ${m.mancano.length ? `
-        <h3 class="tempi-h3">Cosa manca <span class="ctrl-cell-sub">· finché manca, quel costo vale zero e il margine è più alto del vero</span></h3>
+        <h3 class="tempi-h3">Cosa manca <span class="ctrl-cell-sub">· finché manca, quel costo vale zero e il margine è più alto del vero</span>
+          <button type="button" class="ctrl-btn" onclick="setControlView('costivivi')">Imposta i costi</button></h3>
         <ul class="tempi-senza">${m.mancano.slice(0, 15).map(x => `<li><span>${escapeHtml(x.voce)}</span><span class="ctrl-cell-sub">${x.ordini} ${x.ordini === 1 ? 'ordine' : 'ordini'}</span></li>`).join('')}</ul>
         ${m.mancano.length > 15 ? `<p class="ctrl-cell-sub">E altre ${m.mancano.length - 15} voci, in ordini singoli.</p>` : ''}` : ''}
-      <h3 class="tempi-h3">Ordini${m.totale_ordini > m.ordini.length ? ` <span class="ctrl-cell-sub">· i ${m.ordini.length} più recenti su ${m.totale_ordini}</span>` : ''}</h3>
-      <div class="ctrl-skill-people" role="group" aria-label="Origine">${chip('', 'Tutti', !CtrlMarg.origine, "setMargOrigine('')")}${origini.map(o => chip(o.origine, escapeHtml(o.origine), CtrlMarg.origine === o.origine, `setMargOrigine('${escapeHtml(o.origine)}')`)).join('')}</div>
+      ${ordini.length ? `<h3 class="tempi-h3">Ordini del gestionale <span class="ctrl-cell-sub">· per i siti conta il totale del negozio</span></h3>
       <div class="table-scroll"><table class="data-table tempi-table marg-table">
         <thead><tr><th>Ordine</th><th>Ricavo</th><th>Prodotti</th><th>Operatore</th><th>DTF</th><th>Lavorazioni</th><th>Imballo e sped.</th><th>Commissioni</th><th>Costi</th><th>Margine</th></tr></thead>
         <tbody>${ordini.map(o => `
@@ -2205,7 +2205,7 @@ function renderMargini() {
             <td>${cella(o.commissioni, o.commissione_di ? escapeHtml(o.commissione_di) : '')}</td>
             <td>${consEuro(o.costo)}</td>
             <td><strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)}</div></td></tr>`).join('')}</tbody>
-      </table></div>`;
+      </table></div>` : ''}`;
   }
   return `
     <section class="glass-card page-card ctrl-group">
@@ -2238,8 +2238,6 @@ function renderCostiVivi() {
   const fasce = d.fasce, fasceSenza = fasce.length ? fasce.filter(f => f.imballaggio == null || f.spedizione == null).length : 1;
   const daFare = lavSenza.length + d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
   return `
-    ${renderMargini()}
-
     <div class="tempi-totale">
       <div><span>Costi da impostare</span><strong class="${daFare ? 'task-late' : ''}">${daFare}</strong></div>
       <div><span>Manodopera</span><strong>${consEuro(ora)}/h</strong></div>

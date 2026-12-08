@@ -302,7 +302,8 @@ $$;
 revoke execute on function _tc_margine_shopify(uuid) from public, anon, authenticated;
 
 -- ─────────────────────────────────────────────
--- 6. Per la pagina: margine di un ordine e degli ordini di un periodo (solo admin)
+-- 6. Per la pagina: margine di un ordine e degli ordini di un periodo (solo admin).
+--    Dei siti solo i totali per negozio; l'elenco degli ordini è quello del gestionale
 -- ─────────────────────────────────────────────
 
 create or replace function tc_margine_ordine(p_ordine text)
@@ -347,7 +348,7 @@ begin
       'mancano', coalesce((select jsonb_agg(jsonb_build_object('voce', voce, 'ordini', n) order by n desc)
                  from (select x voce, count(*) n from tutti, jsonb_array_elements_text(m->'mancano') x group by 1) q), '[]'::jsonb),
       'ordini', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome, 'origine', origine, 'giorno', giorno) || m order by giorno desc, nome)
-                 from (select * from tutti order by giorno desc, nome limit 400) x), '[]'::jsonb),
+                 from (select * from tutti where origine = 'Gestionale' order by giorno desc, nome limit 400) x), '[]'::jsonb),
       'totale_ordini', (select count(*) from tutti))
   );
 end;
