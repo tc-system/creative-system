@@ -24,7 +24,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
-import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, righeIndirizzo, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
+import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, haCivico, righeIndirizzo, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
 import { rigaConVia, verificaIndirizzo } from '../_shared/verifica-indirizzo.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -261,7 +261,7 @@ async function cambiaVia(db: SupabaseClient, body: Row) {
 // Il trigger su shopify_orders chiude il task del cambio indirizzo.
 async function cambiaIndirizzo(db: SupabaseClient, body: Row) {
   const via = String(body.via || '').trim();
-  if (!/\d/.test(via) || !/[a-z]{2}/i.test(via)) throw new Error('Scrivi la via con il numero civico');
+  if (!haCivico(via) || !/[a-z]{2}/i.test(via)) throw new Error('Scrivi la via con il numero civico (o SNC se non c\'è)');
   const cap = String(body.cap || '').trim(), citta = String(body.citta || '').trim(), prov = String(body.provincia || '').trim().toUpperCase();
   if ((cap || citta) && !(cap && citta)) throw new Error('Servono sia il CAP sia la città');
   const { data: o } = await db.from('shopify_orders').select('id, shopify_id, store_id, numero, indirizzo').eq('id', body.ordine_id).maybeSingle();

@@ -6,6 +6,9 @@ type Row = Record<string, any>;
 
 export const SHOP_DA_EVADERE = ['UNFULFILLED', 'PARTIALLY_FULFILLED', 'ON_HOLD', 'IN_PROGRESS', 'SCHEDULED'];
 export const MANCA_INDIRIZZO = 'Manca l\'indirizzo';
+// Via con il civico: un numero, oppure "SNC" (senza numero civico), che va bene così e non si corregge
+export const SNC = /(^|[\s,])s\.?\s?n\.?\s?c\.?(?=[\s,]|$)/i;
+export const haCivico = (via: unknown) => /\d/.test(String(via ?? '')) || SNC.test(String(via ?? ''));
 
 // Numero italiano che non può esistere: cellulare 3 + 8/9 cifre, fisso 0 + 5/10 cifre, tutte cifre uguali.
 // I numeri esteri (+ e prefisso diverso da 39) non si controllano
@@ -88,8 +91,7 @@ export function problemiOrdine(o: Row, telefonoNoto = false): [string, string][]
   }
   if (!a || !String(a.via || '').trim()) { out.push(['ind', MANCA_INDIRIZZO]); return out; }
   const via = String(a.via);
-  // Il civico è un numero nella via; "snc" (senza numero civico) va bene
-  if (!/\d/.test(via) && !/\bs\.?\s?n\.?\s?c\.?(\b|$)/i.test(via)) out.push(['ind', 'Manca il numero civico']);
+  if (!haCivico(via)) out.push(['ind', 'Manca il numero civico']);
   const italia = !a.paese || a.paese === 'IT';
   const cap = String(a.cap || '').trim();
   if (!cap) out.push(['ind', 'Manca il CAP']);
@@ -128,7 +130,7 @@ const nomeVia = (t: string) => {
 };
 export function civicoDaFatturazione(sped: Row | null | undefined, fatt: Row | null | undefined): string | null {
   const s1 = String(sped?.address1 || '').trim(), f1 = String(fatt?.address1 || '').trim();
-  if (!s1 || /\d/.test(s1) || /\d/.test(String(sped?.address2 || '')) || !/\d/.test(f1)) return null;
+  if (!s1 || haCivico(s1) || haCivico(sped?.address2) || !/\d/.test(f1)) return null;
   const paese = (a: Row) => String(a?.countryCodeV2 || a?.countryCode || '').toUpperCase();
   if (paese(sped!) && paese(fatt!) && paese(sped!) !== paese(fatt!)) return null;
   const zipS = String(sped?.zip || '').replace(/\s/g, ''), zipF = String(fatt?.zip || '').replace(/\s/g, '');

@@ -16,6 +16,7 @@ import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
 import { ripartitaDopo, storicoGiacenza, svincoliFatti } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
+import { SNC } from '../_shared/ordini-dati.ts';
 
 const PER_GIRO = 120;
 const PAUSA_MS = 300;              // una richiesta alla volta, per non pesare sul sito GLS
@@ -156,7 +157,9 @@ function anomalieIndirizzo(dest: Row | null, ind: Row | null): string[] {
   if (!dest?.via || !ind?.via) return [];
   const out: string[] = [];
   const cO = civici(ind.via), cG = civici(dest.via);
-  if (!cO.length && !cG.length) out.push(`manca il numero civico, anche nell'ordine ("${ind.via}")`);
+  // Indirizzo SNC (senza numero civico): è giusto così, il civico non si confronta
+  const snc = SNC.test(String(ind.via));
+  if (snc) { /* nessun controllo sul civico */ } else if (!cO.length && !cG.length) out.push(`manca il numero civico, anche nell'ordine ("${ind.via}")`);
   else if (cO.length && !cG.length) out.push(`sull'etichetta manca il numero civico (ordine: "${ind.via}", GLS: "${dest.via}")`);
   else if (cO.length && cG.length && !cO.some(c => cG.includes(c))) out.push(`numero civico diverso (ordine: "${ind.via}", GLS: "${dest.via}")`);
   if (ind.cap && dest.cap && norm(ind.cap) !== norm(dest.cap)) out.push(`CAP diverso (ordine: ${ind.cap}, GLS: ${dest.cap})`);
