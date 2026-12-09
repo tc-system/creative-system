@@ -42,13 +42,13 @@ const COM_LOGHI = {
 
 const COM_CANALI = [
   { id: 'dafare',    label: 'Da fare' },
-  { id: 'pratiche',  label: 'Resi e reclami' },
   { id: 'mail',      label: 'Mail' },
   { id: 'instagram', label: 'Instagram', piattaforma: 'instagram' },
   { id: 'facebook',  label: 'Facebook',  piattaforma: 'messenger' },
   { id: 'whatsapp',  label: 'WhatsApp' },
   { id: 'shopify',    label: 'Shopify',    admin: true },
   { id: 'spedizioni', label: 'Spedizioni', admin: true },
+  { id: 'pratiche',   label: 'Resi e reclami' },
 ];
 // Canali che vede chi è collegato (Shopify e Spedizioni solo gli admin, come prima nel Centro di controllo)
 const comCanali = (negozio = Comun.negozio) => COM_CANALI.filter(c => (!c.admin || TCAuth.isAdmin()) && (!c.negozi || c.negozi.includes(negozio)));
