@@ -3857,16 +3857,16 @@ function ordineRichiediDati(id) {
   const nome = String(o.indirizzo?.nome || o.cliente || '').trim().split(/\s+/)[0];
   const elenco = (v) => v.length > 1 ? `${v.slice(0, -1).join(', ')} e ${v[v.length - 1]}` : v[0];
   const punti = [];
-  if (senza) punti.push('nell\'ordine non è arrivato l\'indirizzo di spedizione');
-  else if (ind.length) punti.push(`nell'indirizzo manca ${elenco(ind.map(t => ORD_MANCA[t] || t.toLowerCase()))}`);
+  if (senza) punti.push('non ci è arrivato l\'indirizzo di spedizione');
+  else if (ind.length) punti.push(`all'indirizzo di spedizione manca ${elenco(ind.map(t => ORD_MANCA[t] || t.toLowerCase()))}`);
   if (dubbio) punti.push(dubbio);
-  if (tel === 'Manca il telefono') punti.push('ci serve un numero di telefono per il corriere');
+  if (tel === 'Manca il telefono') punti.push('manca il numero di telefono per il corriere');
   else if (tel) punti.push(`il numero di telefono (${o.telefono}) ${tel === 'Telefono incompleto' ? 'è incompleto' : 'non sembra valido'}`);
   if (!punti.length) return;
   const chiedi = [senza ? 'via, numero civico, CAP e città' : ind.length ? 'l\'indirizzo completo' : dubbio ? 'l\'indirizzo giusto' : '',
     tel ? 'un numero di telefono' : ''].filter(Boolean);
   const righe = [`${nome ? `Ciao ${nome}` : 'Ciao'},`, '',
-    punti.length > 1 ? `per spedire l'ordine ${o.numero} ci serve un aiuto:\n${punti.map(p => `- ${p}`).join('\n')}` : `per spedire l'ordine ${o.numero} ci serve un aiuto: ${punti[0]}.`];
+    punti.length > 1 ? `ti scriviamo per l'ordine ${o.numero} perché:\n${punti.map(p => `- ${p}`).join('\n')}` : `ti scriviamo per l'ordine ${o.numero} perché ${punti[0]}${punti[0].endsWith('?') ? '' : '.'}`];
   if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${ctrlIndirizzo(o.indirizzo)}`);
   righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
   righe.push('', 'Questa è una mail di sistema generata automaticamente, ma puoi rispondere direttamente qui: la leggiamo noi.');

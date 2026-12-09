@@ -171,16 +171,17 @@ export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row
   const nome = String(o.indirizzo?.nome || o.cliente || '').trim().split(/\s+/)[0];
   const elenco = (v: string[]) => v.length > 1 ? `${v.slice(0, -1).join(', ')} e ${v[v.length - 1]}` : v[0];
   const punti: string[] = [];
-  if (senza) punti.push('nell\'ordine non è arrivato l\'indirizzo di spedizione');
-  else if (ind.length) punti.push(`nell'indirizzo manca ${elenco(ind.map(t => MANCA[t] || t.toLowerCase()))}`);
+  if (senza) punti.push('non ci è arrivato l\'indirizzo di spedizione');
+  else if (ind.length) punti.push(`all'indirizzo di spedizione manca ${elenco(ind.map(t => MANCA[t] || t.toLowerCase()))}`);
   if (dubbio) punti.push(dubbio);
-  if (tel === 'Manca il telefono') punti.push('ci serve un numero di telefono per il corriere');
+  if (tel === 'Manca il telefono') punti.push('manca il numero di telefono per il corriere');
   else if (tel) punti.push(`il numero di telefono (${o.telefono}) ${tel === 'Telefono incompleto' ? 'è incompleto' : 'non sembra valido'}`);
   const chiedi = [senza ? 'via, numero civico, CAP e città' : ind.length ? 'l\'indirizzo completo' : dubbio ? 'l\'indirizzo giusto' : '',
     tel ? 'un numero di telefono' : ''].filter(Boolean);
-  const apertura = sollecito ? `ti riscriviamo perché l'ordine ${o.numero} è ancora fermo. Per spedirlo ci serve un aiuto` : `per spedire l'ordine ${o.numero} ci serve un aiuto`;
+  // Subito il motivo: «ti scriviamo per l'ordine X perché all'indirizzo di spedizione manca il numero civico»
+  const apertura = `ti ${sollecito ? 'ri' : ''}scriviamo per l'ordine ${o.numero} perché`;
   const righe = [`${nome ? `Ciao ${nome}` : 'Ciao'},`, '',
-    punti.length > 1 ? `${apertura}:\n${punti.map(p => `- ${p}`).join('\n')}` : `${apertura}: ${punti[0]}.`];
+    punti.length > 1 ? `${apertura}:\n${punti.map(p => `- ${p}`).join('\n')}` : `${apertura} ${punti[0]}${punti[0].endsWith('?') ? '' : '.'}`];
   if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${indirizzoTesto(o.indirizzo)}`);
   righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
   righe.push('', NOTA_SISTEMA);
