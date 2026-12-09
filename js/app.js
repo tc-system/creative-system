@@ -2529,7 +2529,8 @@ function ofApplyFileOrder(o) {
   const rows = (Array.isArray(o.righe) ? o.righe : []).map(r => {
     const row = { catalogo: text(r.catalogo), codice: text(r.codice), descrizione: text(r.descrizione), colore: text(r.colore),
       qnt: Number(r.qnt) > 0 ? Number(r.qnt) : '', tg: text(r.tg), prezzo: Number(r.prezzo) > 0 ? Number(r.prezzo) : '',
-      ordinato: false, interna: '', esterna: '', lavEsterna: false, neutro: false };
+      ordinato: false, interna: lavIdByName('interne', r.interna), esterna: lavIdByName('esterne', r.esterna), lavEsterna: false, neutro: false };
+    row.neutro = r.neutro === true && !row.interna && !row.esterna;
     const p = modProductByCode(row.codice);
     if (p) {
       row.productId = p.id;
@@ -2547,6 +2548,12 @@ function ofApplyFileOrder(o) {
     const firstInteg = AppState.formModuleRows.findIndex(r => modGroup(r) > 0);
     AppState.formModuleRows.splice(firstInteg < 0 ? AppState.formModuleRows.length : firstInteg, 0, ...rows);
     AppState.formModuleClosed = AppState.formModuleClosed.filter(g => g !== 0);
+    // Lavorazioni lette: come sceglierle dalla tendina della riga (accendono Interna / Esterna dell'ordine)
+    rows.forEach(r => {
+      const i = AppState.formModuleRows.indexOf(r);
+      if (r.interna) storeModInterna(i, r.interna);
+      if (r.esterna) storeModEsterna(i, r.esterna);
+    });
     renderModuleRows();
   }
   return rows.length;
@@ -3545,6 +3552,10 @@ const getLavEsterne = () => getLav('esterne');
 const getLavInterne = () => getLav('interne');
 const lavName = (kind, id) => getLav(kind).find(l => l.id === id)?.nome || '';
 const lavEsternaName = (id) => lavName('esterne', id);
+const lavIdByName = (kind, nome) => {
+  const n = String(nome ?? '').trim().toLowerCase();
+  return n ? getLav(kind).find(l => l.nome.trim().toLowerCase() === n)?.id || '' : '';
+};
 
 function lavSettingsList(kind, title, hint, placeholder) {
   return `

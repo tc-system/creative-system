@@ -3,8 +3,8 @@
 // Riceve i file dell'ordine e con Claude ne ricava i campi del form ordine:
 // immagini (foto e scansioni), documenti (PDF) e testi (Excel, Word, mail… già estratti dal browser).
 // cliente, data ordine, deadline, urgente, descrizione, note e le righe del modulo d'ordine
-// (catalogo, codice, descrizione, colore, quantità, taglia, prezzo).
-// Clienti e prodotti in anagrafica arrivano dal gestionale per correggere i nomi letti male.
+// (catalogo, codice, descrizione, colore, quantità, taglia, prezzo, lavorazione interna/esterna, neutro).
+// Clienti, prodotti e lavorazioni in anagrafica arrivano dal gestionale per correggere i nomi letti male.
 // Chi chiama deve essere collegato e far parte dello staff (app_users).
 //
 // Segreto richiesto: supabase secrets set ANTHROPIC_API_KEY=... --project-ref <ref>
@@ -53,8 +53,11 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['catalogo', 'codice', 'descrizione', 'colore', 'qnt', 'tg', 'prezzo'],
-        properties: { catalogo: str, codice: str, descrizione: str, colore: str, qnt: num, tg: str, prezzo: num },
+        required: ['catalogo', 'codice', 'descrizione', 'colore', 'qnt', 'tg', 'prezzo', 'interna', 'esterna', 'neutro'],
+        properties: {
+          catalogo: str, codice: str, descrizione: str, colore: str, qnt: num, tg: str, prezzo: num,
+          interna: str, esterna: str, neutro: { type: 'boolean' },
+        },
       },
     },
     dubbi: str,
@@ -72,6 +75,8 @@ Campi:
 - descrizione: in poche parole cosa ordina (es. "Divise staff", "Felpe squadra"); "" se non chiaro.
 - note: tutto il resto che serve a chi lavora l'ordine (posizione e colori di stampa o ricamo, loghi, nomi e numeri, indirizzo, acconti, telefono…), in frasi brevi. Non ripetere ciò che è già nelle righe.
 - righe: una riga per ogni combinazione di articolo, colore e taglia, con la sua quantità. "10 M, 5 L" sono due righe. Se una riga ha solo il totale senza taglie, mettila con tg "". Se il codice corrisponde a un prodotto in anagrafica, usa codice e catalogo (fornitore) dell'anagrafica. prezzo è il prezzo unitario se scritto, altrimenti null; qnt null se non leggibile. Taglie in maiuscolo (XS, S, M, L, XL, XXL, 3XL…) o come scritte per i bambini (es. "6/8").
+  interna ed esterna: la lavorazione della riga (stampa, ricamo, DTF, UV, laser…), scelta tra le lavorazioni interne ed esterne in anagrafica e scritta con il loro nome esatto; "" se il file non la indica o nessuna corrisponde. Una lavorazione indicata per tutto l'ordine vale per tutte le sue righe. Se il file non basta a capire quale lavorazione dell'anagrafica è, lasciala "" e scrivilo nei dubbi.
+  neutro: true solo se il file dice che quei capi vanno senza lavorazione (neutri, lisci, senza stampa).
 - dubbi: in italiano, brevemente, le cose che non sei riuscito a leggere con sicurezza; "" se è tutto chiaro.
 
 Non inventare: se un dato non c'è lascialo vuoto.`;
@@ -142,6 +147,8 @@ Deno.serve(async (req) => {
       `Oggi è ${oggi}.`,
       listText('Clienti in anagrafica', body.clienti, 3000),
       listText('Prodotti in anagrafica (codice · descrizione · fornitore)', body.prodotti, 3000),
+      listText('Lavorazioni interne in anagrafica', (body.lavorazioni as Record<string, unknown>)?.interne, 100),
+      listText('Lavorazioni esterne in anagrafica', (body.lavorazioni as Record<string, unknown>)?.esterne, 100),
       total > 1 ? `I ${total} file sono parti dello stesso ordine.` : '',
       'Leggi l\'ordine nei file.',
     ].filter(Boolean).join('\n\n'),

@@ -217,6 +217,7 @@ async function ofReadFiles(event) {
         documenti: parti.flatMap(p => p.documento || []),
         testi: parti.flatMap(p => p.testo || []),
         clienti, prodotti, oggi: TCFactory.getDefaultDate(),
+        lavorazioni: { interne: getLavInterne().map(l => l.nome), esterne: getLavEsterne().map(l => l.nome) },
       },
     });
     if (error || !data?.success) {
