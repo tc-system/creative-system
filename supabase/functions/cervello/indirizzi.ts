@@ -8,7 +8,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
-import { righeIndirizzo, soloCivico } from '../_shared/ordini-dati.ts';
+import { haCivico, righeIndirizzo, soloCivico } from '../_shared/ordini-dati.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -31,7 +31,7 @@ export function mittenteVerificato(autenticazione: string | null | undefined, mi
 // Campi obbligatori presenti e sensati, stesso paese dell'ordine (un altro paese cambia la spedizione)
 export function indirizzoCompleto(n: Row, paeseOrdine: string) {
   const paese = (n.paese || '').toUpperCase();
-  if (!/\d/.test(n.via || '') || !(n.citta || '').trim() || !(n.cap || '').trim()) return false;
+  if (!haCivico(n.via) || !(n.citta || '').trim() || !(n.cap || '').trim()) return false;
   if (!paese || paese !== (paeseOrdine || '').toUpperCase()) return false;
   return paese !== 'IT' || (/^\d{5}$/.test(n.cap.trim()) && /^[A-Za-z]{2}$/.test((n.provincia || '').trim()));
 }
@@ -57,7 +57,7 @@ export function indirizzoDaMail(a: Row, mail: Row, mittente: string, ordini: Row
 // CAP, città, provincia e paese restano quelli dell'ordine, presi da Shopify al momento del cambio.
 // Con CAP o città scritti, l'indirizzo dev'essere completo come sempre.
 export function completaDaOrdine(dato: Row, ordine: Row): Row | null {
-  const soloVia = /\d/.test(dato.via || '') && !(dato.cap || '').trim() && !(dato.citta || '').trim();
+  const soloVia = haCivico(dato.via) && !(dato.cap || '').trim() && !(dato.citta || '').trim();
   if (!soloVia) return indirizzoCompleto(dato, ordine.paese) ? dato : null;
   if (!(ordine.cap || '').trim() || !(ordine.citta || '').trim() || !ordine.paese) return null;
   return { presso: dato.presso || '', via: dato.via, cap: ordine.cap, citta: ordine.citta, provincia: '', paese: ordine.paese, dal_ordine: true };
@@ -108,7 +108,7 @@ async function applica(db: SupabaseClient, t: Row) {
   if (n.dal_ordine && soloCivico(riga1)) {
     const via = String(ora.address1 || '').trim().replace(/[\s,]+$/, '');
     if (!/[a-z]{2}/i.test(via)) return { blocco: `il cliente ha scritto solo il civico (${riga1}) e nell'ordine manca la via` };
-    if (/\d/.test(via)) return { blocco: `il cliente ha scritto solo il civico (${riga1}) ma la via dell'ordine ha già un numero ("${via}")` };
+    if (haCivico(via)) return { blocco: `il cliente ha scritto solo il civico (${riga1}) ma la via dell'ordine ha già un numero ("${via}")` };
     riga1 = `${via} ${riga1}`;
   }
   const riga2 = (n.presso || '').trim() || (n.dal_ordine && !soloCivico(ora.address2) ? ora.address2 : '');
