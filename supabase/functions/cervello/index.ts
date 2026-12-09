@@ -63,7 +63,7 @@ const SCELTE_SVINCOLO = ['nessuna', 'riconsegna', 'riconsegna_preavviso', 'altro
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['azione', 'categoria', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'memoria'],
+  required: ['azione', 'categoria', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'pratica', 'memoria'],
   properties: {
     azione: { type: 'string', enum: ['task', 'scarta'] },
     categoria: { type: 'string', enum: [...Object.keys(TIPI), 'spam_phishing', 'nessuna_azione'] },
@@ -84,6 +84,7 @@ const SCHEMA = {
     dubbi: str,
     note: str,
     chiede_rimborso: { type: 'boolean' },
+    pratica: { type: 'string', enum: ['reso', 'rimborso', 'non_ricevuto', 'nessuna'] },
     memoria: {
       type: 'object',
       additionalProperties: false,
@@ -136,6 +137,7 @@ Campi:
   9. il cliente chiede un rimborso, anche parziale: i rimborsi li gestisce sempre una persona.
   Scrivi il caso in una frase concreta. Tutto il resto va in "note".
 - chiede_rimborso: true se il cliente chiede un rimborso o la restituzione di soldi, anche parziale o insieme ad altro.
+- pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
 - memoria: i dati utili per le prossime mail che il CLIENTE scrive (mai i nostri: le firme del negozio con telefono e indirizzo sono nostre) in questa mail o nelle sue mail precedenti citate sotto (non quelli scritti da noi, non quelli già presenti in "Cosa sappiamo già del cliente" se uguali): telefono (solo cifre e +), campanello (nome sul campanello o presso chi consegnare), via/cap/citta/provincia (indirizzo di consegna che il cliente indica come giusto, copiato senza completarlo), note (al massimo 3 frasi brevi in italiano su fatti utili in futuro: orari in cui è a casa, interno, preferenze, cosa ha già chiesto o ricevuto). Campi "" e note [] se non ci sono.
 - note: in italiano, consigli per l'operatore che non bloccano l'invio (cosa fare dopo, cosa tenere d'occhio); "" se non servono.
 - svincolo: compilalo solo se un ordine verificato ha la spedizione con problema "Giacenza in deposito GLS" o "Indirizzo errato" e il cliente dice come vuole riceverlo; altrimenti scelta "nessuna" e tutti gli altri campi "".
@@ -605,6 +607,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         categoria: a.categoria, modifica: a.modifica, lingua: a.lingua, dubbi: a.dubbi, note: a.note, ordini: riferimenti,
         ...(a.modifica === 'indirizzo' && a.nuovo_indirizzo?.via ? { indirizzo_proposto: a.nuovo_indirizzo } : {}),
         ...(a.chiede_rimborso ? { rimborso: true } : {}),
+        ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
         ...indirizzoDaMail(a, mail, mittente, ordini),
         ...sv,
         ...(daChiamare.length ? {

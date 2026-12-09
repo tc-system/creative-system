@@ -13,6 +13,7 @@
  * Shopify e Spedizioni (solo admin) riusano le schede Shop e Spedizioni che erano nel Centro di controllo,
  * filtrate sul negozio (renderControlOrders / renderControlGls).
  * WhatsApp: da configurare.
+ * Resi e reclami (2026-12-09): pratiche post-vendita per ordine (resi, rimborsi, consegnati ma non ricevuti), js/pratiche.js.
  * Da fare (dal 2026-12-06, al posto della sezione Task): i task aperti del negozio arrivati dalle mail del cervello
  * e da Shopify/GLS (ordini fermi, consegne, tracking, note, dati mancanti, pagamenti). Le mail senza negozio
  * vanno sotto T&C Factory. Righe e dettaglio sono quelli del Centro di controllo (renderTaskItems, openTaskDetail).
@@ -30,6 +31,7 @@ const COM_NEGOZI = [
 
 const COM_LOGHI = {
   dafare: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="#16A34A"/><path d="M7 12.5l3.2 3.2L17 8.8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  pratiche: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="#DC2626"/><path d="M8 9.5h6.5a3 3 0 0 1 0 6H9" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 7 8 9.5l2.5 2.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   mail: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3" fill="#3D66C7"/><path d="M3.5 6.5 12 13l8.5-6.5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   instagram: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><defs><linearGradient id="com-ig" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FEDA75"/><stop offset=".35" stop-color="#FA7E1E"/><stop offset=".6" stop-color="#D62976"/><stop offset="1" stop-color="#4F5BD5"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="6" fill="url(#com-ig)"/><circle cx="12" cy="12" r="4.3" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.2" fill="#fff"/></svg>`,
   facebook: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1877F2"/><path d="M13.3 21.9v-7.1h2.4l.4-2.8h-2.8v-1.8c0-.8.3-1.4 1.4-1.4h1.5V6.3c-.3 0-1.2-.1-2.2-.1-2.2 0-3.6 1.3-3.6 3.7V12H8v2.8h2.4v7.1" fill="#fff"/></svg>`,
@@ -40,6 +42,7 @@ const COM_LOGHI = {
 
 const COM_CANALI = [
   { id: 'dafare',    label: 'Da fare' },
+  { id: 'pratiche',  label: 'Resi e reclami' },
   { id: 'mail',      label: 'Mail' },
   { id: 'instagram', label: 'Instagram', piattaforma: 'instagram' },
   { id: 'facebook',  label: 'Facebook',  piattaforma: 'messenger' },
@@ -108,6 +111,7 @@ async function comCaricaConteggi() {
 
 // Stato di un canale per un negozio: { testo, n, colore, attivo }
 function comStato(negozio, canale) {
+  if (canale.id === 'pratiche') return { testo: canale.label, n: Pratiche.aperte[negozio.id] || 0, attivo: true };
   if (canale.id === 'dafare') { const n = Ctrl.loaded ? comDaFare(negozio.id).length : 0; return { testo: canale.label, n, attivo: true }; }
   if (canale.id === 'spedizioni' && negozio.esterne) return { testo: canale.label, attivo: true };
   if (comCanaleShop(canale.id)) return isNegozioShopify(negozio.id) ? { testo: canale.label, attivo: true } : { testo: 'Non è un negozio Shopify', attivo: false };
@@ -147,7 +151,8 @@ async function openComunicazionePage() {
   renderComunicazionePage();
   if (comCanaleShop(Comun.canale)) comCaricaShop();
   else if (!Ctrl.loaded) Ctrl.load().then(() => renderComunicazionePage());   // numeri e righe di Da fare
-  await comCaricaConteggi();
+  if (Comun.canale === 'pratiche' && Pratiche.lista && Pratiche.negozio === Comun.negozio) praticheCarica(Comun.negozio);
+  await Promise.all([comCaricaConteggi(), praticheCaricaAperte()]);
   renderComunicazionePage();
   renderHeader();
 }
@@ -181,7 +186,7 @@ function renderComNegozi() {
   if (!bar) return;
   bar.innerHTML = comOrdine().map(n => {
     // Notifiche del negozio: mail e conversazioni da leggere di tutti i canali
-    const tot = Comun.caricato ? comCanali(n.id).filter(c => c.id !== 'dafare').reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
+    const tot = Comun.caricato ? comCanali(n.id).filter(c => !['dafare', 'pratiche'].includes(c.id)).reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
     const nome = `${n.label}${tot ? `, ${tot} da leggere` : ''}`;
     return `
     <button type="button" class="glass-card com-negozio-btn ${n.id === Comun.negozio ? 'is-on' : ''}" role="tab" data-id="${n.id}"
@@ -233,6 +238,8 @@ function renderComBody() {
   if (canale.id === 'whatsapp') return metti(vuoto('WhatsApp da configurare', 'Il collegamento di WhatsApp non è ancora attivo.'));
 
   if (canale.id === 'dafare') return metti(renderComDaFare(negozio));
+
+  if (canale.id === 'pratiche') return metti(renderPratiche(negozio));
 
   if (canale.id === 'mail') {
     if (!x.attivo) return metti(vuoto('Mail da configurare', `${escapeHtml(negozio.label)} non ha ancora una casella collegata.`));

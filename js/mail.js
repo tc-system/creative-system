@@ -1180,7 +1180,7 @@ function openMailCompose(bozza = null) {
   modal.innerHTML = `
     <div class="modal mail-dialog mail-compose" role="dialog" aria-modal="true" aria-labelledby="mc-title">
       <div class="modal-header">
-        <h2 id="mc-title">${bozza ? 'Bozza da inviare' : 'Nuova mail'}</h2>
+        <h2 id="mc-title">${bozza?.id ? 'Bozza da inviare' : 'Nuova mail'}</h2>
         <button class="btn-icon" onclick="closeModal('mail-modal')" aria-label="Chiudi">${Icons.x()}</button>
       </div>
       <form class="modal-body mail-form" onsubmit="event.preventDefault();sendMailCompose()">
@@ -1216,6 +1216,8 @@ function openMailCompose(bozza = null) {
   modal.onclick = (e) => { if (e.target === modal) closeModal('mail-modal'); };
   renderComposeBoxes();
   document.getElementById('mc-testo').value = MailFirme.applica(bozza?.testo || '', MailNuova.casella);
+  MailBox.dopoInvioPronto = bozza?.id ? null : (MailBox.dopoInvio || null);
+  MailBox.dopoInvio = null;
   if (bozza) {
     document.getElementById('mc-a').value = bozza.a;
     document.getElementById('mc-a-nome').value = bozza.a_nome || '';
@@ -1325,6 +1327,10 @@ async function sendMailCompose() {
     if (mailVisibile()) { await MailBox.loadLista().catch(() => {}); renderMailList(); }
     if (MailNuova.richiesta && typeof loadRichiesteDati === 'function') loadRichiesteDati();
     if (MailNuova.bozza) await MailBozze.load();
+    // Chi ha aperto la mail già compilata (es. una pratica di Resi e reclami) si aggiorna
+    const dopo = MailBox.dopoInvioPronto;
+    MailBox.dopoInvioPronto = null;
+    if (dopo) dopo();
   } catch (e) {
     showToast(e.message, 'error');
     btn.disabled = false; btn.lastChild.textContent = ' Invia';
