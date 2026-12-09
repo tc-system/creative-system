@@ -1,0 +1,64 @@
+/* Fatturazione: finestra «Fattura e incassi», società che fatturano, riepilogo in Cassa (js/fatturazione.js, js/cassa.js) */
+
+.fatt-modal { max-width: 680px; }
+.fatt-modal .modal-body { display: flex; flex-direction: column; gap: 14px; }
+.fatt-sez { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px;
+  background: color-mix(in srgb, #0F172A 4%, var(--surface, #fff)); }
+.fatt-etichetta { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+
+.fatt-scelte { display: flex; flex-wrap: wrap; gap: 8px; }
+.fatt-scelta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: none; border-radius: 12px; padding: 9px 13px; font: inherit; cursor: pointer;
+  background: var(--surface, #fff); color: var(--text-primary); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10); text-align: left; }
+.fatt-scelta strong { font-size: 0.84rem; font-weight: 800; }
+.fatt-scelta small { font-size: 0.72rem; color: var(--text-muted); font-weight: 600; }
+.fatt-scelta:hover { background: color-mix(in srgb, #0F172A 6%, var(--surface, #fff)); }
+.fatt-scelta.on { background: #16A34A; color: #fff; box-shadow: 0 2px 8px rgba(22, 163, 74, 0.30); }
+.fatt-scelta.on small { color: rgba(255, 255, 255, 0.85); }
+.fatt-scelta:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+
+.fatt-campi { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.fatt-campi-1 { grid-template-columns: 1fr; }
+.fatt-campi label { display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem; font-weight: 700; color: var(--text-secondary); }
+
+.fatt-inc-riga { display: grid; grid-template-columns: 140px 110px 130px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.fatt-inc-imp { text-align: right; }
+@media (max-width: 640px) {
+  .fatt-inc-riga { grid-template-columns: 1fr 1fr auto; }
+  .fatt-inc-riga select, .fatt-inc-riga input:nth-of-type(3) { grid-column: span 1; }
+}
+
+.fatt-azioni { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.fatt-elimina { margin-right: auto; color: #DC2626; }
+
+/* Impostazioni → Società che fatturano */
+.fatt-soc-riga { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, #0F172A 4%, var(--surface, #fff)); }
+.fatt-soc-riga.spenta { opacity: 0.6; }
+.fatt-soc-testo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fatt-soc-testo strong { font-size: 0.88rem; }
+.fatt-soc-testo small { font-size: 0.74rem; color: var(--text-muted); }
+.fatt-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.66rem; font-weight: 800; vertical-align: middle;
+  background: color-mix(in srgb, #16A34A 14%, var(--surface, #fff)); color: #15803D; }
+.fatt-badge.spenta { background: color-mix(in srgb, #64748B 14%, var(--surface, #fff)); color: #475569; }
+
+/* Cassa: riepilogo per società */
+.cassa-grid.cassa-quattro { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.cassa-societa { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.cassa-soc { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: none; border-radius: 16px; font: inherit; text-align: left; cursor: pointer;
+  background: var(--surface, #fff); color: var(--text-primary); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 6px 18px rgba(15, 23, 42, 0.05); }
+.cassa-soc:hover { box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12), 0 10px 24px rgba(15, 23, 42, 0.08); }
+.cassa-soc.on { box-shadow: 0 0 0 2px #16A34A, 0 6px 18px rgba(22, 163, 74, 0.18); }
+.cassa-soc:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.cassa-soc-nome { font-size: 0.9rem; font-weight: 900; }
+.cassa-soc-nome small { display: block; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
+.cassa-soc-numeri { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cassa-soc-num { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border-radius: 10px; background: color-mix(in srgb, var(--c) 9%, var(--surface, #fff)); }
+.cassa-soc-num span { font-size: 0.64rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c); }
+.cassa-soc-num strong { font-size: 0.9rem; font-weight: 900; color: var(--c); }
+.cassa-fatt { font-size: 0.74rem; color: var(--text-muted); white-space: nowrap; }
+.cassa-fatt.da-fare { color: #B45309; font-weight: 700; }
+
+/* Riquadro dell'ordine: righe degli incassi su due righe (data, poi metodo e nota) */
+.od-riga.fatt-inc > span { flex: 1 1 auto; min-width: 0; }
+.od-riga.fatt-inc small { display: block; font-size: 0.72rem; }
+.od-riga.fatt-inc > strong { flex: none; }

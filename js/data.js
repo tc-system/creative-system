@@ -172,6 +172,11 @@ const TCFactory = {
       stages: row.stages || { merceCompleta: { done: false }, dtfPronti: { done: false }, ordineStampato: { done: false } },
       deletedAt: row.deleted_at || null,
       clientId: row.client_id || null,
+      fattSocietaId: row.fatt_societa_id || null,
+      fattNumero: row.fatt_numero || '',
+      fattData: row.fatt_data || null,
+      fattTotale: row.fatt_totale == null ? null : parseFloat(row.fatt_totale),
+      incassi: Array.isArray(row.incassi) ? row.incassi : [],
       archived: row.archived,
       createdBy: row.created_by || null,   // scritto dal database alla creazione, non modificabile
       created_at: row.created_at,
@@ -201,6 +206,11 @@ const TCFactory = {
       archived: !!order.archived,
       deleted_at: order.deletedAt || null,
       client_id: order.clientId || null,
+      fatt_societa_id: order.fattSocietaId || null,
+      fatt_numero: order.fattNumero || '',
+      fatt_data: order.fattData || null,
+      fatt_totale: order.fattTotale == null || order.fattTotale === '' ? null : parseFloat(order.fattTotale),
+      incassi: order.incassi || [],
     };
   },
 
@@ -305,6 +315,8 @@ const TCFactory = {
       deadline: data.deadline || null,
       notes: data.notes || '',
       clientId: data.clientId || null,
+      fattSocietaId: data.fattSocietaId !== undefined ? data.fattSocietaId : (typeof Fatt !== 'undefined' ? Fatt.predefinitaId() : null),
+      fattNumero: '', fattData: null, fattTotale: null, incassi: [],
       priorityId: data.priorityId,
       tags: data.tags || [],
       files: data.files || [],
