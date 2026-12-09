@@ -535,6 +535,30 @@ function renderMailPage() {
   renderMailBoxes();
   renderMailList();
   renderMailReader();
+  fitMailPanes();
+}
+
+// Le due colonne prendono l'altezza che resta sotto loghi e schede, così il fondo
+// della risposta (Invia risposta) si raggiunge scorrendo solo la conversazione
+function fitMailPanes() {
+  const panes = document.querySelector('.mail-panes');
+  const main = document.querySelector('.app-main');
+  if (!panes || !main) return;
+  if (innerWidth <= 860) { panes.style.height = ''; return; }
+  const top = panes.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+  const sotto = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+  panes.style.height = Math.max(460, Math.floor(main.clientHeight - top - sotto)) + 'px';
+  if (!fitMailPanes.obs && window.ResizeObserver) {
+    fitMailPanes.obs = new ResizeObserver(() => requestAnimationFrame(fitMailPanes));
+    fitMailPanes.obs.observe(main);
+  }
+  // Quello che sta sopra (loghi, schede) può cambiare altezza: si ricalcola
+  if (fitMailPanes.obs && fitMailPanes.panes !== panes) {
+    fitMailPanes.panes = panes;
+    for (let el = panes; el && el !== main; el = el.parentElement) {
+      for (let sib = el.previousElementSibling; sib; sib = sib.previousElementSibling) fitMailPanes.obs.observe(sib);
+    }
+  }
 }
 
 function renderMailBoxes() {
