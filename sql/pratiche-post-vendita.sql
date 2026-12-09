@@ -317,3 +317,25 @@ end;
 $$;
 revoke execute on function tc_pratica_nuova(text, text, text, text) from public, anon;
 grant execute on function tc_pratica_nuova(text, text, text, text) to authenticated;
+
+-- ── Rimborso fatto su Shopify: la pratica di rimborso si chiude da sola (2026-12-09) ──
+-- Solo quando lo stato del pagamento CAMBIA in rimborsato (un rimborso parziale fatto prima resta com'è).
+create or replace function _tc_pratica_rimborsata()
+returns trigger security definer set search_path = public language plpgsql as $$
+declare
+  v_esito text := case new.stato_pagamento when 'REFUNDED' then 'Rimborsato su Shopify' else 'Rimborsato in parte su Shopify' end;
+  r record;
+begin
+  if new.stato_pagamento not in ('REFUNDED', 'PARTIALLY_REFUNDED') or new.stato_pagamento is not distinct from old.stato_pagamento then return new; end if;
+  for r in update pratiche set stato = 'chiusa', esito = coalesce(nullif(esito, ''), v_esito), chiusa_at = now(), chiusa_da = 'shopify', updated_at = now()
+            where ordine_id = new.id and tipo = 'rimborso' and stato <> 'chiusa' returning id loop
+    insert into pratiche_note (pratica_id, testo) values (r.id, 'Chiusa da sola: ' || v_esito);
+  end loop;
+  return new;
+end;
+$$;
+revoke execute on function _tc_pratica_rimborsata() from public, anon, authenticated;
+
+drop trigger if exists shopify_orders_pratica_rimborsata on shopify_orders;
+create trigger shopify_orders_pratica_rimborsata after update of stato_pagamento on shopify_orders
+  for each row execute function _tc_pratica_rimborsata();
