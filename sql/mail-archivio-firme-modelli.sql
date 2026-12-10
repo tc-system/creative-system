@@ -363,8 +363,10 @@ begin
     select jsonb_agg(jsonb_build_object(
              'id', o.id, 'numero', o.numero, 'creato_at', o.creato_at, 'cliente', o.cliente, 'email', o.email,
              'telefono', o.telefono, 'totale', o.totale, 'valuta', o.valuta, 'stato_pagamento', o.stato_pagamento,
-             'stato_evasione', o.stato_evasione, 'righe', o.righe, 'indirizzo', o.indirizzo, 'tracking', o.tracking) order by o.creato_at desc)
-      from (select * from shopify_orders o
+             'stato_evasione', o.stato_evasione, 'righe', o.righe, 'indirizzo', o.indirizzo, 'tracking', o.tracking,
+             'shopify_url', 'https://admin.shopify.com/store/' || split_part(o.dominio, '.', 1)
+                            || '/orders/' || regexp_replace(o.shopify_id, '^.*/', '')) order by o.creato_at desc)
+      from (select o.*, s.dominio from shopify_orders o join shopify_stores s on s.id = o.store_id
              where o.store_id = v_store and o.annullato_at is null
                and (lower(o.email) = v_q
                     or ltrim(o.numero, '#') = ltrim(v_q, '#')
