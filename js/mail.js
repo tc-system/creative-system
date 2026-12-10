@@ -912,7 +912,6 @@ async function loadThreadOrders(k, f) {
 
 // Per ogni ordine: DDT e, se è partito, i tracking cliccabili (pagina del corriere)
 function renderMailDdt() {
-  const piu = MailBox.ordiniCitati.length > 1;
   return MailBox.ordiniCitati.map(o => {
     const tracking = (o.tracking || []).filter(t => t.numero || t.url).map(t => {
       const url = t.url || (/gls/i.test(t.corriere || '') && t.numero ? glsUrl(t.numero) : '');
@@ -921,8 +920,11 @@ function renderMailDdt() {
         ? `<a class="mail-track" href="${escapeHtml(url)}" target="_blank" rel="noopener" title="Tracking ${escapeHtml(t.corriere || '')}">${testo}</a>`
         : `<span class="mail-track" title="${escapeHtml(t.corriere || '')}">${testo}</span>`;
     }).join('');
+    const numero = o.shopify_url
+      ? `<a class="mail-track" href="${escapeHtml(o.shopify_url)}" target="_blank" rel="noopener" title="Apri l'ordine ${escapeHtml(o.numero)} su Shopify">${escapeHtml(o.numero)}</a>`
+      : `<span class="mail-track">${escapeHtml(o.numero)}</span>`;
     return `<span class="mail-ddt-gruppo">
-      <button type="button" class="btn btn-primary btn-sm mail-ddt" onclick="apriDdt('${o.id}')" title="Apri il DDT dell'ordine ${escapeHtml(o.numero)}">DDT${piu ? ' ' + escapeHtml(o.numero) : ''}</button>${tracking}
+      ${numero}<button type="button" class="btn btn-primary btn-sm mail-ddt" onclick="apriDdt('${o.id}')" title="Apri il DDT dell'ordine ${escapeHtml(o.numero)}">DDT</button>${tracking}
     </span>`;
   }).join('');
 }
