@@ -882,14 +882,15 @@ async function loadReplyOrders(k) {
   } catch { /* i modelli funzionano anche senza ordine */ }
 }
 
-// Numeri d'ordine citati nella conversazione: prima l'oggetto, poi i testi (dal più recente)
+// Numeri d'ordine citati nella conversazione: prima l'oggetto, poi i testi (dal più recente).
+// Dal 2026-12-02 gli ordini hanno il prefisso del negozio (BJ-21188, CIC-7916): conta solo la parte numerica
 function mailNumeriCitati(f, c) {
   const testi = [f.oggetto || '', ...[...(c?.messaggi || [])].reverse().map(m => m.testo || '')];
-  const re = /(?:\bordin[ei]|\border|\bord\.)\s*(?:n\.?|nr\.?|numero|n°)?\s*#?\s*(\d{3,7})\b|#(\d{3,7})\b/gi;
+  const re = /(?:\bordin[ei]|\border|\bord\.)\s*(?:n\.?|nr\.?|numero|n°)?\s*#?\s*(\d{3,7})\b|#(\d{3,7})\b|\b[A-Z]{2,4}-(\d{3,7})\b/gi;
   const numeri = [];
   for (const t of testi) {
     for (const x of t.matchAll(re)) {
-      const n = x[1] || x[2];
+      const n = x[1] || x[2] || x[3];
       if (!numeri.includes(n)) numeri.push(n);
       if (numeri.length >= 3) return numeri;
     }
@@ -905,7 +906,7 @@ async function loadThreadOrders(k, f) {
     const risultati = await Promise.all(numeri.map(n =>
       MailBox._rpc('tc_mail_ordini', { p_casella: f.casella_id, p_cerca: n }).catch(() => ({ ordini: [] }))));
     if (MailBox.chiave(MailBox.aperto) !== k) return;
-    MailBox.ordiniCitati = numeri.map((n, i) => (risultati[i].ordini || []).find(o => String(o.numero || '').replace(/^#/, '') === n)).filter(Boolean);
+    MailBox.ordiniCitati = numeri.map((n, i) => (risultati[i].ordini || []).find(o => String(o.numero || '').replace(/^(#|[A-Za-z]+-)/, '') === n)).filter(Boolean);
     if (MailBox.ordiniCitati.length) renderMailReaderKeepText();
   } catch { /* senza ordine niente tasto DDT */ }
 }
