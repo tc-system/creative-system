@@ -369,7 +369,7 @@ begin
       from (select o.*, s.dominio from shopify_orders o join shopify_stores s on s.id = o.store_id
              where o.store_id = v_store and o.annullato_at is null
                and (lower(o.email) = v_q
-                    or ltrim(o.numero, '#') = ltrim(v_q, '#')
+                    or regexp_replace(lower(o.numero), '^(#|[a-z]+-)', '') = regexp_replace(v_q, '^(#|[a-z]+-)', '')   -- «BJ-21188», «#21188» o «21188»
                     or (length(v_q) >= 3 and (lower(o.cliente) like '%' || v_q || '%' or lower(o.email) like '%' || v_q || '%')))
              order by o.creato_at desc limit 8) o
   ), '[]'::jsonb));
