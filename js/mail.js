@@ -765,41 +765,135 @@ function renderMailTaskAperto(c) {
   return `<span class="mail-task-azioni">${cambia}<a class="mail-sped" href="${mailLinkTask(t.id)}">Apri task</a></span>`;
 }
 
-// L'indirizzo dato dal cliente va nell'ordine su Shopify. Solo via e civico: CAP e città restano
+// L'indirizzo dato dal cliente va nell'ordine su Shopify, in un'unica finestra:
+// a sinistra com'è ora su Shopify, a destra il nuovo già compilato con quello che ha scritto
+// il cliente (via, presso, CAP, città, provincia, telefono). Si correggono i campi e si salva.
+const MAIL_IND_CAMPI = [
+  ['via', 'Via e civico'], ['presso', 'Presso, scala, interno'], ['cap', 'CAP'],
+  ['citta', 'Città'], ['provincia', 'Provincia'], ['telefono', 'Telefono'],
+];
+
+function mailIndNuovo(att, pro, tel) {
+  const n = { ...att };
+  const via = String(pro.via || '').trim();
+  // Solo il civico: va in coda alla via che c'è già
+  if (/^(\d+\s*[a-z]?(\/\s*\w+)?|snc)$/i.test(via)) n.via = `${String(att.via || '').replace(/[\s,]+\d+\s*[a-z]?(\/\s*\w+)?$/i, '').replace(/[\s,]+snc$/i, '')} ${via.toUpperCase()}`.trim();
+  else if (via) n.via = via;
+  if ((pro.presso || '').trim()) n.presso = pro.presso.trim();
+  const altraCitta = (pro.cap && pro.cap !== att.cap) || (pro.citta && pro.citta.toLowerCase() !== String(att.citta || '').toLowerCase());
+  if (altraCitta) { n.cap = pro.cap || ''; n.citta = pro.citta || ''; n.provincia = String(pro.provincia || '').toUpperCase(); }
+  else if (pro.provincia) n.provincia = pro.provincia.toUpperCase();
+  if (tel && String(tel).replace(/\D/g, '') !== String(att.telefono || '').replace(/\D/g, '')) n.telefono = tel;
+  return n;
+}
+
+function mailIndChiudi() {
+  const el = document.getElementById('mail-ind-dialog');
+  if (!el) return;
+  el.classList.remove('active');
+  document.removeEventListener('keydown', mailIndTasti, true);
+  setTimeout(() => el.remove(), 180);
+}
+function mailIndTasti(e) {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); mailIndChiudi(); }
+  else if (e.key === 'Enter' && e.target?.tagName === 'INPUT') { e.preventDefault(); e.stopPropagation(); mailIndSalva(); }
+}
+
+// Campo cambiato: si colora, così si vede subito cosa cambia su Shopify
+function mailIndSegna(inp) {
+  const prima = inp.dataset.prima || '';
+  inp.closest('.mail-ind-riga')?.classList.toggle('is-cambiato', inp.value.trim() !== prima.trim());
+}
+
 async function mailCambiaIndirizzo(taskId) {
   const t = MailBox.conversazione?.tasks.find(x => x.id === taskId);
   const i = t?.indirizzo;
   if (!i) return;
-  const att = i.attuale || {}, pro = i.proposto || {};
-  const riga = (a) => `${a.via || ''}, ${[a.cap, a.citta].filter(Boolean).join(' ')}${a.provincia ? ` (${a.provincia})` : ''}`;
-  const via = await uiPrompt(`Ordine ${i.numero}: via e numero civico da scrivere su Shopify\n\nOra: ${riga(att)}`,
-    { title: 'Cambia indirizzo', value: pro.via || att.via || '', ok: 'Avanti' });
-  if (via == null || !via.trim()) return;
-  const altraCitta = (pro.cap && pro.cap !== att.cap) || (pro.citta && pro.citta.toLowerCase() !== String(att.citta || '').toLowerCase());
-  let cap = '', citta = '', provincia = '';
-  if (altraCitta) {
-    const r = await uiPrompt(`CAP, città e sigla della provincia\n\nIl cliente ha scritto un'altra città. Ora: ${[att.cap, att.citta].filter(Boolean).join(' ')}`,
-      { title: 'Cambia indirizzo', value: [pro.cap, pro.citta, pro.provincia].filter(Boolean).join(' '), placeholder: '20121 Milano MI', ok: 'Avanti' });
-    if (r == null) return;
-    const m = r.trim().match(/^(\d{5})\s+(.+?)(?:\s+\(?([A-Za-z]{2})\)?)?$/);
-    if (!m) { uiAlert('Scrivi CAP, città e sigla, per esempio: 20121 Milano MI'); return; }
-    [, cap, citta, provincia = ''] = m;
-  }
-  const dopo = `${via.trim()}, ${cap ? `${cap} ${citta}${provincia ? ` (${provincia.toUpperCase()})` : ''}` : [att.cap, att.citta].filter(Boolean).join(' ')}`;
-  if (!(await uiConfirm(`Ordine ${i.numero}: cambiare l'indirizzo su Shopify?\n\nPrima: ${riga(att)}\n\nDopo: ${dopo}`, { title: 'Cambia indirizzo', ok: 'Cambia su Shopify' }))) return;
+  document.getElementById('mail-ind-dialog')?.remove();
+  const el = document.createElement('div');
+  el.id = 'mail-ind-dialog';
+  el.className = 'modal-overlay ui-dialog-overlay';
+  el.dataset.task = taskId;
+  el.innerHTML = `<div class="modal ui-dialog mail-ind" role="dialog" aria-modal="true" aria-labelledby="mail-ind-titolo">
+      <div class="ui-dialog-body"><h2 id="mail-ind-titolo" class="ui-dialog-title">Cambia indirizzo · ${escapeHtml(i.numero)}</h2>
+      <p class="ui-dialog-note">Leggo l'indirizzo su Shopify…</p></div></div>`;
+  el.onclick = (e) => { if (e.target === el) mailIndChiudi(); };
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('active'));
+  document.addEventListener('keydown', mailIndTasti, true);
+
+  let att;
   try {
-    const { data, error } = await supabaseClient.functions.invoke('ordini-dati', { body: { azione: 'cambia-indirizzo', ordine_id: i.ordine_id, via: via.trim(), cap, citta, provincia } });
+    const { data, error } = await supabaseClient.functions.invoke('ordini-dati', { body: { azione: 'leggi-indirizzo', ordine_id: i.ordine_id } });
+    if (error || !data?.success || !data.attuale) {
+      const dett = error ? await error.context?.json?.().catch(() => null) : null;
+      throw new Error(dett?.error || data?.error || 'Non riesco a leggere l\'indirizzo su Shopify');
+    }
+    if (data.annullato || data.evaso) throw new Error(`Ordine ${data.annullato ? 'annullato' : 'già evaso'}: l'indirizzo non si cambia più`);
+    att = data.attuale;
+  } catch (e) {
+    if (!document.body.contains(el)) return;
+    el.querySelector('.ui-dialog-note').textContent = e.message;
+    el.querySelector('.modal').insertAdjacentHTML('beforeend', '<div class="ui-dialog-actions"><button type="button" class="btn btn-secondary" onclick="mailIndChiudi()">Chiudi</button></div>');
+    return;
+  }
+  if (!document.body.contains(el)) return;
+  const nuovo = mailIndNuovo(att, i.proposto || {}, i.telefono);
+  el.querySelector('.modal').innerHTML = `
+    <div class="ui-dialog-body">
+      <h2 id="mail-ind-titolo" class="ui-dialog-title">Cambia indirizzo · ${escapeHtml(i.numero)}</h2>
+      ${att.nome ? `<p class="ui-dialog-note">${escapeHtml(att.nome)}</p>` : ''}
+      <div class="mail-ind-griglia">
+        <span></span><strong class="mail-ind-col">Ora su Shopify</strong><strong class="mail-ind-col is-nuovo">Nuovo</strong>
+        ${MAIL_IND_CAMPI.map(([k, label]) => `
+          <div class="mail-ind-riga${String(nuovo[k] || '').trim() !== String(att[k] || '').trim() ? ' is-cambiato' : ''}">
+            <label for="mail-ind-${k}">${label}</label>
+            <span class="mail-ind-prima">${escapeHtml(att[k] || '') || '<small>—</small>'}</span>
+            <input id="mail-ind-${k}" class="form-input" data-campo="${k}" data-prima="${escapeHtml(att[k] || '')}" value="${escapeHtml(nuovo[k] || '')}"
+              autocomplete="off" oninput="mailIndSegna(this)"${k === 'provincia' ? ' maxlength="2"' : ''}>
+          </div>`).join('')}
+      </div>
+      <p class="mail-ind-errore" role="alert" hidden></p>
+    </div>
+    <div class="ui-dialog-actions">
+      <button type="button" class="btn btn-secondary" onclick="mailIndChiudi()">Annulla</button>
+      <button type="button" class="btn btn-primary" data-ind-ok onclick="mailIndSalva()">Aggiorna su Shopify</button>
+    </div>`;
+  el.querySelector('.is-cambiato input, #mail-ind-via')?.focus();
+}
+
+async function mailIndSalva() {
+  const el = document.getElementById('mail-ind-dialog');
+  const ok = el?.querySelector('[data-ind-ok]');
+  if (!ok || ok.disabled) return;
+  const t = MailBox.conversazione?.tasks.find(x => x.id === el.dataset.task);
+  const i = t?.indirizzo;
+  if (!i) return;
+  const v = Object.fromEntries([...el.querySelectorAll('[data-campo]')].map(x => [x.dataset.campo, x.value.trim()]));
+  const errore = el.querySelector('.mail-ind-errore');
+  const mostra = (msg) => { errore.textContent = msg; errore.hidden = false; };
+  if (![...el.querySelectorAll('.mail-ind-riga')].some(r => r.classList.contains('is-cambiato'))) return mostra('Non è cambiato niente.');
+  if (!v.via || !v.cap || !v.citta) return mostra('Servono via, CAP e città.');
+  ok.disabled = true; ok.textContent = 'Aggiorno…'; errore.hidden = true;
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('ordini-dati', { body: {
+      azione: 'cambia-indirizzo', ordine_id: i.ordine_id, via: v.via, presso: v.presso, cap: v.cap, citta: v.citta,
+      provincia: v.provincia.toUpperCase(), telefono: v.telefono } });
     if (error) {
       const dett = await error.context?.json?.().catch(() => null);
       throw new Error(dett?.error || error.message || 'Cambio non riuscito');
     }
     if (!data?.success) throw new Error(data?.error || 'Cambio non riuscito');
     if (!data.dopo) throw new Error('Cambio non disponibile: va pubblicata la funzione ordini-dati');
-    showToast(`Indirizzo di ${i.numero} cambiato su Shopify`);
+    mailIndChiudi();
+    showToast(`Indirizzo di ${i.numero} aggiornato su Shopify`);
     const f = MailBox.aperto;
     const r = await MailBox._rpc('tc_mail_filo', { p_casella: f.casella_id, p_filo: f.filo });
     if (MailBox.aperto === f) { MailBox.conversazione.tasks = r.tasks || []; renderMailReader(); }
-  } catch (e) { showToast(e.message, 'error'); }
+  } catch (e) {
+    mostra(e.message);
+    ok.disabled = false; ok.textContent = 'Aggiorna su Shopify';
+  }
 }
 
 function renderMailMessage(m, ultimo) {
