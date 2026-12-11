@@ -5,7 +5,7 @@ Senza --applica è una prova: crea i PDF ma non scrive nulla su Shopify.
 Il tag si mette solo dopo aver riaperto e controllato i PDF salvati.
 
 Uso:  python mattino.py --cartella "/Users/Shared/Creative System" [--applica] [--env percorso/.env]
-Esce con codice 1 se qualcosa non è andato: il riepilogo in cima al PDF dei DDT dice cosa.
+Esce con codice 1 se qualcosa non è andato: il riepilogo in cima a "DDT ordini con problemi.pdf" dice cosa.
 """
 import argparse
 import datetime as dt
@@ -980,10 +980,10 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                 # Il nome dice il primo e l'ultimo ordine del PDF
                 finale = nome_libero(cartella, nome)
                 conferma_pdf(tmp_pdf, finale, len(pagine))
-                creati.append((finale, len(pagine)))
+                creati.append((finale, len(pagine), ordini))
             except Exception:
                 tmp_pdf.unlink(missing_ok=True)
-                for f, _ in creati:   # tutto o niente: con un PDF mancante gli ordini passano a domani
+                for f, _, _ in creati:   # tutto o niente: con un PDF mancante gli ordini passano a domani
                     f.unlink(missing_ok=True)
                 raise
     return creati, falliti
@@ -1262,7 +1262,7 @@ def giro(args, applica, reg):
                 elif serve_file(n['id'], l['title']):
                     senza_file[n['id']].append(senza_file_motivo(o, l))
 
-    # PDF per negozio da al massimo 20 pagine: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine)]
+    # PDF per negozio da al massimo 20 pagine: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine, ordini)]
     falliti_stampa = set()
     pdf_stampa = {}
     profilo_stampa = None
@@ -1347,13 +1347,11 @@ def giro(args, applica, reg):
         quanti = 'ordini non letti' if ordini is None else f"{len(ordini)} {'ordine' if len(ordini) == 1 else 'ordini'}"
         blocchi.append((n['nome'], quanti, fare, []))
 
-    finale_ddt = nome_libero(cartella, 'DDT.pdf')
-    tmp_ddt = finale_ddt.with_suffix('.part')
-    c = canvas.Canvas(str(tmp_ddt), pagesize=A4)
-    disegna_riepilogo(c, oggi, generale, blocchi)
+    # DDT divisi (richiesta utente 2026-12-10): accanto a ogni PDF di stampa il suo DDT, con gli stessi ordini nello
+    # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con qualcosa da guardare (Calzini - Custom, non pagati,
+    # file mancanti, da modificare) stanno tutti in un unico "DDT ordini con problemi.pdf", col riepilogo in prima pagina.
+    # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini.pdf"
     cache = {}
-    # In cima, prima di tutti i negozi: ordini coi Calzini - Custom, poi i non pagati, poi quelli senza tutti i file.
-    # Dopo, il resto per negozio e in ordine di data (decisione utente 2026-12-08)
     def file_mancanti(i, o):
         inizio = (f"{o['name']},", f"{o['name']}:")
         return ((i, o['name']) in falliti_stampa or o['name'] in esclusi[i]
@@ -1367,15 +1365,40 @@ def giro(args, applica, reg):
             return 1
         return 2 if file_mancanti(i, o) else 3
 
-    da_disegnare = [(precedenza(n['id'], o), k, o['createdAt'], n, shop, o)
-                    for k, (n, _, shop, _, ordini) in enumerate(per_negozio)
-                    for o in ordini + non_pagati[n['id']]]
-    for _, _, _, n, shop, o in sorted(da_disegnare, key=lambda x: x[:3]):
-        disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
-                    n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''))
-    pagine_ddt = c.getPageNumber() - 1
-    c.save()
-    conferma_pdf(tmp_ddt, finale_ddt, pagine_ddt)
+    def scrivi_ddt(nome, voci, riepilogo=False):
+        """voci = [(negozio, shop, ordine)]. Torna le pagine scritte."""
+        finale = nome_libero(cartella, nome)
+        tmp = finale.with_suffix('.part')
+        c = canvas.Canvas(str(tmp), pagesize=A4)
+        if riepilogo:
+            disegna_riepilogo(c, oggi, generale, blocchi)
+        for n, shop, o in voci:
+            disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
+                        n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''))
+        pagine = c.getPageNumber() - 1
+        c.save()
+        conferma_pdf(tmp, finale, pagine)
+        file_ddt.append(finale)
+        return pagine
+
+    file_ddt = []
+    pagine_ddt = 0
+    con_problemi = []
+    for k, (n, _, shop, _, ordini) in enumerate(per_negozio):
+        i = n['id']
+        tutti = ordini + non_pagati[i]
+        da_guardare = [o for o in tutti if precedenza(i, o) < 3]
+        con_problemi += [(precedenza(i, o), k, o['createdAt'], n, shop, o) for o in da_guardare]
+        resto = {o['name']: o for o in tutti if o not in da_guardare}
+        for finale, _, nomi_gruppo in pdf_stampa.get(i, []):
+            voci = [(n, shop, resto.pop(x)) for x in nomi_gruppo if x in resto]   # un ordine diviso in due PDF: DDT nel primo
+            if voci:
+                pagine_ddt += scrivi_ddt(f'{finale.stem} DDT.pdf', voci)
+        if resto:
+            pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini.pdf",
+                                     [(n, shop, o) for o in sorted(resto.values(), key=lambda o: o['createdAt'])])
+    # In cima i Calzini - Custom, poi i non pagati, poi quelli senza tutti i file; per negozio e in ordine di data
+    pagine_ddt += scrivi_ddt('DDT ordini con problemi.pdf', [x[3:] for x in sorted(con_problemi, key=lambda x: x[:3])], riepilogo=True)
 
     # 6. Tag: solo per i DDT salvati e con i file di stampa a posto. Chi resta fuori ripassa domani
     taggati, saltati = 0, []
@@ -1419,14 +1442,14 @@ def giro(args, applica, reg):
         errori.append(f"File del mattino non caricati nel gestionale ({type(e).__name__}: {str(e)[:120]})")
 
     n_ordini = sum(len(x[4]) for x in per_negozio)
-    pagine_stampa = sum(pag for v in pdf_stampa.values() for _, pag in v)
-    mb_stampa = sum(f.stat().st_size for v in pdf_stampa.values() for f, _ in v) // 1024 ** 2
+    pagine_stampa = sum(pag for v in pdf_stampa.values() for _, pag, _ in v)
+    mb_stampa = sum(f.stat().st_size for v in pdf_stampa.values() for f, _, _ in v) // 1024 ** 2
     reg.scrivi(f"--- {dt.datetime.now(ROMA):%Y-%m-%d %H:%M} {'giro vero' if applica else 'rigenerazione, nessun tag' if fascia else 'prova, nessun tag'}")
     reg.scrivi(f"Cartella: {cartella}")
-    reg.scrivi(f"DDT: {n_ordini} ordini, {pagine_ddt} pagine, {finale_ddt.stat().st_size // 1024} KB")
+    reg.scrivi(f"DDT: {n_ordini} ordini, {len(file_ddt)} PDF, {pagine_ddt} pagine, {sum(f.stat().st_size for f in file_ddt) // 1024} KB")
     reg.scrivi(f"DTF: {sum(len(v) for v in dtf_creati.values())} fogli, {sum(len(v) for v in dtf_a_mano.values())} pezzi da fare a mano")
     reg.scrivi(f"Stampa: {pagine_stampa} pagine, {mb_stampa} MB"
-               + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag in v)} pagine)" for i, v in sorted(pdf_stampa.items())))
+               + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_stampa.items())))
     conta = lambda d: sum(len(v) for v in d.values())
     reg.scrivi(f"Non pagati (solo DDT): {conta(non_pagati)}, rimandati a domani: {conta(rimandati)}")
     reg.scrivi(f"Da modificare: {len(richieste)}, righe senza file: {conta(senza_file)}")

@@ -1,6 +1,8 @@
 # Automazione del mattino
 
-Ogni mattina crea la cartella del giorno, il PDF dei DDT con il riepilogo in prima pagina e un PDF dei file di stampa per ogni negozio con Customily (Ciucciami, Box Factory Lab, Bienjugado; file 23x43), chiamato "Negozio - primo-ultimo ordine.pdf" (es. "Ciucciami - 6373-6425.pdf"), poi mette il tag sugli ordini salvati.
+Ogni mattina crea la cartella del giorno, i PDF dei DDT e un PDF dei file di stampa per ogni negozio con Customily (Ciucciami, Box Factory Lab, Bienjugado; file 23x43), chiamato "Negozio - primo-ultimo ordine.pdf" (es. "Ciucciami - 6373-6425.pdf"), poi mette il tag sugli ordini salvati.
+
+DDT divisi (dal 2026-12-11): accanto a ogni PDF di stampa c'è il suo DDT con gli stessi ordini nello stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Tutti gli ordini con qualcosa da guardare (Calzini - Custom, non pagati, file mancanti, da modificare) sono in un unico "DDT ordini con problemi.pdf", col riepilogo dei file non generati in prima pagina. Gli altri ordini senza file di stampa (solo DTF, Ronin Tape, Asteroidi...) sono in "<negozio> - DDT altri ordini.pdf".
 
 ```
 python3 -m venv .venv
