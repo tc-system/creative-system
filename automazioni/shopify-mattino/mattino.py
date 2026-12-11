@@ -856,18 +856,19 @@ def meta_bassa_vuota(im):
 
 def accoppia(pagine, meta_sopra, cartella):
     """I file con la sola metà alta si uniscono a due a due: la pagina del primo, con nella metà bassa il secondo
-    capovolto. Uno rimasto da solo resta com'è."""
+    capovolto. Uno rimasto da solo resta com'è.
+    pagine = [(file, numero d'ordine)]; torna [(file, numero, numero del calzino capovolto o None)]."""
     uniti = {}
     nuove = []
     aperta = None   # indice in nuove del file in attesa del compagno
-    for f in pagine:
+    for f, numero in pagine:
         if f not in meta_sopra:
-            nuove.append(f)
+            nuove.append((f, numero, None))
         elif aperta is None:
             aperta = len(nuove)
-            nuove.append(f)
+            nuove.append((f, numero, None))
         else:
-            chiave = (nuove[aperta], f)
+            chiave = (nuove[aperta][0], f)
             if chiave not in uniti:
                 with Image.open(chiave[0]) as a, Image.open(f) as b:
                     a.load()
@@ -876,19 +877,64 @@ def accoppia(pagine, meta_sopra, cartella):
                     a.paste(b.crop((0, h // 2, w, h)), (0, h // 2))
                     uniti[chiave] = Path(cartella) / f'unito-{len(uniti)}-{chiave[0].stem}-{f.stem}.png'
                     a.save(uniti[chiave], 'PNG', compress_level=1)
-            nuove[aperta] = uniti[chiave]
+            nuove[aperta] = (uniti[chiave], nuove[aperta][1], numero)
             aperta = None
     return nuove
 
 
+# Numero d'ordine (senza prefisso) in fondo a ogni calzino, piccolo e specchiato: stampato si legge dritto.
+# Il file ha i due calzini del paio affiancati: un numero al centro di ogni metà
+NUMERO_CORPO = 11            # punti: circa 3 mm di altezza delle cifre
+NUMERO_DAL_FONDO = 0.6 * cm  # dal bordo basso del calzino alla base delle cifre
+
+
+def colore_numero(f, cache):
+    """Nero sugli sfondi chiari, bianco su quelli scuri: per ogni punto dove va un numero (fondo e metà pagina, a sinistra e a destra)."""
+    if f not in cache:
+        with Image.open(f) as im:
+            w, h = im.size
+            fondo = Image.new('RGBA', im.size, 'white')
+            fondo.alpha_composite(im.convert('RGBA'))
+            g = fondo.convert('L')
+            alto = int(h * 2.2 / 43)   # la fascia del numero e poco più
+            cache[f] = {}
+            for x0 in (0, w // 2):
+                for nome, y0 in (('fondo', h - alto), ('meta_su', h // 2 - alto), ('meta_giu', h // 2)):
+                    media = sum(g.crop((x0 + w // 8, y0, x0 + w * 3 // 8, y0 + alto)).getdata()) / (w // 4 * alto)
+                    cache[f][(x0 > 0, nome)] = (0, 0, 0) if media >= 110 else (1, 1, 1)
+    return cache[f]
+
+
+def disegna_numero(c, x, y, testo, colore, capovolto=False):
+    c.saveState()
+    c.translate(x, y)
+    if capovolto:   # il calzino nella metà bassa è girato di 180°: il suo fondo è verso il centro della pagina
+        c.rotate(180)
+    c.scale(-1, 1)   # specchiato
+    c.setFillColorRGB(*colore)
+    c.setFont('NotoB', NUMERO_CORPO)
+    c.drawCentredString(0, 0, testo)
+    c.restoreState()
+
+
 def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
-    """Una pagina 23x43 per ogni file della lista; lo stesso file ripetuto è incorporato una volta sola."""
+    """Una pagina 23x43 per ogni file della lista; lo stesso file ripetuto è incorporato una volta sola.
+    pagine = [(file, numero, numero del calzino capovolto o None)]."""
     W, H = PAGINA_STAMPA
     rl_config.useA85 = 0
     c = canvas.Canvas(str(destinazione), pagesize=PAGINA_STAMPA, pageCompression=1)
-    for f in pagine:
+    colori = {}
+    for f, numero, sotto in pagine:
         c.setPageSize(PAGINA_STAMPA)
         c.drawImage(str(f), 0, 0, W, H, mask='auto')
+        col = colore_numero(f, colori)
+        for destra in (False, True):
+            x = W * (0.75 if destra else 0.25)
+            if sotto is None:
+                disegna_numero(c, x, NUMERO_DAL_FONDO, numero, col[(destra, 'fondo')])
+            else:   # due calzini corti: il primo sopra, il secondo capovolto sotto; i fondi si toccano a metà pagina
+                disegna_numero(c, x, H / 2 + NUMERO_DAL_FONDO, numero, col[(destra, 'meta_su')])
+                disegna_numero(c, W - x, H / 2 - NUMERO_DAL_FONDO, sotto, col[(not destra, 'meta_giu')], capovolto=True)
         c.showPage()
     c.save()
     if profilo:
@@ -949,7 +995,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                         meta_sopra.add(f)
                 if not per_ordine or per_ordine[-1][0] != ordine:
                     per_ordine.append([ordine, []])
-                per_ordine[-1][1].extend([f] * max(1, int(pezzi or 1)))
+                per_ordine[-1][1].extend([(f, str(numero_ordine(ordine)))] * max(1, int(pezzi or 1)))
             except Exception as e:
                 falliti.add(ordine)
                 problemi.append(f'{ordine}, {titolo}: file di stampa non riuscito ({type(e).__name__}: {str(e)[:80]})')
