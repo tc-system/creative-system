@@ -62,7 +62,7 @@ export function correzioneGls(a: Row, mail: Row, mittente: string, ordini: Row[]
   if ((ordine.email || '').toLowerCase() !== mittente) return { ok: false, motivo: 'l\'ordine ha un\'email diversa dal mittente' };
   const autentico = daModuloContatti(mail) ? telefonoDellOrdine(mail, ordine) : mittenteVerificato(mail.autenticazione, mittente);
   if (!autentico) return { ok: false, motivo: daModuloContatti(mail) ? 'dal modulo contatti senza il telefono dell\'ordine' : 'mittente non verificato' };
-  const indirizzo = indirizzoPerGls(a.nuovo_indirizzo || {}, t.indirizzo || ordine.indirizzo || {});
+  const indirizzo = indirizzoPerGls(a.nuovo_indirizzo || {}, ordine.indirizzo || {});
   if (!indirizzo) return { ok: false, motivo: 'indirizzo nuovo incompleto (via con civico, CAP e città)' };
   const telefono = String(a.memoria?.telefono || '').replace(/[^\d+]/g, '') || String(ordine.telefono || '');
   return { ok: true, ordine, tracking: t, indirizzo, telefono };

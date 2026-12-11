@@ -478,7 +478,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
 
   // Stato vero della spedizione dallo storico GLS: lo stato di Shopify spesso non si aggiorna
   const { data: tracciate } = ordini.length
-    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, indirizzo').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
   // Già svincolata: GLS ripete "in giacenza, attesa istruzioni" finché il deposito non rimette in
   // consegna il pacco, ma le istruzioni sono date. Non è più ferma e non va proposto un altro svincolo.
