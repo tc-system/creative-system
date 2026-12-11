@@ -1107,6 +1107,10 @@ def main():
     ap.add_argument('--dal', help="con --rigenera: ordini creati da questo momento (ISO, es. 2026-11-12T04:00:00Z)")
     ap.add_argument('--al', help="con --rigenera: ordini creati prima di questo momento")
     ap.add_argument('--negozio', action='append', help="con --rigenera: solo questo negozio (id, es. bienjugado); si può ripetere")
+    ap.add_argument('--gruppi', action='append', help="con --rigenera: rifà SOLO i DDT, accanto a questi PDF di stampa già fatti "
+                    "(es. \"Ciucciami - 7909-7921.pdf\"; si ripete). I file di stampa e i fogli DTF non si toccano")
+    ap.add_argument('--problemi', action='append', default=[], help="con --gruppi: ordini rimasti fuori dai file al giro "
+                    "(es. CIC-7944, richiesta di modifica nel frattempo chiusa): vanno nel DDT ordini con problemi")
     ap.add_argument('--solo-ora', type=int, help="server: parte solo se a Roma è quest'ora (la programmazione in UTC copre l'ora legale)")
     ap.add_argument('--libreria-remota', action='store_true', help='server: prende la libreria DTF dal gestionale')
     args = ap.parse_args()
@@ -1138,6 +1142,8 @@ def main():
     if args.rigenera:
         if not (args.dal and args.al):
             ap.error('--rigenera vuole anche --dal e --al')
+    elif args.gruppi:
+        ap.error('--gruppi solo con --rigenera')
         applica = False
     # Il server nelle mattine di prova scrive nel registro con un nome suo (CS_NOME_REGISTRO=mattino-server)
     reg = Registro('rigenera' if args.rigenera else os.environ.get('CS_NOME_REGISTRO', 'mattino'))
@@ -1266,7 +1272,25 @@ def giro(args, applica, reg):
     falliti_stampa = set()
     pdf_stampa = {}
     profilo_stampa = None
-    for i, prefisso in NEGOZI_FILE_STAMPA.items():
+    if args.gruppi:
+        # Solo DDT: i PDF di stampa ci sono già (fatti al giro), gli ordini di ognuno sono quelli col numero nel suo nome
+        negozio_di = {v: k for k, v in NEGOZI_FILE_STAMPA.items()}
+        ordini_di = {n['id']: ordini for n, _, _, _, ordini in per_negozio}
+        for nome in args.gruppi:
+            m = re.match(r'^(.+?) - (\d+)(?:-(\d+))?(?: parte \d+)?\.pdf$', nome)
+            i = negozio_di.get(m.group(1)) if m else None
+            if i is None:
+                raise RuntimeError(f'--gruppi: "{nome}" non è il nome di un PDF di stampa')
+            da, a = int(m.group(2)), int(m.group(3) or m.group(2))
+            dentro = [o['name'] for o in sorted(ordini_di.get(i, []), key=lambda o: o['createdAt']) if da <= numero_ordine(o['name']) <= a]
+            for o in dentro:
+                if o in args.problemi and o not in esclusi[i]:
+                    esclusi[i].append(o)
+            dentro = [o for o in dentro if o not in esclusi[i]]
+            pdf_stampa.setdefault(i, []).append((cartella / nome, 0, dentro))
+            # Al giro questi ordini avevano il file (anche dalla libreria dei calzini, che qui può mancare)
+            senza_file[i] = [x for x in senza_file[i] if not any(x.startswith((f'{o},', f'{o}:')) for o in dentro)]
+    for i, prefisso in ([] if args.gruppi else NEGOZI_FILE_STAMPA.items()):
         voci = [v[1:] for v in voci_stampa if v[0] == i]
         if not voci:
             continue
@@ -1289,7 +1313,8 @@ def giro(args, applica, reg):
             errori_negozio[i] = errori[-1]
             problemi[i].append(errori[-1])
     try:
-        libreria.salva()
+        if not args.gruppi:
+            libreria.salva()
     except Exception as e:
         reg.scrivi(f'ATTENZIONE: libreria calzini non salvata ({type(e).__name__}: {str(e)[:100]})')
 
@@ -1312,7 +1337,7 @@ def giro(args, applica, reg):
                 continue
             # Mac in sede: direttamente in "1. Stampare/1 - Ordini sito" sul NAS, non nei file del mattino.
             # Se il NAS non c'è restano nella cartella del giorno, con l'avviso nel riepilogo
-            sotto = cartella_ordini_siti(reg)
+            sotto = cartella_ordini_siti(reg) if not args.gruppi else Path(tempfile.mkdtemp())   # solo DDT: fogli buttati
             if sotto is None:
                 sotto = cartella / f"{NEGOZI_DTF[n['id']]} - DTF"
                 sotto.mkdir(exist_ok=True)
@@ -1443,7 +1468,7 @@ def giro(args, applica, reg):
 
     n_ordini = sum(len(x[4]) for x in per_negozio)
     pagine_stampa = sum(pag for v in pdf_stampa.values() for _, pag, _ in v)
-    mb_stampa = sum(f.stat().st_size for v in pdf_stampa.values() for f, _, _ in v) // 1024 ** 2
+    mb_stampa = sum(f.stat().st_size for v in pdf_stampa.values() for f, _, _ in v if f.exists()) // 1024 ** 2
     reg.scrivi(f"--- {dt.datetime.now(ROMA):%Y-%m-%d %H:%M} {'giro vero' if applica else 'rigenerazione, nessun tag' if fascia else 'prova, nessun tag'}")
     reg.scrivi(f"Cartella: {cartella}")
     reg.scrivi(f"DDT: {n_ordini} ordini, {len(file_ddt)} PDF, {pagine_ddt} pagine, {sum(f.stat().st_size for f in file_ddt) // 1024} KB")
