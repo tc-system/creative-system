@@ -481,7 +481,7 @@ function mailOrdineOpzione(o, scelto, onclick) {
   const pag = o.stato_pagamento && o.stato_pagamento !== 'PAID' ? ` · ${o.stato_pagamento === 'PENDING' ? 'da pagare' : o.stato_pagamento.toLowerCase()}` : '';
   // Il numero apre l'ordine su Shopify in una nuova scheda; il resto del riquadro lo sceglie per i modelli
   const numero = o.shopify_url
-    ? `<a href="${escapeHtml(o.shopify_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Apri l'ordine ${escapeHtml(o.numero)} su Shopify">${escapeHtml(o.numero)}</a>`
+    ? `<a href="${escapeHtml(o.shopify_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Apri l'ordine ${escapeHtml(o.numero)} su Shopify">${escapeHtml(o.numero)}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a>`
     : escapeHtml(o.numero);
   return `<div role="button" tabindex="0" class="mail-ordine ${scelto ? 'is-on' : ''}" aria-pressed="${scelto}" onclick="${onclick}('${o.id}')"
     onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();${onclick}('${o.id}')}">
@@ -927,7 +927,7 @@ function renderMailDdt() {
         : `<span class="mail-track" title="${escapeHtml(t.corriere || '')}">${testo}</span>`;
     }).join('');
     const numero = o.shopify_url
-      ? `<a class="mail-track" href="${escapeHtml(o.shopify_url)}" target="_blank" rel="noopener" title="Apri l'ordine ${escapeHtml(o.numero)} su Shopify">${escapeHtml(o.numero)}</a>`
+      ? `<a class="mail-track" href="${escapeHtml(o.shopify_url)}" target="_blank" rel="noopener" title="Apri l'ordine ${escapeHtml(o.numero)} su Shopify">${escapeHtml(o.numero)}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a>`
       : `<span class="mail-track">${escapeHtml(o.numero)}</span>`;
     return `<span class="mail-ddt-gruppo">
       ${numero}<button type="button" class="btn btn-primary btn-sm mail-ddt" onclick="apriDdt('${o.id}')" title="Apri il DDT dell'ordine ${escapeHtml(o.numero)}">DDT</button>${tracking}
