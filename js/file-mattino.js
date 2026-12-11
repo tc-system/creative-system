@@ -70,8 +70,19 @@ async function fmCarica() {
     const file = await fmLeggiCopie(elenco.file);
     const gruppi = await Promise.all(sotto.map(async s => ({ nome: s, file: (await fmElenca(`${g}/${s}`)).file })));
     file.sort(fmOrdinaFile);
-    return { giorno: g, file, gruppi: gruppi.filter(x => x.file.length) };
+    return { giorno: g, file: fmUnisciDdt(file), gruppi: gruppi.filter(x => x.file.length) };
   }));
+}
+
+// Il DDT gemello ("Ciucciami - 7922-7933 DDT.pdf") non ha una riga sua: è il bottone DDT del suo file di stampa
+function fmUnisciDdt(file) {
+  const perNome = Object.fromEntries(file.map(f => [f.nome, f]));
+  const gemelli = new Set();
+  for (const f of file) {
+    const ddt = !fmDaStampare(f.nome) && perNome[f.nome.replace(/\.pdf$/, ' DDT.pdf')];
+    if (ddt) { f.ddt = ddt; gemelli.add(ddt); }
+  }
+  return file.filter(f => !gemelli.has(f));
 }
 
 // Toglie dall'elenco i file delle copie e le attacca al loro PDF (f.copie = copie per pagina)
@@ -135,9 +146,20 @@ function fmRigaFile(f) {
       <span class="fm-azioni">${apri}
       <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.percorso)}"
         onclick="${stampa ? 'fmStampa' : 'fmScarica'}(this)"
-        aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>
+        aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>${fmBottoneDdt(f)}
       </span>
     </li>`;
+}
+
+// Bottone DDT del file di stampa: stampa i DDT dei suoi ordini, verde con chi e quando dopo il clic
+function fmBottoneDdt(f) {
+  if (!f.ddt) return '';
+  const s = FileMattino.stampe[f.ddt.percorso];
+  const titolo = s ? `DDT stampato ${fmQuando(s.stampato_at)}${s.stampato_da ? ` da ${s.stampato_da}` : ''}${fmPrimo(s)}` : 'Stampa i DDT di questi ordini';
+  return `
+      <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.ddt.percorso)}"
+        onclick="fmStampa(this)" title="${escapeHtml(titolo)}"
+        aria-label="Stampa il DDT di ${escapeHtml(f.nome)}${s ? ', già stampato' : ''}">${Icons.printer(15)} DDT</button>`;
 }
 
 // Se il file è già stato stampato o scaricato: popup con data, ora e operatore
