@@ -13,6 +13,10 @@
 //   { chiave, azione: 'bozze-togli', percorsi } → cancella quelle bozze (ordine chiuso o file tolto dal NAS)
 //   { chiave, azione: 'dtf-caricati' } → DTF caricati dal gestionale in attesa, con link per scaricarli (Mac mini)
 //   { chiave, azione: 'dtf-caricati-esito', fatti: { id: dest }, errori: { id: msg } } → esito; i copiati escono dal bucket
+//   { chiave, azione: 'elenca', giorno } → i file della cartella del giorno (nome e peso)
+//   { chiave, azione: 'togli', percorsi } → cancella quei file del giorno (es. il DDT unico del Mac dopo la divisione)
+//   { chiave, azione: 'giro-mac', giorno } → il giro del Mac in sede di quel giorno (inizio, fine, stato, output)
+//       e quello del giorno lavorato prima: il server del mattino sistema i file del Mac o fa il giro al suo posto
 // I file finiscono nel bucket privato file-mattino; la scheda "File del mattino" li elenca (sql/file-mattino.sql).
 // Nelle mattine di prova il server carica in prova-server/AAAA-MM-GG/...: la scheda non le mostra.
 //
@@ -109,6 +113,40 @@ Deno.serve(async (req) => {
     const { data, error } = await db.storage.from(BUCKET).createSignedUrl(p, 3600);
     if (error) return fail(`${p}: ${error.message}`, 404);
     return reply({ success: true, link: data.signedUrl });
+  }
+
+  if (body.azione === 'elenca') {
+    const g = (body as { giorno?: unknown }).giorno;
+    if (typeof g !== 'string' || !GIORNO.test(g)) return fail('Giorno non valido');
+    const { data, error } = await db.storage.from(BUCKET).list(g, { limit: 1000 });
+    if (error) return fail(error.message, 500);
+    return reply({ success: true, file: (data || []).filter(x => x.id).map(x => ({ nome: x.name, peso: Number(x.metadata?.size ?? 0) })) });
+  }
+
+  if (body.azione === 'togli') {
+    const percorsi = Array.isArray(body.percorsi) ? body.percorsi : [];
+    if (!percorsi.length || percorsi.length > 100) return fail('Percorsi mancanti');
+    for (const p of percorsi) {
+      if (typeof p !== 'string' || !PERCORSO.test(p) || p.includes('..')) return fail(`Percorso non valido: ${p}`);
+    }
+    const { error } = await db.storage.from(BUCKET).remove(percorsi as string[]);
+    if (error) return fail(error.message, 500);
+    await db.from('file_mattino_stampe').delete().in('percorso', percorsi as string[]);
+    return reply({ success: true });
+  }
+
+  // Giri del Mac in sede (registro 'mattino'): quello del giorno e quello prima, con l'output (rimandati, non pagati)
+  if (body.azione === 'giro-mac') {
+    const g = (body as { giorno?: unknown }).giorno;
+    if (typeof g !== 'string' || !GIORNO.test(g)) return fail('Giorno non valido');
+    const { data, error } = await db.from('automazione_esecuzioni').select('nome, giorno, at, fine, stato, output')
+      .in('nome', ['mattino', 'mattino-server']).neq('stato', 'prova').lte('giorno', g)
+      .order('at', { ascending: false }).limit(2);
+    if (error) return fail(error.message, 500);
+    const righe = data || [];
+    const oggi = righe.find(x => x.giorno === g) ?? null;
+    const prima = righe.find(x => x !== oggi) ?? null;
+    return reply({ success: true, oggi, prima });
   }
 
   if (body.azione === 'pulisci') {
