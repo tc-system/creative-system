@@ -7,4 +7,4 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY mattino.py dtf.py bello.py libreria_calzini.py numera_pdf.py tif_photoshop.py modello_photoshop.json ./
 COPY fonts ./fonts
-CMD ["python", "-W", "ignore", "mattino.py", "--cartella", "/data", "--applica", "--libreria-remota", "--solo-ora", "5"]
+CMD ["python", "-W", "ignore", "mattino.py", "--cartella", "/data", "--applica", "--libreria-remota", "--dopo-mac", "--solo-ora", "5"]
