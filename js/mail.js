@@ -3,7 +3,7 @@
  * Le mail di tutte le caselle dei negozi (lette da mail-sync ogni 5 minuti), divise in conversazioni:
  * a sinistra l'elenco, a destra la conversazione aperta con la risposta.
  *
- *  • Cartelle: In arrivo, Archivio, Cestino. Spostare una conversazione la sposta anche sulla casella
+ *  • Schede: In arrivo, Da leggere, Senza risposta, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio. Spostare una conversazione la sposta anche sulla casella
  *    Aruba (edge function mail-azioni); in automatico lo spam va nel Cestino e le mail automatiche in Archivio.
  *  • Allegati: si scaricano al momento dalla casella (mail-azioni, azione 'allegato').
  *  • Firme: una per persona e per casella (mail_firme); senza firma salvata vale quella automatica.
@@ -19,9 +19,10 @@ const MAIL_PAGINA = 50;
 const MAIL_VISTE = [
   ['arrivo', 'In arrivo'],
   ['da_leggere', 'Da leggere'],
+  ['senza_risposta', 'Senza risposta'],
   ['inviate', 'Inviate'],
+  ['bozze', 'Bozze'],
   ['archivio', 'Archivio'],
-  ['cestino', 'Cestino'],
 ];
 
 const MailBox = {
@@ -37,6 +38,7 @@ const MailBox = {
   conversazione: null,    // { messaggi, tasks }
   bozza: '',
   bozzaDi: null,          // chiave della conversazione a cui appartiene la bozza
+  bozzaId: null,          // bozza salvata (mail_bozze) della risposta aperta
   ordini: [],             // ordini del cliente della conversazione aperta (per i modelli)
   ordine: null,           // ordine scelto per riempire i modelli
   ordiniCitati: [],       // ordini il cui numero compare nell'oggetto o nel testo della conversazione (tasto DDT)
@@ -69,6 +71,12 @@ const MailBox = {
 
   async loadLista({ altre = false } = {}) {
     const gen = ++this._gen;
+    if (this.vista === 'bozze') {   // le bozze salvate non sono conversazioni: si leggono da mail_bozze
+      await MailBozze.load();
+      if (gen !== this._gen) return false;
+      this.fili = []; this.altre = false;
+      return true;
+    }
     const prima = altre && this.fili.length ? this.fili[this.fili.length - 1].ultima_at : null;
     const r = await this._rpc('tc_mail_lista', {
       p_casella: this.casella || this.gruppo?.join(',') || null, p_vista: this.vista, p_cerca: this.cerca || null, p_prima: prima, p_limite: MAIL_PAGINA, p_tag: this.tag,
@@ -522,7 +530,7 @@ function renderMailPage() {
           <section class="glass-card mail-list-pane" aria-label="Conversazioni">
             <div class="mail-list-head">
               <div class="segmented" role="tablist" aria-label="Cartella">
-                ${MAIL_VISTE.map(([id, label]) => `<button type="button" role="tab" data-vista="${id}" onclick="setMailVista('${id}')">${label}</button>`).join('')}
+                ${MAIL_VISTE.map(([id, label]) => `<button type="button" role="tab" data-vista="${id}" onclick="setMailVista('${id}')">${label}${id === 'bozze' ? ' <b class="mail-bozze-n" hidden></b>' : ''}</button>`).join('')}
               </div>
               <div class="search-box mail-search">
                 ${Icons.search()}
@@ -597,15 +605,17 @@ function renderMailBoxes() {
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on);
   });
+  renderMailBozzeN();
 }
 
 function renderMailList() {
   const list = document.getElementById('mail-list');
   if (!list) return;
+  if (MailBox.vista === 'bozze' && !MailBox.errore) { renderMailBozzeList(list); return; }
   if (MailBox.caricamento && !MailBox.fili.length) { list.innerHTML = `<div class="empty-list">Caricamento…</div>`; return; }
   if (MailBox.errore) { list.innerHTML = `<div class="empty-list">${escapeHtml(MailBox.errore.message)}</div>`; return; }
   if (!MailBox.fili.length) {
-    const vuoti = { da_leggere: 'Nessuna mail da leggere.', archivio: 'Archivio vuoto.', cestino: 'Cestino vuoto.', inviate: 'Nessuna mail inviata.' };
+    const vuoti = { da_leggere: 'Nessuna mail da leggere.', senza_risposta: 'Nessuna mail in attesa di risposta.', archivio: 'Archivio vuoto.', cestino: 'Cestino vuoto.', inviate: 'Nessuna mail inviata.' };
     list.innerHTML = `<div class="empty-list">${MailBox.cerca ? 'Nessuna mail trovata.' : vuoti[MailBox.vista] || 'Nessuna mail.'}</div>`;
     return;
   }
@@ -710,13 +720,16 @@ function renderMailReader() {
         <span>${escapeHtml(daRispondere.da_email)}</span></label>
       ${mailModelliChips('useReplyTemplate')}
       ${ordini}
-      ${bozzaCervello && MailBox.bozza === MailFirme.applica(bozzaCervello, f.casella_id) ? `<small class="mail-reply-note">Bozza preparata dal cervello: controllala prima di inviare.</small>` : ''}
+      ${bozzaCervello && MailBox.bozza === MailFirme.applica(bozzaCervello, f.casella_id) ? `<small class="mail-reply-note">Risposta suggerita dal cervello: controllala prima di inviare.</small>` : ''}
+      ${MailBox.bozzaId ? `<small class="mail-reply-note">Bozza salvata${MailBozze.get(MailBox.bozzaId)?.mia === false ? ` di ${escapeHtml(MailBozze.get(MailBox.bozzaId).per)}` : ''}.</small>` : ''}
       <textarea id="mail-bozza" class="form-textarea" maxlength="20000" rows="9" placeholder="Scrivi la risposta…"
         oninput="MailBox.bozza=this.value">${escapeHtml(MailBox.bozza)}</textarea>
       ${mailFirmaImmagineNota(f.casella_id)}
       ${mailAllegatiHtml('risposta')}
       <div class="mail-reply-actions">
         ${taskAperti.length ? `<small>Inviando, ${taskAperti.length === 1 ? 'il task collegato viene completato' : 'i task collegati vengono completati'}.</small>` : '<small>Parte da ' + escapeHtml(casella?.indirizzo || 'la casella del negozio') + ', con copia nella cartella Inviata.</small>'}
+        ${MailBox.bozzaId ? `<button type="button" class="btn btn-ghost btn-sm" onclick="scartaMailBozzaRisposta()">Scarta bozza</button>` : ''}
+        <button type="button" class="btn btn-secondary btn-sm" onclick="saveMailBozzaRisposta(this)" ${MailBox.invio ? 'disabled' : ''}>Salva bozza</button>
         <button type="submit" class="btn btn-primary btn-sm" id="mail-send" ${MailBox.invio ? 'disabled' : ''}>${Icons.reply(14)} ${MailBox.invio ? 'Invio…' : 'Invia risposta'}</button>
       </div>
     </form>` : '';
@@ -828,14 +841,22 @@ function renderMailMessage(m, ultimo) {
     </article>`;
 }
 
-async function openMailThread(i) {
+function openMailThread(i) {
   const f = MailBox.fili[i];
-  if (!f) return;
+  if (f) openMailFilo(f);
+}
+
+async function openMailFilo(f) {
   const k = MailBox.chiave(f);
   MailBox.aperto = { casella_id: f.casella_id, filo: f.filo, oggetto: f.oggetto, tag: f.tag };
   MailBox.conversazione = null;
   MailBox.ordiniCitati = [];
-  if (MailBox.bozzaDi !== k) { MailBox.bozza = ''; MailBox.bozzaDi = k; MailBox.ordini = []; MailBox.ordine = null; MailAllegati.risposta = []; }
+  if (MailBox.bozzaDi !== k) {
+    // Una bozza salvata della conversazione (la propria prima di quella di altri) riparte da dove era
+    const salvata = MailBozze.diFilo(f.casella_id, f.filo);
+    Object.assign(MailBox, { bozza: salvata?.testo || '', bozzaId: salvata?.id || null, bozzaDi: k, ordini: [], ordine: null });
+    MailAllegati.risposta = [];
+  }
   renderMailList();
   renderMailReader();
   try {
@@ -1120,6 +1141,11 @@ async function sendMailReply() {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     showToast(data.copia_in_inviata !== false ? 'Risposta inviata' : 'Risposta inviata (copia in Inviata non riuscita)');
+    if (MailBox.bozzaId) {
+      await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
+      MailBox.bozzaId = null;
+      await MailBozze.load();
+    }
     MailBox.bozza = '';
     MailAllegati.risposta = [];
     MailBox.invio = false;
@@ -1128,7 +1154,7 @@ async function sendMailReply() {
     renderMailList();
     // Riapre la stessa conversazione, ora con la risposta
     const i = MailBox.fili.findIndex(f => MailBox.chiave(f) === k);
-    if (i >= 0) openMailThread(i); else closeMailThread();
+    if (i >= 0) openMailThread(i); else { MailBox.bozzaDi = null; closeMailThread(); }
   } catch (e) {
     MailBox.invio = false;
     renderMailReaderKeepText();
@@ -1149,52 +1175,124 @@ const MailBozze = {
     if (!Nav.isAllowed('comunicazione')) return;
     const { data, error } = await supabaseClient.rpc('tc_mail_bozze');
     this.lista = !error && data?.success ? data.bozze || [] : [];
-    if (mailVisibile() && typeof renderHeader === 'function') renderHeader();
+    renderMailBozzeN();
+  },
+  get(id) { return this.lista.find(b => b.id === id); },
+  diFilo(casella, filo) {
+    const qui = this.lista.filter(b => b.filo === filo && b.casella_id === casella);
+    return qui.find(b => b.mia) || qui[0] || null;
   },
 };
 window.MailBozze = MailBozze;
 
-function openMailBozze() {
-  const modal = document.getElementById('mail-modal');
-  const lista = MailBozze.lista;
-  modal.innerHTML = `
-    <div class="modal mail-dialog" role="dialog" aria-modal="true" aria-labelledby="mb-title">
-      <div class="modal-header">
-        <h2 id="mb-title">Bozze da inviare</h2>
-        <button class="btn-icon" onclick="closeModal('mail-modal')" aria-label="Chiudi">${Icons.x()}</button>
-      </div>
-      <div class="modal-body">
-        ${lista.length ? `<p class="mail-form-hint">Preparate per te: aprile, controllale e inviale. Partono dalla casella indicata.</p>
-        <ul class="mail-bozze">${lista.map(b => `
-          <li class="mail-bozza-riga">
-            <button type="button" class="mail-bozza-apri" onclick="openMailBozza('${b.id}')">
-              <strong>${escapeHtml(b.oggetto)}</strong>
-              <span>A ${escapeHtml(b.a_nome ? `${b.a_nome} <${b.a}>` : b.a)} · da ${escapeHtml(mailCasella(b.casella_id)?.indirizzo || b.casella_id)}</span>
-              ${b.nota ? `<small>${escapeHtml(b.nota)}</small>` : ''}
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="scartaMailBozza('${b.id}')">Scarta</button>
-          </li>`).join('')}</ul>`
-        : '<div class="empty-list">Nessuna bozza da inviare.</div>'}
-      </div>
-    </div>`;
-  modal.classList.add('active');
-  modal.onclick = (e) => { if (e.target === modal) closeModal('mail-modal'); };
+// Numero di bozze sulla scheda Bozze
+function renderMailBozzeN() {
+  const n = document.querySelector('.mail-list-head [data-vista="bozze"] .mail-bozze-n');
+  if (!n) return;
+  n.textContent = MailBozze.lista.length;
+  n.hidden = !MailBozze.lista.length;
+}
+
+// Scheda Bozze: mail nuove e risposte salvate (e quelle preparate per te), filtrate per casella e ricerca
+function renderMailBozzeList(list) {
+  const caselle = MailBox.casella ? [MailBox.casella] : MailBox.gruppo;
+  const q = MailBox.cerca.toLowerCase();
+  const bozze = MailBozze.lista.filter(b => (!caselle || caselle.includes(b.casella_id))
+    && (!q || [b.a, b.a_nome, b.oggetto, b.testo].some(x => (x || '').toLowerCase().includes(q))));
+  if (!bozze.length) { list.innerHTML = `<div class="empty-list">${q ? 'Nessuna bozza trovata.' : 'Nessuna bozza.'}</div>`; return; }
+  const aperto = MailBox.chiave(MailBox.aperto);
+  const tutte = !MailBox.casella && !MailBox.gruppo;
+  list.innerHTML = bozze.map(b => {
+    const on = b.filo && `${b.casella_id}|${b.filo}` === aperto;
+    const chi = b.a_nome || b.a || 'Senza destinatario';
+    const anteprima = (b.testo || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    return `
+    <button type="button" class="mail-row ${on ? 'is-open' : ''}" onclick="openMailBozza('${b.id}')" ${on ? 'aria-current="true"' : ''}>
+      <span class="mail-row-top">
+        ${tutte ? `<i class="ctrl-dot" style="--m:${mailColore(b.casella_id)};" title="${escapeHtml(mailNomeCasella(b.casella_id))}" aria-label="${escapeHtml(mailNomeCasella(b.casella_id))}"></i>` : ''}
+        <strong class="mail-row-who">${escapeHtml(chi)}</strong>
+        <span class="mail-row-date">${mailFmtData(b.aggiornata_at || b.created_at)}</span>
+      </span>
+      <span class="mail-row-subj">${b.filo ? `<span class="mail-row-replied" title="Risposta">${Icons.reply(12)}</span>` : ''}${escapeHtml(b.oggetto || '(senza oggetto)')}</span>
+      ${anteprima ? `<span class="mail-row-prev">${escapeHtml(anteprima)}</span>` : ''}
+      ${b.creata_da === 'claude' ? `<small class="mail-row-prev">Preparata per ${b.mia ? 'te' : escapeHtml(b.per)}${b.nota ? `: ${escapeHtml(b.nota)}` : ''}</small>`
+        : !b.mia ? `<small class="mail-row-prev">Di ${escapeHtml(b.per)}</small>` : ''}
+    </button>`;
+  }).join('');
 }
 
 function openMailBozza(id) {
-  const b = MailBozze.lista.find(x => x.id === id);
+  const b = MailBozze.get(id);
   if (!b) return;
   if (!MailBox.caselle.some(c => c.id === b.casella_id)) { showToast('La casella di questa bozza non è attiva', 'error'); return; }
-  openMailCompose(b);
+  if (b.filo) {   // risposta: si apre la conversazione con la bozza nel riquadro della risposta
+    MailBox.bozzaDi = null;
+    openMailFilo({ casella_id: b.casella_id, filo: b.filo, oggetto: b.oggetto.replace(/^re:\s*/i, ''), tag: [] });
+  } else openMailCompose(b);
 }
 
-async function scartaMailBozza(id) {
-  const b = MailBozze.lista.find(x => x.id === id);
-  if (!b || !(await uiConfirm(`Scartare la bozza "${b.oggetto}" per ${b.a}? Non si recupera.`, { ok: 'Scarta', danger: true }))) return;
+async function scartaMailBozza(id, chiedi = true) {
+  const b = MailBozze.get(id);
+  if (!b) return false;
+  if (chiedi && !(await uiConfirm(`Scartare la bozza "${b.oggetto || 'senza oggetto'}"${b.a ? ` per ${b.a}` : ''}? Non si recupera.`, { ok: 'Scarta', danger: true }))) return false;
   const { data, error } = await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: id });
-  if (error || !data?.success) { showToast(data?.error || 'Bozza non scartata', 'error'); return; }
+  if (error || !data?.success) { showToast(data?.error || 'Bozza non scartata', 'error'); return false; }
   await MailBozze.load();
-  openMailBozze();
+  if (MailBox.vista === 'bozze') renderMailList();
+  return true;
+}
+
+// Salva la risposta scritta come bozza. La risposta suggerita dal cervello, non toccata, non si salva.
+async function saveMailBozzaRisposta(btn) {
+  const f = MailBox.aperto, c = MailBox.conversazione;
+  if (!f || !c) return;
+  const testo = (MailBox.bozza || '').trim();
+  const suggerita = c.tasks.find(t => !['completato', 'non_completato'].includes(t.stato) && t.bozza_risposta && !t.risposta_inviata_at)?.bozza_risposta;
+  if (!testo || testo === MailFirme.di(f.casella_id).trim()) { showToast('Scrivi la risposta prima di salvarla', 'error'); return; }
+  if (suggerita && testo === MailFirme.applica(suggerita, f.casella_id).trim()) { showToast('È la risposta suggerita: si salva come bozza solo dopo averla modificata', 'error'); return; }
+  const m = [...c.messaggi].reverse().find(x => x.direzione === 'in' && x.da_email);
+  const ogg = (c.messaggi[0]?.oggetto || f.oggetto || '').trim();
+  btn.disabled = true;
+  const { data, error } = await supabaseClient.rpc('tc_mail_bozza_salva', {
+    p_id: MailBozze.get(MailBox.bozzaId)?.mia ? MailBox.bozzaId : null, p_casella: f.casella_id, p_a: m?.da_email || '', p_a_nome: m?.da_nome || '',
+    p_oggetto: /^re:/i.test(ogg) ? ogg : `Re: ${ogg}`, p_testo: MailBox.bozza, p_filo: f.filo,
+  });
+  btn.disabled = false;
+  if (error || !data?.success) { showToast(data?.error || 'Bozza non salvata', 'error'); return; }
+  MailBox.bozzaId = data.id;
+  await MailBozze.load();
+  showToast('Bozza salvata');
+  if (MailBox.vista === 'bozze') renderMailList();
+  renderMailReaderKeepText();
+}
+
+async function scartaMailBozzaRisposta() {
+  if (!MailBox.bozzaId || !(await scartaMailBozza(MailBox.bozzaId))) return;
+  MailBox.bozzaId = null;
+  MailBox.bozza = MailFirme.applica('', MailBox.aperto.casella_id);
+  renderMailReaderKeepText();
+}
+
+// Salva la mail nuova come bozza (aggiorna quella aperta, se è tua)
+async function saveMailCompose(btn) {
+  const testo = document.getElementById('mc-testo').value;
+  if (!testo.trim() || testo.trim() === MailFirme.di(MailNuova.casella).trim()) { showToast('Scrivi il testo prima di salvarlo', 'error'); return; }
+  btn.disabled = true;
+  const { data, error } = await supabaseClient.rpc('tc_mail_bozza_salva', {
+    p_id: MailNuova.bozza, p_casella: MailNuova.casella, p_a: document.getElementById('mc-a').value, p_a_nome: document.getElementById('mc-a-nome').value,
+    p_oggetto: document.getElementById('mc-oggetto').value, p_testo: testo, p_filo: null,
+  });
+  btn.disabled = false;
+  if (error || !data?.success) { showToast(data?.error || 'Bozza non salvata', 'error'); return; }
+  MailNuova.bozza = data.id;
+  await MailBozze.load();
+  closeModal('mail-modal');
+  showToast('Bozza salvata');
+  if (MailBox.vista === 'bozze') renderMailList();
+}
+
+async function scartaMailCompose() {
+  if (MailNuova.bozza && await scartaMailBozza(MailNuova.bozza)) closeModal('mail-modal');
 }
 
 function openMailCompose(bozza = null) {
@@ -1206,7 +1304,7 @@ function openMailCompose(bozza = null) {
   modal.innerHTML = `
     <div class="modal mail-dialog mail-compose" role="dialog" aria-modal="true" aria-labelledby="mc-title">
       <div class="modal-header">
-        <h2 id="mc-title">${bozza?.id ? 'Bozza da inviare' : 'Nuova mail'}</h2>
+        <h2 id="mc-title">${bozza?.id ? 'Bozza' : 'Nuova mail'}</h2>
         <button class="btn-icon" onclick="closeModal('mail-modal')" aria-label="Chiudi">${Icons.x()}</button>
       </div>
       <form class="modal-body mail-form" onsubmit="event.preventDefault();sendMailCompose()">
@@ -1233,7 +1331,9 @@ function openMailCompose(bozza = null) {
           <div id="mc-firma-img">${mailFirmaImmagineNota(MailNuova.casella)}</div></div>
         ${mailAllegatiHtml('nuova')}
         <div class="mail-form-actions">
+          ${bozza?.id ? `<button type="button" class="btn btn-ghost" onclick="scartaMailCompose()">Scarta bozza</button>` : ''}
           <button type="button" class="btn btn-secondary" onclick="closeModal('mail-modal')">Annulla</button>
+          <button type="button" class="btn btn-secondary" onclick="saveMailCompose(this)">Salva bozza</button>
           <button type="submit" class="btn btn-primary" id="mc-send">${Icons.reply(14)} Invia</button>
         </div>
       </form>
@@ -1352,7 +1452,7 @@ async function sendMailCompose() {
     showToast(data.copia_in_inviata !== false ? 'Mail inviata' : 'Mail inviata (copia in Inviata non riuscita)');
     if (mailVisibile()) { await MailBox.loadLista().catch(() => {}); renderMailList(); }
     if (MailNuova.richiesta && typeof loadRichiesteDati === 'function') loadRichiesteDati();
-    if (MailNuova.bozza) await MailBozze.load();
+    if (MailNuova.bozza) { await MailBozze.load(); if (MailBox.vista === 'bozze') renderMailList(); }
     // Chi ha aperto la mail già compilata (es. una pratica di Resi e reclami) si aggiorna
     const dopo = MailBox.dopoInvioPronto;
     MailBox.dopoInvioPronto = null;

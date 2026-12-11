@@ -17,9 +17,10 @@
 .mail-list-pane, .mail-read-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 
 .mail-list-head { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-bottom: 1px solid var(--border-light); }
-.mail-list-head .segmented { flex-wrap: wrap; }
-.mail-list-head .segmented { gap: 4px; }
-.mail-list-head .segmented button { font-size: 0.78rem; padding-left: 10px; padding-right: 10px; }
+/* Sei schede su una riga: se non ci stanno scorrono di lato */
+.mail-list-head .segmented { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 1px; }
+.mail-list-head .segmented::-webkit-scrollbar { display: none; }
+.mail-list-head .segmented button { flex: none; white-space: nowrap; font-size: 0.72rem; padding-left: 6px; padding-right: 6px; }
 .mail-search { width: 100%; }
 .mail-search input { width: 100%; }
 
@@ -330,3 +331,5 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 .mail-bozza-apri:hover { background: var(--fill-hover); }
 .mail-bozza-apri span, .mail-bozza-apri small { font-size: 0.78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .mail-bozze-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent, #c8302a); color: #fff; font-size: 0.7rem; }
+.mail-list-head [data-vista] .mail-bozze-n { margin-left: 3px; min-width: 15px; height: 15px; padding: 0 4px; font-size: 0.66rem; }
+.mail-bozze-n[hidden] { display: none; }

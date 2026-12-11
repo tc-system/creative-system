@@ -346,7 +346,6 @@ function renderHeader() {
     ? `<button class="btn btn-secondary" onclick="openMailFirme()">${Icons.edit(15)} <span class="new-order-btn-text">Firme</span></button>
        ${TCAuth.isAdmin() ? `<button class="btn btn-secondary" onclick="openMailTags()">${Icons.tag(15)} <span class="new-order-btn-text">Tag</span></button>
        <button class="btn btn-secondary" onclick="openMailTemplates()">${Icons.copy(15)} <span class="new-order-btn-text">Modelli</span></button>` : ''}
-       ${window.MailBozze?.lista.length ? `<button class="btn btn-secondary" onclick="openMailBozze()">${Icons.mail(15)} <span class="new-order-btn-text">Bozze</span> <b class="mail-bozze-n">${MailBozze.lista.length}</b></button>` : ''}
        <button class="btn btn-primary" onclick="openMailCompose()">${Icons.plus()} <span class="new-order-btn-text">Nuova mail</span></button>`
     : Nav.current === 'ordini'
     ? `<button class="btn btn-secondary ordini-bozze-btn ${AppState.view === 'bozze' ? 'active' : ''}" aria-pressed="${AppState.view === 'bozze'}" onclick="setOrdiniBozze()"
