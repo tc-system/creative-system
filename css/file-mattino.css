@@ -3,6 +3,8 @@
 .fm-giorno { padding: 20px 22px; }
 .fm-giorno h2 { font-size: 1.05rem; margin-bottom: 10px; }
 .fm-giorno h3 { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); margin: 16px 0 6px; }
+.fm-negozi { margin: 18px 0 4px; }
+.fm-negozio { margin-top: 10px; padding: 6px 16px; border-radius: 16px; background: var(--fill-hover); }
 .fm-lista { list-style: none; margin: 0; padding: 0; }
 .fm-file { display: grid; grid-template-columns: minmax(160px, 1fr) auto auto; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid var(--border); }
 .fm-lista .fm-file:first-child { border-top: 0; }

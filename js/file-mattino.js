@@ -13,7 +13,10 @@
  * sola: le copie di ogni pagina arrivano dallo script del mattino in "<nome>.copie.json" e si leggono qui.
  */
 
-const FileMattino = { giorni: null, errore: null, carica: null, stampe: {} };
+const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {} };
+// Una scheda per negozio, in quest'ordine; il negozio si riconosce dall'inizio del nome del file o della cartella
+const FM_NEGOZI = [['ciucciami', 'Ciucciami'], ['bienjugado', 'Bienjugado'], ['boxfactorylab', 'Box Factory Lab'], ['asteroidi', 'Asteroidi']];
+const fmNegozioDi = (nome) => (FM_NEGOZI.find(([, n]) => nome.startsWith(n)) || [null])[0];
 // DDT: il vecchio "DDT.pdf" unico e, dal 2026-12-11, quelli divisi ("Ciucciami - 6373-6390 DDT.pdf",
 // "DDT ordini con problemi.pdf", "Ciucciami - DDT altri ordini.pdf")
 const fmDaStampare = (nome) => /(^|\s)DDT(\s|\.pdf$)/.test(nome);
@@ -205,14 +208,34 @@ function renderFileMattino() {
     root.innerHTML = `<div class="glass-card empty-state"><h2>Nessun file</h2><p>I file compaiono qui dopo il giro del mattino.</p></div>`;
     return;
   }
-  root.innerHTML = `<div class="fm-giorni">${giorni.map(g => `
+  root.innerHTML = `<div class="fm-giorni">${giorni.map(fmRenderGiorno).join('')}</div>`;
+}
+
+// In cima i file di tutti i negozi (DDT ordini con problemi), sotto una scheda per negozio
+function fmRenderGiorno(g) {
+  const lista = (file) => `<ul class="fm-lista">${file.map(fmRigaFile).join('')}</ul>`;
+  const cartelle = (gruppi) => gruppi.map(s => `<h3>${escapeHtml(s.nome)}</h3>${lista(s.file)}`).join('');
+  const comuni = g.file.filter(f => !fmNegozioDi(f.nome));
+  const negozi = FM_NEGOZI.map(([id, nome]) => ({ id, nome, file: g.file.filter(f => fmNegozioDi(f.nome) === id),
+    gruppi: g.gruppi.filter(s => fmNegozioDi(s.nome) === id) })).filter(n => n.file.length || n.gruppi.length);
+  const altre = g.gruppi.filter(s => !fmNegozioDi(s.nome));
+  const scelto = negozi.find(n => n.id === FileMattino.negozio[g.giorno]) || negozi[0];
+  return `
     <section class="glass-card fm-giorno" aria-labelledby="fm-${g.giorno}">
       <h2 id="fm-${g.giorno}">${fmGiorno(g.giorno)}</h2>
-      ${g.file.length ? `<ul class="fm-lista">${g.file.map(fmRigaFile).join('')}</ul>` : ''}
-      ${g.gruppi.map(s => `
-        <h3>${escapeHtml(s.nome)}</h3>
-        <ul class="fm-lista">${s.file.map(fmRigaFile).join('')}</ul>`).join('')}
-    </section>`).join('')}</div>`;
+      ${comuni.length ? lista(comuni) : ''}${cartelle(altre)}
+      ${scelto ? `
+        <div class="segmented fm-negozi" role="tablist" aria-label="Negozi">
+          ${negozi.map(n => `<button type="button" role="tab" aria-selected="${n === scelto}" class="${n === scelto ? 'active' : ''}"
+            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')">${escapeHtml(n.nome)}</button>`).join('')}
+        </div>
+        <div class="fm-negozio" role="tabpanel">${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}</div>` : ''}
+    </section>`;
+}
+
+function fmScegliNegozio(giorno, id) {
+  FileMattino.negozio[giorno] = id;
+  renderFileMattino();
 }
 
 async function fmScarica(btn) {
