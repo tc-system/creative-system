@@ -180,6 +180,8 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 }
 .mail-ordine:hover { background: var(--fill-hover); }
 .mail-ordine strong { font-size: 0.8rem; }
+.mail-ordine strong a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.mail-ordine strong a:hover { color: var(--accent-ink, var(--brand-gold)); }
 .mail-ordine span { font-size: 0.72rem; color: var(--text-muted); }
 .mail-ordine.is-on { border-color: var(--accent-ink, var(--brand-gold)); background: var(--accent-soft, var(--fill-hover)); }
 
