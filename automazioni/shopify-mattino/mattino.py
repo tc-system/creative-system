@@ -888,21 +888,38 @@ NUMERO_CORPO = 11            # punti: circa 3 mm di altezza delle cifre
 NUMERO_DAL_FONDO = 0.6 * cm  # dal bordo basso del calzino alla base delle cifre
 
 
-def colore_numero(f, cache):
+def colori_numero(im):
     """Nero sugli sfondi chiari, bianco su quelli scuri: per ogni punto dove va un numero (fondo e metà pagina, a sinistra e a destra)."""
+    w, h = im.size
+    fondo = Image.new('RGBA', im.size, 'white')
+    fondo.alpha_composite(im.convert('RGBA'))
+    g = fondo.convert('L')
+    alto = int(h * 2.2 / 43)   # la fascia del numero e poco più
+    colori = {}
+    for x0 in (0, w // 2):
+        for nome, y0 in (('fondo', h - alto), ('meta_su', h // 2 - alto), ('meta_giu', h // 2)):
+            media = sum(g.crop((x0 + w // 8, y0, x0 + w * 3 // 8, y0 + alto)).getdata()) / (w // 4 * alto)
+            colori[(x0 > 0, nome)] = (0, 0, 0) if media >= 110 else (1, 1, 1)
+    return colori
+
+
+def colore_numero(f, cache):
     if f not in cache:
         with Image.open(f) as im:
-            w, h = im.size
-            fondo = Image.new('RGBA', im.size, 'white')
-            fondo.alpha_composite(im.convert('RGBA'))
-            g = fondo.convert('L')
-            alto = int(h * 2.2 / 43)   # la fascia del numero e poco più
-            cache[f] = {}
-            for x0 in (0, w // 2):
-                for nome, y0 in (('fondo', h - alto), ('meta_su', h // 2 - alto), ('meta_giu', h // 2)):
-                    media = sum(g.crop((x0 + w // 8, y0, x0 + w * 3 // 8, y0 + alto)).getdata()) / (w // 4 * alto)
-                    cache[f][(x0 > 0, nome)] = (0, 0, 0) if media >= 110 else (1, 1, 1)
+            cache[f] = colori_numero(im)
     return cache[f]
+
+
+def disegna_numeri(c, numero, sotto, col):
+    """I numeri di una pagina: in fondo ai due calzini del paio, o al centro per due calzini corti (il secondo capovolto)."""
+    W, H = PAGINA_STAMPA
+    for destra in (False, True):
+        x = W * (0.75 if destra else 0.25)
+        if sotto is None:
+            disegna_numero(c, x, NUMERO_DAL_FONDO, numero, col[(destra, 'fondo')])
+        else:   # i fondi dei due calzini si toccano a metà pagina
+            disegna_numero(c, x, H / 2 + NUMERO_DAL_FONDO, numero, col[(destra, 'meta_su')])
+            disegna_numero(c, W - x, H / 2 - NUMERO_DAL_FONDO, sotto, col[(not destra, 'meta_giu')], capovolto=True)
 
 
 def disegna_numero(c, x, y, testo, colore, capovolto=False):
@@ -927,14 +944,7 @@ def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
     for f, numero, sotto in pagine:
         c.setPageSize(PAGINA_STAMPA)
         c.drawImage(str(f), 0, 0, W, H, mask='auto')
-        col = colore_numero(f, colori)
-        for destra in (False, True):
-            x = W * (0.75 if destra else 0.25)
-            if sotto is None:
-                disegna_numero(c, x, NUMERO_DAL_FONDO, numero, col[(destra, 'fondo')])
-            else:   # due calzini corti: il primo sopra, il secondo capovolto sotto; i fondi si toccano a metà pagina
-                disegna_numero(c, x, H / 2 + NUMERO_DAL_FONDO, numero, col[(destra, 'meta_su')])
-                disegna_numero(c, W - x, H / 2 - NUMERO_DAL_FONDO, sotto, col[(not destra, 'meta_giu')], capovolto=True)
+        disegna_numeri(c, numero, sotto, colore_numero(f, colori))
         c.showPage()
     c.save()
     if profilo:
