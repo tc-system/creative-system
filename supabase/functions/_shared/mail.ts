@@ -65,8 +65,10 @@ export function senzaTcFactory(testo: string, negozio: string): string {
     .join('\n');
 }
 
-// Link nel testo cliccabili (tracking, siti): sul testo già escapato, senza la punteggiatura finale
-const conLink = (h: string) => h.replace(/\bhttps?:\/\/[^\s<]+/gi, (u) => {
+// Link nel testo cliccabili (tracking, siti): sul testo già escapato, senza la punteggiatura finale.
+// Un codice di spedizione con il suo link sulla riga sotto diventa un solo link sul codice (LU660944572 → pagina del tracking)
+const conLink = (h: string) => h.replace(/\b([A-Z]{1,4}\d{6,}|\d{10,})[ \t]*\n[ \t]*(https?:\/\/[^\s<]+)(?=[ \t]*(?:\n|$))|\bhttps?:\/\/[^\s<]+/g, (u, codice?: string, link?: string) => {
+  if (codice && link) return `<a href="${link}" style="color:#1a5fb4">${codice}</a>`;
   const fine = u.match(/[.,;:!?)]+$/)?.[0] || '';
   const url = fine ? u.slice(0, -fine.length) : u;
   return `<a href="${url}" style="color:#1a5fb4">${url}</a>${fine}`;
