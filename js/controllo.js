@@ -3777,29 +3777,20 @@ function ordRigaConVia(riga1, via) {
   return nuova === riga1.trim() ? null : nuova;
 }
 
-// Clic su "Forse Via …": la via suggerita dalle mappe va nell'ordine su Shopify
-async function ordineCambiaVia(id) {
+// Clic su "Forse Via …": finestra unica (js/cambia-indirizzo.js) con a destra la via suggerita
+// dalle mappe già messa al posto di quella di Shopify; gli altri campi si possono correggere insieme
+function ordineCambiaVia(id) {
   const o = ctrlOrdiniVisti.get(id);
   const v = ShopLinks.verifiche.get(id);
   if (!o || v?.esito !== 'simile') return;
-  // La riga 1 su Shopify: la via, senza la riga 2 (che in o.indirizzo.via è attaccata dopo una virgola)
-  const riga1 = String(o.indirizzo?.via || '');
-  const nuova = ordRigaConVia(riga1, v.suggerimento);
-  if (!nuova) { uiAlert('Non riesco a costruire il nuovo indirizzo: cambialo a mano su Shopify.'); return; }
-  if (!(await uiConfirm(`Ordine ${o.numero}: cambiare l'indirizzo su Shopify?\n\nPrima: ${riga1}\n\nDopo: ${nuova}`, { title: 'Cambia la via', ok: 'Cambia su Shopify' }))) return;
-  try {
-    const { data, error } = await supabaseClient.functions.invoke('ordini-dati', { body: { azione: 'cambia-via', ordine_id: id, nuova } });
-    if (error) {
-      const dett = await error.context?.json?.().catch(() => null);
-      throw new Error(dett?.error || error.message || 'Cambio non riuscito');
-    }
-    if (!data?.success) throw new Error(data?.error || 'Cambio non riuscito');
-    // Funzione ordini-dati non ancora aggiornata: ha fatto il suo giro normale, l'indirizzo non è cambiato
-    if (!data.dopo || !data.indirizzo) throw new Error('Cambio non disponibile: va pubblicata la funzione ordini-dati');
-    o.indirizzo = data.indirizzo;
-    showToast(`Indirizzo cambiato su Shopify: ${data.dopo}`);
-    await loadRichiesteDati(true);
-  } catch (e) { showToast(e.message, 'error'); }
+  apriCambiaIndirizzo({
+    ordineId: id, numero: o.numero, fonte: 'verifica',
+    nuovo: (att) => ({ via: ordRigaConVia(att.via, v.suggerimento) || att.via }),
+    onFatto: async (data) => {
+      if (data.indirizzo) o.indirizzo = data.indirizzo;
+      await loadRichiesteDati(true);
+    },
+  });
 }
 
 // Ordini mostrati, per ritrovarli dai clic (mail, storico)
