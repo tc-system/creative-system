@@ -5,10 +5,14 @@
 //     tutti i controlli di indirizzoDaMail; l'ordine già stampato resta a una persona
 //   • analisi.indirizzo_stato = 'approvato': l'ha chiesto una persona, anche su ordine già stampato
 // In entrambi i casi l'ordine dev'essere ancora da evadere nel momento della modifica.
+// Dopo il cambio nasce il task "Conferma al cliente" (sql/conferma-indirizzo.sql). Se il cambio l'ha
+// deciso il cervello, la conferma parte subito da sola; resta a una persona se non c'è la bozza
+// (lingua diversa dall'italiano) o se l'ordine era già stampato (DDT e fogli da sostituire).
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
 import { haCivico, righeIndirizzo, soloCivico } from '../_shared/ordini-dati.ts';
+import { inviaRisposta } from '../_shared/mail.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -140,6 +144,7 @@ export async function applicaIndirizzi(db: SupabaseClient) {
         await salva({ indirizzo_stato: 'fermato', dubbi: `Indirizzo NON cambiato in automatico: ${blocco}.` });
       } else {
         await salva({ indirizzo_stato: 'applicato' }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS' });
+        if (t.analisi.indirizzo_stato === 'da_applicare') await confermaDaSola(db, t.id);
       }
     } catch (e) {
       const motivo = `Cambio indirizzo non riuscito: ${e instanceof Error ? e.message : e}`;
@@ -147,5 +152,27 @@ export async function applicaIndirizzi(db: SupabaseClient) {
       await salva({ indirizzo_stato: 'errore', dubbi: motivo.slice(0, 300) });
       await db.rpc('_tc_automazione_fallita', { p_id: t.id, p_motivo: motivo });
     }
+  }
+}
+
+// Conferma al cliente inviata subito, nella stessa conversazione della sua mail
+async function confermaDaSola(db: SupabaseClient, taskId: string) {
+  const { data: c } = await db.from('tasks').select('id, mail_id, bozza_risposta, descrizione, analisi, stato, risposta_inviata_at')
+    .eq('fonte_rif->>conferma_di', taskId).maybeSingle();
+  if (!c || !(c.bozza_risposta || '').trim() || c.risposta_inviata_at || ['completato', 'non_completato'].includes(c.stato)) return;
+  if (/già stampato/i.test(c.descrizione || '')) return;
+  const { data: mail } = await db.from('mail_messaggi').select('*').eq('id', c.mail_id).maybeSingle();
+  const { data: casella } = mail ? await db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle() : { data: null };
+  if (!mail || !casella) return;
+  try {
+    await inviaRisposta(db, casella, mail, c.bozza_risposta.trim());
+    await db.from('tasks').update({
+      stato: 'completato', motivo: 'Conferma inviata in automatico dopo il cambio su Shopify',
+      risposta_inviata_at: new Date().toISOString(), analisi: { ...c.analisi, automatica: true },
+    }).eq('id', c.id);
+  } catch (e) {
+    const msg = `Conferma automatica non inviata: ${e instanceof Error ? e.message : e}`;
+    console.error('Conferma indirizzo', c.id, msg);
+    await db.from('tasks').update({ analisi: { ...c.analisi, dubbi: msg.slice(0, 300) } }).eq('id', c.id);
   }
 }
