@@ -244,6 +244,7 @@ function renderOrderList() {
   const nArchived = ordiniArchivio().length;
   if (typeof TrackingOrdini !== 'undefined') { TrackingOrdini.controlla(); TrackingOrdini.caricaStati(); }
   if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
+  if (typeof Fatt !== 'undefined' && !Fatt.caricato) Fatt.carica();
 
   let source = AppState.view === 'archived' ? ordiniArchivio() : AppState.view === 'bozze' ? ordiniBozze() : ordiniAttivi();
 
@@ -1701,22 +1702,8 @@ function renderOrderDetail() {
       ${order.createdBy ? riga('Inserito da', `${escapeHtml(order.createdBy)}${order.created_at ? ` <small class="od-muted">· ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : ''}`) : ''}
     </section>`;
 
-  // Pagamento: importo, acconto, saldo; fattura ed € si cliccano
-  const importo = parseFloat(order.importo) || 0;
-  const acconto = parseFloat(order.orderModule?.acconto) || 0;
-  const pagato = !!order.paymentDone, fatt = !!order.invoiceConfirmed;
-  const saldo = pagato ? 0 : Math.max(0, importo - acconto);
-  const soldiCard = `
-    <section class="of-card of-tono-soldi">
-      <h3 class="of-card-title">Pagamento</h3>
-      ${riga('Importo', importo ? euro(importo) : '—')}
-      ${acconto ? riga('Acconto', euro(acconto)) : ''}
-      <div class="od-saldo ${pagato ? 'pagato' : saldo > 0 ? 'dovuto' : ''}"><span>${pagato ? 'Pagato' : 'Da incassare'}</span><strong>${pagato ? euro(importo) : euro(saldo)}</strong></div>
-      <div class="od-tasti">
-        <button type="button" class="od-tasto ${pagato ? 'on' : ''}" aria-pressed="${pagato}" onclick="odAzione('${id}', () => togglePayment('${id}', ${!pagato}))">€ ${pagato ? 'Pagato' : 'Segna pagato'}</button>
-        <button type="button" class="od-tasto ${fatt ? 'on' : ''}" aria-pressed="${fatt}" onclick="odAzione('${id}', () => toggleInvoiceConfirmed('${id}', ${!fatt}))">🧾 ${fatt ? 'Fatturato' : 'Fattura'}</button>
-      </div>
-    </section>`;
+  // Fattura e incassi: società, numero, totale, incassi (js/fatturazione.js)
+  const soldiCard = Fatt.cardHtml(order);
 
   // Lavorazioni scelte e avanzamento (stessi pulsanti della lista)
   const lavNomi = (kind) => (order.orderModule?.[kind === 'interne' ? 'lavInterne' : 'lavEsterne'] || [])
@@ -3419,6 +3406,8 @@ function renderSettingsDialog() {
             ${pulsantiSettingsHtml()}
           </div>
         </div>
+
+        ${typeof fattSettingsHtml === 'function' ? fattSettingsHtml() : ''}
 
         <div class="settings-block ${settingsOpen('dtf')}">
           ${settingsHead('dtf', `${Icons.printer(14)} DTF`)}

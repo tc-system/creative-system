@@ -13,7 +13,7 @@
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { inviaNuova } from '../_shared/mail.ts';
+import { inviaNuova, inviaRisposta } from '../_shared/mail.ts';
 import { ripartitaDopo, storicoGiacenza, svincoliFatti } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { SNC } from '../_shared/ordini-dati.ts';
@@ -421,6 +421,73 @@ async function chiudiTaskMail(db: SupabaseClient, s: Row, esito: Row, eventi: Ev
   return chiusi;
 }
 
+// ── Ordine partito dopo la domanda «dov'è l'ordine?» ──
+// Il cliente ha chiesto dell'ordine quando non era ancora spedito (il cervello l'ha lasciato a una persona).
+// Se intanto l'ordine è partito ed è in viaggio, la risposta col tracking parte da sola: stesso testo del cervello,
+// codice cliccabile (il link va sulla riga sotto, mail.ts lo mette sul codice). Solo se nessuno ha ancora risposto.
+const MAX_AUTOMATICHE_GIORNO = 40;   // lo stesso freno del cervello
+const GIORNI_DOMANDA = 14;           // domande più vecchie: meglio una persona
+function linkTracking(t: Row): string | null {
+  if (t.url) return t.url;
+  const n = String(t.numero || '').trim();
+  if (!/^[A-Z]{2}\d+$/.test(n) || (t.corriere && !/gls/i.test(t.corriere))) return null;
+  return `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${n.slice(2)}&locpartenza=${n.slice(0, 2)}`;
+}
+async function rispondiPartito(db: SupabaseClient, s: Row) {
+  const { data: aperti } = await db.from('tasks').select('id, tipo_id, created_at, analisi, mail_id, bozza_risposta, lavorato_sec')
+    .eq('fonte', 'mail').not('stato', 'in', '(completato,non_completato)').is('risposta_inviata_at', null)
+    .eq('analisi->>categoria', 'stato_ordine').gte('created_at', new Date(Date.now() - GIORNI_DOMANDA * 86_400_000).toISOString())
+    .contains('analisi', { ordini: [{ negozio: s.store_id, numero: s.numero_ordine, verificato: true }] });
+  if (!aperti?.length) return 0;
+  const { data: ordine } = await db.from('shopify_orders').select('tracking').eq('id', s.ordine_id).maybeSingle();
+  const tr = (ordine?.tracking || []).find((t: Row) => t.numero === s.tracking) || { numero: s.tracking };
+  const url = linkTracking(tr);
+  let inviate = 0;
+  for (const t of aperti) {
+    const a = t.analisi || {};
+    // Una sola domanda semplice: un solo ordine del mittente, in italiano, niente modifiche, rimborsi o pratiche, nessuno ci ha lavorato
+    if ((a.ordini || []).filter((o: Row) => o.verificato).length !== 1 || (a.lingua && a.lingua !== 'it')) continue;
+    if ((a.modifica && a.modifica !== 'nessuna') || a.rimborso || a.pratica || a.automatica || (t.lavorato_sec || 0) > 0 || !t.mail_id) continue;
+    const { data: tipo } = await db.from('task_tipi').select('autonomia, chiude_con_risposta').eq('id', t.tipo_id).maybeSingle();
+    if (tipo?.autonomia !== 'automatico') continue;
+    const { data: mail } = await db.from('mail_messaggi').select('id, casella_id, da_email, da_nome, oggetto, message_id, riferimenti, ricevuto_at').eq('id', t.mail_id).maybeSingle();
+    if (!mail?.da_email) continue;
+    // Spedito dopo la domanda: era quello il motivo per cui il cervello non aveva risposto
+    if (tr.at && mail.ricevuto_at && new Date(tr.at) < new Date(mail.ricevuto_at)) continue;
+    const ieri = new Date(Date.now() - 86_400_000).toISOString();
+    const [risposte, oggi, { data: casella }] = await Promise.all([
+      db.from('mail_messaggi').select('id', { count: 'exact', head: true }).eq('direzione', 'out').ilike('a', `%${mail.da_email.replace(/[%_]/g, '\\$&')}%`).gte('ricevuto_at', mail.ricevuto_at),
+      db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true').gte('created_at', ieri),
+      db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle(),
+    ]);
+    if ((risposte.count ?? 1) > 0 || (oggi.count ?? MAX_AUTOMATICHE_GIORNO) >= MAX_AUTOMATICHE_GIORNO || !casella) continue;
+
+    // Il registro del cervello: «Ciao Nome,» col tu, altrimenti «Buongiorno,» col lei
+    const prima = String(t.bozza_risposta || '').trim().split('\n')[0].trim();
+    const tu = /^ciao\b/i.test(prima);
+    const saluto = tu ? (prima.length <= 40 && prima.endsWith(',') ? prima : 'Ciao,') : 'Buongiorno,';
+    const testo = `${saluto}\nl'ordine è in viaggio, ${tu ? 'puoi' : 'può'} seguire la spedizione qua: ${s.tracking}${url ? `\n${url}` : ''}`;
+
+    // Prima si prenota il task (un altro giro non lo manda di nuovo), poi la mail
+    const adesso = new Date().toISOString();
+    const { data: preso } = await db.from('tasks').update({ risposta_inviata_at: adesso }).eq('id', t.id).is('risposta_inviata_at', null).select('id').maybeSingle();
+    if (!preso) continue;
+    try {
+      await inviaRisposta(db, casella, mail, testo);
+      await db.from('tasks').update({
+        stato: tipo.chiude_con_risposta === false ? undefined : 'completato', bozza_risposta: testo,
+        motivo: `Risposta automatica: l'ordine ${s.numero_ordine} è partito (${s.tracking})`,
+        analisi: { ...a, dubbi: '', automatica: true, risposta_partenza: adesso },
+      }).eq('id', t.id);
+      inviate++;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await db.from('tasks').update({ risposta_inviata_at: null, analisi: { ...a, dubbi: `${a.dubbi || ''} Invio automatico col tracking non riuscito: ${msg}`.trim().slice(0, 400) } }).eq('id', t.id);
+    }
+  }
+  return inviate;
+}
+
 // ── Tutte le spedizioni del conto GLS (labelservice ListSpedPeriod), anche senza ordine Shopify ──
 const CONTI_GLS: Record<string, string> = { '2067': 'GLS_TCFACTORY', '5456': 'GLS_BIENJUGADO' };
 const ESTERNE_GIORNI = 30;
@@ -508,6 +575,7 @@ Deno.serve(async (req) => {
   const fine = Date.now() + TIME_BUDGET_MS;
   const conteggio: Record<string, number> = {};
   const avvisi: Row[] = [];
+  let partiti = 0;
   for (const s of (lista || []) as Row[]) {
     if (Date.now() > fine) break;
     let eventi: Evento[] | null = null, cli: string | null = null, dest: Row | null = null;
@@ -528,6 +596,7 @@ Deno.serve(async (req) => {
     const { data: avviso } = await db.from('spedizioni_tracking').select('avviso_cliente_at, avviso_cliente_esito, svincolata_at, svincolo_tipo').eq('ordine_id', s.ordine_id).maybeSingle();
     await aggiornaTask(db, s, esito, eventi, tipo?.id || null, avviso, dest);
     await chiudiTaskMail(db, s, esito, eventi).catch(e => console.error('Chiusura task mail', s.numero_ordine, e));
+    if (esito.stato === 'in_viaggio') partiti += await rispondiPartito(db, s).catch(e => { console.error('Risposta ordine partito', s.numero_ordine, e); return 0; });
     conteggio[esito.stato] = (conteggio[esito.stato] || 0) + 1;
     await new Promise(r => setTimeout(r, PAUSA_MS));
   }
@@ -546,5 +615,5 @@ Deno.serve(async (req) => {
       output: avvisi.map(a => `${a.ordine} (${a.negozio}) · ${a.problema} · ${a.a} · ${a.esito}${a.errore ? `: ${a.errore}` : ''}`).join('\n'),
     });
   }
-  return reply({ success: true, conteggio, avvisi: avvisi.length, esterne, esterne_controllate: esterneControllate });
+  return reply({ success: true, conteggio, avvisi: avvisi.length, risposte_partiti: partiti, esterne, esterne_controllate: esterneControllate });
 });

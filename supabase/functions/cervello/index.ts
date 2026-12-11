@@ -23,6 +23,7 @@ import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts'
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
+import { correzioneGls, mandaCorrezioneGls, GLS_MAIL } from './gls-correzione.ts';
 
 const PER_GIRO = 6;              // mail per giro, elaborate in parallelo
 const MAX_TENTATIVI = 3;         // poi la mail diventa comunque un task, senza bozza
@@ -170,6 +171,7 @@ Regole della bozza:
 - Spedizione "Express": se il cliente dice di aver pagato la spedizione Express (o veloce, rapida, prioritaria) e chiede perché l'ordine non è ancora partito o quando arriva, spiegagli con gentilezza che la spedizione Express con GLS è l'unica che offriamo, per tutti gli ordini: riguarda solo il viaggio del pacco dopo la partenza (consegna in 24/48 ore lavorative) e non accorcia i tempi di preparazione dell'ordine. Poi dai lo stato dell'ordine come sempre (quando parte secondo i tempi del negozio, quando arriva indicativamente). Non scusarti come se fosse un errore e non promettere di anticipare la partenza.
 - Gli ordini segnati "non verificato" hanno un'email diversa dal mittente: puoi dire lo stato generale dell'ordine, ma non citare indirizzi, articoli o tracking; se serve altro, chiedi di scrivere dall'email usata per l'ordine.
 - Non promettere rimborsi, sconti o cambi: quelli li decide l'operatore. Scrivi che la richiesta è stata presa in carico.
+- Se il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (stato "in_viaggio", senza problema), compila comunque modifica "indirizzo", ordine_modifica e nuovo_indirizzo: la correzione a GLS la manda il gestionale da solo, subito, alla sede di partenza. Nella bozza scrivi che abbiamo segnalato a GLS l'indirizzo corretto e che la correzione la fa il corriere durante il viaggio, col tracking; non mettere in "dubbi" il contatto con GLS.
 - Se la spedizione ha stato "svincolata", le istruzioni a GLS le abbiamo già date (il giorno in "svincolata_il"): NON scrivere che il pacco è in giacenza o in attesa di istruzioni, NON scrivere che le mandiamo ora o di nuovo, non compilare "svincolo" e non proporre il ritiro in sede. Scrivi che abbiamo già dato a GLS le istruzioni per la consegna e che il deposito rimetterà in consegna il pacco nei prossimi giorni lavorativi, senza date precise; se il cliente indica un telefono o un indirizzo nuovo, mettilo in "dubbi" per l'operatore.
 - Se la spedizione ha stato "ferma_dopo_svincolo", le istruzioni a GLS le abbiamo già date (vedi "svincoli_gia_fatti" e "storico") e il corriere non è riuscito di nuovo a consegnare: NON compilare "svincolo" e non scrivere che mandiamo nuove istruzioni. Scrivi con chiarezza cosa è successo (date dei tentativi falliti, con la causa se GLS la indica) e che lo chiameremo noi al telefono per capire insieme come fargli arrivare il pacco; se non abbiamo il suo numero, chiediglielo. Non scrivere che il pacco è "in giacenza in attesa di istruzioni" come fosse la prima volta.
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
@@ -476,7 +478,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
 
   // Stato vero della spedizione dallo storico GLS: lo stato di Shopify spesso non si aggiorna
   const { data: tracciate } = ordini.length
-    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, indirizzo').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
   // Già svincolata: GLS ripete "in giacenza, attesa istruzioni" finché il deposito non rimette in
   // consegna il pacco, ma le istruzioni sono date. Non è più ferma e non va proposto un altro svincolo.
@@ -598,6 +600,17 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       a.priorita = 'urgente';
       a.titolo = `SVINCOLO DA MANDARE · ${a.titolo}`;
     }
+    // Pacco già in viaggio con l'indirizzo sbagliato: la correzione a GLS parte subito, la risposta resta a una persona
+    const cg = correzioneGls(a, mail, mittente, ordini, tracciate || []);
+    const gls: Row = cg?.ok ? await mandaCorrezioneGls(db, casella, cg) : {};
+    if (gls.gls_correzione?.inviata_at || gls.gls_correzione?.gia_mandata) {
+      const quando = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      a.note = `${gls.gls_correzione.gia_mandata ? `Correzione dell'indirizzo già mandata a GLS per ${gls.gls_correzione.tracking}.` : `Correzione dell'indirizzo mandata a GLS (${GLS_MAIL}) il ${quando}: la trovi nelle Inviate.`} ${a.note || ''}`.trim();
+      a.titolo = `GLS AVVISATA · ${a.titolo}`;
+    } else if ((cg && !cg.ok) || gls.gls_correzione?.errore) {
+      const motivo = cg && !cg.ok ? cg.motivo : gls.gls_correzione.errore;
+      a.dubbi = `Correzione a GLS NON mandata in automatico (${motivo}): scrivi tu a GLS prima di inviare la bozza. ${a.dubbi || ''}`.trim();
+    }
     const riferimenti = ordini.map(o => ({ negozio: o.store_id, numero: o.numero, verificato: delMittente(o, mittente), ...(o.trovato_con ? { trovato_con: o.trovato_con } : {}) }));
     const taskId = await creaTask(db, evento, mail, storeId, tipi, {
       tipo: TIPI[a.categoria] || TIPI.altro,
@@ -611,6 +624,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         ...(a.chiede_rimborso ? { rimborso: true } : {}),
         ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
         ...indirizzoDaMail(a, mail, mittente, ordini),
+        ...gls,
         ...sv,
         ...(daChiamare.length ? {
           chiamare_cliente: daChiamare.map(d => ({ ...d, ordine: ordini.find(o => o.id === d.ordine_id)?.numero || null })),
