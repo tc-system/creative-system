@@ -15,7 +15,8 @@
 //      Corregge anche le mail col dominio scritto male (iclou.com → icloud.com), anche su ordini già spediti
 //
 // Con { azione: 'leggi-indirizzo', ordine_id } (un admin dalla sezione Mail): l'indirizzo di spedizione com'è ora su Shopify.
-// Con { azione: 'cambia-indirizzo', ordine_id, via, presso?, cap?, citta?, provincia?, telefono? } (un admin dalla sezione Mail): l'indirizzo dato dal cliente.
+// Con { azione: 'cambia-indirizzo', ordine_id, via, presso?, cap?, citta?, provincia?, telefono?, fonte? } (un admin dalla sezione Mail o,
+// con fonte 'verifica', dalla scheda Shop sulla via suggerita dalle mappe): tutto l'indirizzo in un colpo.
 // Con { azione: 'cambia-via', ordine_id, nuova } (un admin dalla scheda Shop): mette su Shopify la via suggerita
 // dalle mappe, rilegge l'ordine da Shopify e risponde con l'indirizzo com'è lì dopo il cambio.
 //
@@ -302,8 +303,15 @@ async function cambiaIndirizzo(db: SupabaseClient, body: Row) {
     ...(cap ? { cap: dopo.zip, citta: dopo.city, provincia: dopo.provinceCode || o.indirizzo?.provincia } : {}) };
   await db.from('shopify_orders').update({ indirizzo, ...(telefono ? { telefono: dopo.phone || telefono } : {}) }).eq('id', o.id);
   const riga = (x: Row) => `${[x.address1, x.address2].filter(Boolean).join(', ')}, ${x.zip} ${x.city}${x.phone ? ` · tel ${x.phone}` : ''}`;
+  // Dalla scheda Shop (via suggerita dalle mappe): come cambia-via, tag sull'ordine e riscontro chiuso
+  const daVerifica = body.fonte === 'verifica';
+  if (daVerifica) {
+    await shopify(store, token, TAG, { id: o.shopify_id, tags: ['indirizzo-corretto'] }).catch(() => null);
+    await db.from('ordini_verifiche').update({ esito: 'corretta', prima: a.address1, dopo: dopo.address1, corretta_at: new Date().toISOString(),
+      impronta: impronta(indirizzo), nota: `Indirizzo cambiato a mano: "${a.address1}" → "${dopo.address1}"` }).eq('ordine_id', o.id);
+  }
   await db.from('automazione_esecuzioni').insert({ nome: 'verifica-indirizzi', stato: 'ok', fine: new Date().toISOString(),
-    riepilogo: { cambiati_a_mano: 1 }, output: `${o.numero} (${o.store_id}) · indirizzo cambiato dalla mail: "${riga(a)}" → "${riga(dopo)}"` });
+    riepilogo: { cambiati_a_mano: 1 }, output: `${o.numero} (${o.store_id}) · indirizzo cambiato ${daVerifica ? 'dalla scheda Shop' : 'dalla mail'}: "${riga(a)}" → "${riga(dopo)}"` });
   return { prima: a.address1, dopo: dopo.address1, indirizzo };
 }
 
