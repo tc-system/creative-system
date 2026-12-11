@@ -3,7 +3,7 @@
  * Le mail di tutte le caselle dei negozi (lette da mail-sync ogni 5 minuti), divise in conversazioni:
  * a sinistra l'elenco, a destra la conversazione aperta con la risposta.
  *
- *  • Schede: In arrivo, Da leggere, Senza risposta, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio. Spostare una conversazione la sposta anche sulla casella
+ *  • Schede: In arrivo, Da leggere, Senza risposta, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio, Cestino. Spostare una conversazione la sposta anche sulla casella
  *    Aruba (edge function mail-azioni); in automatico lo spam va nel Cestino e le mail automatiche in Archivio.
  *  • Allegati: si scaricano al momento dalla casella (mail-azioni, azione 'allegato').
  *  • Firme: una per persona e per casella (mail_firme); senza firma salvata vale quella automatica.
@@ -23,6 +23,7 @@ const MAIL_VISTE = [
   ['inviate', 'Inviate'],
   ['bozze', 'Bozze'],
   ['archivio', 'Archivio'],
+  ['cestino', 'Cestino'],
 ];
 
 const MailBox = {
@@ -671,13 +672,17 @@ function renderMailReader() {
   const c = MailBox.conversazione;
   const casella = mailCasella(f.casella_id);
   const cartella = mailCartellaFilo(c);
+  // Ultimo messaggio (escluse le automatiche) del cliente: si può segnare che non serve rispondere
+  const ultimaRicevuta = c && [...c.messaggi].reverse().find(m => m.direzione === 'out' || !m.automatica)?.direzione === 'in'
+    ? [...c.messaggi].reverse().find(m => m.direzione === 'in' && !m.automatica) : null;
   const azione = (dest, label, icon, cls = 'btn-ghost') => `<button type="button" class="btn ${cls} btn-sm" onclick="moveMailThread('${dest}')">${icon} <span>${label}</span></button>`;
   const azioni = !c ? '' : !cartella ? '' : `
     ${cartella !== 'inbox' ? azione('inbox', 'Sposta in arrivo', Icons.archiveRestore(14)) : ''}
     ${cartella !== 'archivio' ? azione('archivio', 'Archivia', Icons.archive(14)) : ''}
     ${cartella !== 'cestino' ? azione('cestino', 'Elimina', Icons.trash(14)) : ''}
     ${cartella !== 'cestino' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="markMailSpam()">È spam</button>` : ''}
-    ${cartella === 'inbox' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="markMailUnread()">Da leggere</button>` : ''}`;
+    ${cartella === 'inbox' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="markMailUnread()">Da leggere</button>` : ''}
+    ${cartella === 'inbox' && ultimaRicevuta ? `<button type="button" class="btn btn-ghost btn-sm" onclick="markMailNessunaRisposta(${!ultimaRicevuta.nessuna_risposta_at})">${ultimaRicevuta.nessuna_risposta_at ? 'Serve risposta' : 'Non necessita risposta'}</button>` : ''}`;
   const head = `
     <div class="mail-read-head">
       <button type="button" class="btn-icon mail-back" onclick="closeMailThread()" aria-label="Torna all'elenco">${Icons.chevronLeft(18)}</button>
@@ -997,6 +1002,21 @@ async function markMailUnread() {
     renderMailBoxes();
     renderMailList();
     MailBox.loadBadge();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+// La conversazione non ha bisogno di risposta: esce da "Senza risposta" finché il cliente non riscrive
+async function markMailNessunaRisposta(si) {
+  const a = MailBox.aperto;
+  if (!a) return;
+  try {
+    await MailBox._rpc('tc_mail_nessuna_risposta', { p_casella: a.casella_id, p_filo: a.filo, p_si: si });
+    showToast(si ? 'Segnata: non necessita risposta' : 'Di nuovo da rispondere');
+    if (MailBox.vista === 'senza_risposta' && si) closeMailThread();
+    else MailBox.conversazione?.messaggi.forEach(m => { if (m.direzione === 'in') m.nessuna_risposta_at = si ? new Date().toISOString() : null; });
+    await MailBox.loadLista();
+    renderMailList();
+    renderMailReader();
   } catch (e) { showToast(e.message, 'error'); }
 }
 
