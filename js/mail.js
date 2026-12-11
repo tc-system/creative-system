@@ -3,7 +3,7 @@
  * Le mail di tutte le caselle dei negozi (lette da mail-sync ogni 5 minuti), divise in conversazioni:
  * a sinistra l'elenco, a destra la conversazione aperta con la risposta.
  *
- *  • Schede: In arrivo, Da leggere, Senza risposta, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio. Spostare una conversazione la sposta anche sulla casella
+ *  • Schede: In arrivo, Da leggere, Senza risposta, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio, Cestino. Spostare una conversazione la sposta anche sulla casella
  *    Aruba (edge function mail-azioni); in automatico lo spam va nel Cestino e le mail automatiche in Archivio.
  *  • Allegati: si scaricano al momento dalla casella (mail-azioni, azione 'allegato').
  *  • Firme: una per persona e per casella (mail_firme); senza firma salvata vale quella automatica.
@@ -23,6 +23,7 @@ const MAIL_VISTE = [
   ['inviate', 'Inviate'],
   ['bozze', 'Bozze'],
   ['archivio', 'Archivio'],
+  ['cestino', 'Cestino'],
 ];
 
 const MailBox = {
