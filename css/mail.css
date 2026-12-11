@@ -330,3 +330,23 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 .mail-bozza-apri:hover { background: var(--fill-hover); }
 .mail-bozza-apri span, .mail-bozza-apri small { font-size: 0.78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .mail-bozze-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent, #c8302a); color: #fff; font-size: 0.7rem; }
+
+/* Cambia indirizzo: un'unica finestra, a sinistra com'è ora su Shopify, a destra il nuovo */
+.modal-overlay.ui-dialog-overlay .modal.ui-dialog.mail-ind { width: min(760px, 100%); max-width: 760px; }
+.mail-ind-griglia { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: center; margin-top: 8px; }
+.mail-ind-riga { display: contents; }
+.mail-ind-col { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); padding-left: 4px; }
+.mail-ind-col.is-nuovo { color: var(--accent-ink); }
+.mail-ind-riga label { font-size: 0.88rem; font-weight: 600; color: var(--text-secondary); }
+.mail-ind-prima { min-height: 42px; display: flex; align-items: center; padding: 0 14px; border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-secondary); font-size: 0.92rem; overflow-wrap: anywhere; }
+.mail-ind-prima small { color: var(--text-muted); }
+.ui-dialog-body .mail-ind-riga .form-input { margin-top: 0; }
+.mail-ind-riga.is-cambiato label { color: var(--text-primary); }
+.mail-ind-riga.is-cambiato .form-input { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); font-weight: 600; }
+.mail-ind-errore { margin: 6px 0 0; color: var(--priority-urgent); font-size: 0.9rem; font-weight: 600; }
+@media (max-width: 640px) {
+  .mail-ind-griglia { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .mail-ind-griglia > span:first-child { display: none; }
+  .mail-ind-riga label { grid-column: 1 / -1; margin-top: 6px; }
+}
