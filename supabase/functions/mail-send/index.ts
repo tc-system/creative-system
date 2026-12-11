@@ -8,8 +8,8 @@
 // Può inviare chi può lavorare il task: admin, l'assegnatario, o chiunque se è in coda comune.
 //
 // Dalla sezione Mail (body.mail_id al posto di task_id): risposta a una mail qualsiasi, per chi vede
-// la scheda Mail. Se la mail ha un task aperto ancora senza risposta, il task si aggiorna come
-// se si fosse risposto da lì.
+// la scheda Mail. I task aperti ancora senza risposta di tutta la conversazione si aggiornano come
+// se si fosse risposto da lì (si completano, tranne i tipi con chiude_con_risposta = false).
 //
 // Mail nuova (body.nuova = { casella, a, a_nome, oggetto, bozza? }): scritta da zero, da un modello o da una bozza
 // preparata (mail_bozze, che diventa inviata), stessa regola di accesso.
@@ -130,11 +130,14 @@ async function rispondiAMail(db: any, utente: any, nickname: string, mailId: str
   const { data: casella } = await db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle();
   if (!casella) return fail('Casella non trovata');
 
-  // Task aperti di questa mail ancora senza risposta: si prenotano come nell'invio dal task,
+  // Task aperti di tutta la conversazione ancora senza risposta: si prenotano come nell'invio dal task,
   // così né il cron delle risposte né un altro invio li toccano nel frattempo
+  const { data: delFilo } = await db.from('mail_messaggi').select('id').eq('casella_id', mail.casella_id).eq('filo', mail.filo).eq('direzione', 'in');
+  const mailIds = (delFilo || []).map((m: { id: string }) => m.id);
+  if (!mailIds.includes(mail.id)) mailIds.push(mail.id);
   const { data: prenotati } = await db.from('tasks')
     .update({ risposta_inviata_at: new Date().toISOString() })
-    .eq('mail_id', mail.id).is('risposta_inviata_at', null).not('stato', 'in', '("completato","non_completato")')
+    .in('mail_id', mailIds).is('risposta_inviata_at', null).not('stato', 'in', '("completato","non_completato")')
     .select('id, task_tipi(chiude_con_risposta)');
 
   try {

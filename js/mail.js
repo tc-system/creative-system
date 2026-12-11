@@ -732,7 +732,7 @@ function renderMailReader() {
       ${mailFirmaImmagineNota(f.casella_id)}
       ${mailAllegatiHtml('risposta')}
       <div class="mail-reply-actions">
-        ${taskAperti.length ? `<small>Inviando, ${taskAperti.length === 1 ? 'il task collegato viene completato' : 'i task collegati vengono completati'}.</small>` : '<small>Parte da ' + escapeHtml(casella?.indirizzo || 'la casella del negozio') + ', con copia nella cartella Inviata.</small>'}
+        ${mailNotaTaskInvio(taskAperti) || '<small>Parte da ' + escapeHtml(casella?.indirizzo || 'la casella del negozio') + ', con copia nella cartella Inviata.</small>'}
         ${MailBox.bozzaId ? `<button type="button" class="btn btn-ghost btn-sm" onclick="scartaMailBozzaRisposta()">Scarta bozza</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" onclick="saveMailBozzaRisposta(this)" ${MailBox.invio ? 'disabled' : ''}>Salva bozza</button>
         <button type="submit" class="btn btn-primary btn-sm" id="mail-send" ${MailBox.invio ? 'disabled' : ''}>${Icons.reply(14)} ${MailBox.invio ? 'Invio…' : 'Invia risposta'}</button>
@@ -746,6 +746,19 @@ function renderMailReader() {
       ${c.messaggi.map((m, i) => renderMailMessage(m, i === c.messaggi.length - 1)).join('')}
       ${risposta}
     </div>`;
+}
+
+// Cosa succede ai task della conversazione inviando la risposta: si completano tutti,
+// tranne i tipi in cui rispondere non basta (task_tipi.chiude_con_risposta), che restano aperti
+function mailNotaTaskInvio(taskAperti) {
+  const daFare = taskAperti.filter(t => !t.risposta_inviata_at);
+  if (!daFare.length) return '';
+  const chiusi = daFare.filter(t => t.chiude_con_risposta !== false);
+  const aperti = daFare.filter(t => t.chiude_con_risposta === false);
+  const parti = [];
+  if (chiusi.length) parti.push(chiusi.length === 1 ? 'il task collegato viene completato' : `i ${chiusi.length} task collegati vengono completati`);
+  if (aperti.length) parti.push(`${aperti.length === 1 ? 'resta aperto' : 'restano aperti'} ${[...new Set(aperti.map(t => t.tipo || 'task'))].map(n => `«${escapeHtml(n)}»`).join(', ')} finché il lavoro non è fatto`);
+  return `<small>Inviando, ${parti.join('; ')}.</small>`;
 }
 
 // Link diretto al task in Brand → Da fare del suo negozio, già aperto (vedi openComunicazionePage)
