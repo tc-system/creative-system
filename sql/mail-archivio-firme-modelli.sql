@@ -134,7 +134,21 @@ begin
   return jsonb_build_object('success', true, 'messaggi', v_messaggi, 'tasks', coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', t.id, 'titolo', t.titolo, 'stato', t.stato, 'assegnato_a', t.assegnato_a, 'mail_id', t.mail_id,
-             'bozza_risposta', t.bozza_risposta, 'risposta_inviata_at', t.risposta_inviata_at) order by t.created_at)
+             'bozza_risposta', t.bozza_risposta, 'risposta_inviata_at', t.risposta_inviata_at,
+             'tracking', nullif(coalesce(t.analisi->'svincolo'->>'tracking', t.analisi->'spedizione'->>'tracking', t.analisi->'chiamare_cliente'->0->>'tracking'), ''),
+             'chiamare', t.analisi ? 'chiamare_cliente',
+             'svincolo', nullif(nullif(t.analisi->'svincolo'->>'scelta', ''), 'nessuna'),
+             'indirizzo', (
+               select jsonb_build_object('ordine_id', o.id, 'numero', o.numero, 'attuale', o.indirizzo,
+                        'proposto', coalesce(t.analisi->'indirizzo_proposto', t.analisi->'indirizzo_nuovo', t.analisi->'memoria'->'indirizzo'),
+                        'telefono', nullif(t.analisi->'memoria'->>'telefono', ''))
+                 from shopify_orders o
+                where t.analisi->>'modifica' = 'indirizzo'
+                  and coalesce(t.analisi->>'indirizzo_stato', '') <> 'applicato'
+                  and o.annullato_at is null and o.stato_evasione = 'UNFULFILLED'
+                  and o.store_id = coalesce(t.analisi->'indirizzo_ordine'->>'negozio', t.analisi->'ordini'->0->>'negozio')
+                  and o.numero = coalesce(t.analisi->'indirizzo_ordine'->>'numero', t.analisi->'ordini'->0->>'numero')
+                limit 1)) order by t.created_at)
       from tasks t join mail_messaggi m on m.id = t.mail_id
      where m.casella_id = p_casella and m.filo = p_filo
   ), '[]'::jsonb));

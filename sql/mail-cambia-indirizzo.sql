@@ -4,7 +4,8 @@
 -- si deve poter cambiare l'indirizzo o andare al task)
 --
 --   • indirizzo: per i task con modifica "indirizzo" non ancora applicata, l'ordine
---     (id, numero, indirizzo attuale) e l'indirizzo dato dal cliente
+--     (id, numero, indirizzo attuale), l'indirizzo dato dal cliente e il telefono che ha scritto
+--     (2026-12-11: la finestra Cambia indirizzo li mette già compilati a destra)
 --
 -- Si può rieseguire.
 -- ════════════════════════════════════════════════════════
@@ -38,7 +39,8 @@ begin
              'svincolo', nullif(nullif(t.analisi->'svincolo'->>'scelta', ''), 'nessuna'),
              'indirizzo', (
                select jsonb_build_object('ordine_id', o.id, 'numero', o.numero, 'attuale', o.indirizzo,
-                        'proposto', coalesce(t.analisi->'indirizzo_proposto', t.analisi->'indirizzo_nuovo', t.analisi->'memoria'->'indirizzo'))
+                        'proposto', coalesce(t.analisi->'indirizzo_proposto', t.analisi->'indirizzo_nuovo', t.analisi->'memoria'->'indirizzo'),
+                        'telefono', nullif(t.analisi->'memoria'->>'telefono', ''))
                  from shopify_orders o
                 where t.analisi->>'modifica' = 'indirizzo'
                   and coalesce(t.analisi->>'indirizzo_stato', '') <> 'applicato'
