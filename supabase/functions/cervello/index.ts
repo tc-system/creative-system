@@ -143,7 +143,7 @@ Campi:
 - note: in italiano, consigli per l'operatore che non bloccano l'invio (cosa fare dopo, cosa tenere d'occhio); "" se non servono.
 - svincolo: compilalo solo se un ordine verificato ha la spedizione con problema "Giacenza in deposito GLS" o "Indirizzo errato" e il cliente dice come vuole riceverlo; altrimenti scelta "nessuna" e tutti gli altri campi "".
   scelta: "riconsegna_preavviso" per una nuova consegna allo stesso indirizzo con telefonata del corriere (l'opzione 1 della nostra mail), "riconsegna" se chiede la riconsegna e dice esplicitamente che non serve la telefonata, "altro_indirizzo" se dà un indirizzo diverso o corretto (opzione 2), "ritiro_sede" se passa a ritirarlo alla sede GLS (opzione 3), "reso_mittente" se vuole che il pacco torni indietro.
-  telefono: il numero che scrive il cliente, solo cifre e +; "" se non lo scrive. nome: per "altro_indirizzo" il nome sul campanello o del destinatario, se lo scrive. via, cap, citta, provincia (sigla): per "altro_indirizzo" l'indirizzo copiato dalla mail, senza completarlo. note_corriere: interno, scala, campanello, orari o altre indicazioni utili al corriere, massimo 65 caratteri, senza dati inventati.
+  telefono: il numero che scrive il cliente, solo cifre e +; "" se non lo scrive. nome: per "altro_indirizzo" il nome sul campanello o del destinatario, se lo scrive. via, cap, citta: per "altro_indirizzo" l'indirizzo copiato dalla mail, senza completarlo. provincia: la sigla di 2 lettere; GLS la vuole sempre, quindi se il cliente non la scrive mettila tu dalla città italiana (es. Tivoli → RM), "" solo se la città non è certa. note_corriere: interno, scala, campanello, orari o altre indicazioni utili al corriere, massimo 65 caratteri, senza dati inventati.
 
 Tono della bozza:
 - Scrivi come una persona del negozio che risponde a un cliente: frasi normali, dirette, come in una mail tra persone. Rispondi subito alla domanda, nella prima frase dopo il saluto.
@@ -438,6 +438,14 @@ async function ricorda(db: SupabaseClient, email: string, mail: Row, prima: Row 
   return riga;
 }
 
+// GLS vuole sempre la provincia: se manca e il CAP è quello dell'ordine, si prende dall'ordine
+function provinciaSvincolo(s: Row, ordine: Row) {
+  const p = String(s.provincia || '').trim().toUpperCase().slice(0, 2);
+  if (p || s.scelta !== 'altro_indirizzo') return p;
+  const o = ordine.indirizzo || {};
+  return String(s.cap || '').trim() && String(s.cap).trim() === String(o.cap || '').trim() ? String(o.provincia || '').trim().toUpperCase().slice(0, 2) : '';
+}
+
 function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string, dalleMail = '', memoria: Row | null = null) {
   const s = a.svincolo;
   if (!s || s.scelta === 'nessuna' || !SCELTE_SVINCOLO.includes(s.scelta)) return {};
@@ -459,7 +467,7 @@ function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string,
       stato: 'da_approvare', tracking: ferma.numero, cliente_gls: ferma.cliente_gls || null,
       ordine: ordine.numero, negozio: ordine.store_id, problema: ferma.problema,
       scelta: s.scelta, telefono: tel, nome: s.nome || '', via: s.via || '', cap: s.cap || '',
-      citta: s.citta || '', provincia: (s.provincia || '').toUpperCase().slice(0, 2), note: (s.note_corriere || '').slice(0, 65),
+      citta: s.citta || '', provincia: provinciaSvincolo(s, ordine), note: (s.note_corriere || '').slice(0, 65),
       ripetuta, preavviso: ripetuta || s.scelta === 'riconsegna_preavviso',
       ...(ferma.deposito?.sede ? { deposito: ferma.deposito } : {}),
     },
