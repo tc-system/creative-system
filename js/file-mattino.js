@@ -14,7 +14,17 @@
  */
 
 const FileMattino = { giorni: null, errore: null, carica: null, stampe: {} };
-const fmDaStampare = (nome) => nome === 'DDT.pdf';
+// DDT: il vecchio "DDT.pdf" unico e, dal 2026-12-11, quelli divisi ("Ciucciami - 6373-6390 DDT.pdf",
+// "DDT ordini con problemi.pdf", "Ciucciami - DDT altri ordini.pdf")
+const fmDaStampare = (nome) => /(^|\s)DDT(\s|\.pdf$)/.test(nome);
+// Ordine dell'elenco: prima i DDT con problemi (e il vecchio DDT unico), poi ogni file di stampa col suo DDT subito dopo
+function fmOrdinaFile(a, b) {
+  const testa = (n) => n === 'DDT.pdf' || n.startsWith('DDT ordini con problemi');
+  const base = (n) => n.replace(/ DDT\.pdf$/, '.pdf');
+  return testa(b.nome) - testa(a.nome)
+    || base(a.nome).localeCompare(base(b.nome), 'it')
+    || fmDaStampare(a.nome) - fmDaStampare(b.nome);
+}
 const fmCalzini = (f) => /^\d{4}-\d{2}-\d{2}\/[^/]+\.pdf$/.test(f.percorso) && !fmDaStampare(f.nome);
 const FM_COPIE = '.copie.json';
 
@@ -59,8 +69,7 @@ async function fmCarica() {
     const { sotto } = elenco;
     const file = await fmLeggiCopie(elenco.file);
     const gruppi = await Promise.all(sotto.map(async s => ({ nome: s, file: (await fmElenca(`${g}/${s}`)).file })));
-    // Prima i DDT, poi i file di stampa
-    file.sort((a, b) => (b.nome === 'DDT.pdf') - (a.nome === 'DDT.pdf') || a.nome.localeCompare(b.nome, 'it'));
+    file.sort(fmOrdinaFile);
     return { giorno: g, file, gruppi: gruppi.filter(x => x.file.length) };
   }));
 }
