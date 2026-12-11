@@ -14,7 +14,17 @@
  */
 
 const FileMattino = { giorni: null, errore: null, carica: null, stampe: {} };
-const fmDaStampare = (nome) => nome === 'DDT.pdf';
+// DDT: il vecchio "DDT.pdf" unico e, dal 2026-12-11, quelli divisi ("Ciucciami - 6373-6390 DDT.pdf",
+// "DDT ordini con problemi.pdf", "Ciucciami - DDT altri ordini.pdf")
+const fmDaStampare = (nome) => /(^|\s)DDT(\s|\.pdf$)/.test(nome);
+// Ordine dell'elenco: prima i DDT con problemi (e il vecchio DDT unico), poi ogni file di stampa col suo DDT subito dopo
+function fmOrdinaFile(a, b) {
+  const testa = (n) => n === 'DDT.pdf' || n.startsWith('DDT ordini con problemi');
+  const base = (n) => n.replace(/ DDT\.pdf$/, '.pdf');
+  return testa(b.nome) - testa(a.nome)
+    || base(a.nome).localeCompare(base(b.nome), 'it')
+    || fmDaStampare(a.nome) - fmDaStampare(b.nome);
+}
 const fmCalzini = (f) => /^\d{4}-\d{2}-\d{2}\/[^/]+\.pdf$/.test(f.percorso) && !fmDaStampare(f.nome);
 const FM_COPIE = '.copie.json';
 
@@ -59,10 +69,20 @@ async function fmCarica() {
     const { sotto } = elenco;
     const file = await fmLeggiCopie(elenco.file);
     const gruppi = await Promise.all(sotto.map(async s => ({ nome: s, file: (await fmElenca(`${g}/${s}`)).file })));
-    // Prima i DDT, poi i file di stampa
-    file.sort((a, b) => (b.nome === 'DDT.pdf') - (a.nome === 'DDT.pdf') || a.nome.localeCompare(b.nome, 'it'));
-    return { giorno: g, file, gruppi: gruppi.filter(x => x.file.length) };
+    file.sort(fmOrdinaFile);
+    return { giorno: g, file: fmUnisciDdt(file), gruppi: gruppi.filter(x => x.file.length) };
   }));
+}
+
+// Il DDT gemello ("Ciucciami - 7922-7933 DDT.pdf") non ha una riga sua: è il bottone DDT del suo file di stampa
+function fmUnisciDdt(file) {
+  const perNome = Object.fromEntries(file.map(f => [f.nome, f]));
+  const gemelli = new Set();
+  for (const f of file) {
+    const ddt = !fmDaStampare(f.nome) && perNome[f.nome.replace(/\.pdf$/, ' DDT.pdf')];
+    if (ddt) { f.ddt = ddt; gemelli.add(ddt); }
+  }
+  return file.filter(f => !gemelli.has(f));
 }
 
 // Toglie dall'elenco i file delle copie e le attacca al loro PDF (f.copie = copie per pagina)
@@ -126,9 +146,20 @@ function fmRigaFile(f) {
       <span class="fm-azioni">${apri}
       <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.percorso)}"
         onclick="${stampa ? 'fmStampa' : 'fmScarica'}(this)"
-        aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>
+        aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>${fmBottoneDdt(f)}
       </span>
     </li>`;
+}
+
+// Bottone DDT del file di stampa: stampa i DDT dei suoi ordini, verde con chi e quando dopo il clic
+function fmBottoneDdt(f) {
+  if (!f.ddt) return '';
+  const s = FileMattino.stampe[f.ddt.percorso];
+  const titolo = s ? `DDT stampato ${fmQuando(s.stampato_at)}${s.stampato_da ? ` da ${s.stampato_da}` : ''}${fmPrimo(s)}` : 'Stampa i DDT di questi ordini';
+  return `
+      <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.ddt.percorso)}"
+        onclick="fmStampa(this)" title="${escapeHtml(titolo)}"
+        aria-label="Stampa il DDT di ${escapeHtml(f.nome)}${s ? ', già stampato' : ''}">${Icons.printer(15)} DDT</button>`;
 }
 
 // Se il file è già stato stampato o scaricato: popup con data, ora e operatore
