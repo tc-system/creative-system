@@ -7,15 +7,17 @@ in ordine di arrivo, una pagina per pezzo, i calzini corti di DUE_PER_PAGINA a d
 Se il conto non torna con le pagine del PDF quel PDF NON si tocca.
 
   python numera_pdf.py --giorno 2026-12-11 --dal 2026-12-10T04:00:00Z --al 2026-12-11T04:01:00Z \
-      --pdf "Ciucciami - 7909-7921.pdf" [--pdf ...] [--problemi CIC-7944 ...] [--prefisso prova-numeri]
+      --pdf "Ciucciami - 7909-7921.pdf" [--pdf ...] [--problemi CIC-7944 ...] [--prova]
 
-Con --prefisso i PDF numerati vanno in <prefisso>/<giorno>/ (la scheda non li mostra), senza al posto di quelli del giorno.
+Con --prova i PDF numerati vanno in prova-server/<giorno>/numerati/ (la scheda non li mostra), senza al posto di quelli del giorno.
 Python 3.9: niente sintassi 3.10+.
 """
 import argparse
+import gc
 import io
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import requests
@@ -25,8 +27,10 @@ from reportlab.pdfgen import canvas
 import libreria_calzini
 import mattino as m
 
+SEGNO = '/CSNumerato'   # nei metadati del PDF numerato: non si numera due volte
 
-def pagine_attese(negozio, ordini, problemi):
+
+def pagine_attese(negozio, ordini, problemi, dettaglio=None):
     """[(numero, mezzo)] una voce per pezzo, come le mette in fila il giro; mezzo = calzino corto (due per pagina)."""
     voci = []
     for o in ordini:
@@ -36,9 +40,13 @@ def pagine_attese(negozio, ordini, problemi):
             if negozio in m.NEGOZI_DTF and m.capo_dtf(l):
                 continue
             ha_file = m.url_file_stampa(l) or (libreria_calzini.e_calzino(negozio, l) and not libreria_calzini.personalizzata(l))
+            if dettaglio is not None:
+                dettaglio.append(f"{o['name']} {o['createdAt']} | {l['title']} | {l['variantTitle']} | q{l['quantity']}/u{l['unfulfilledQuantity']} | "
+                                 f"url={'s' if m.url_file_stampa(l) else 'n'} calz={libreria_calzini.e_calzino(negozio, l)} pers={libreria_calzini.personalizzata(l)}")
             if not ha_file:
                 continue
-            mezzo = any(t in l['title'].lower() for t in m.DUE_PER_PAGINA)
+            # Personalizzato (nome in basso): la metà bassa non è vuota e il giro lo mette su una pagina intera
+            mezzo = any(t in l['title'].lower() for t in m.DUE_PER_PAGINA) and not libreria_calzini.personalizzata(l)
             voci += [(str(m.numero_ordine(o['name'])), mezzo)] * max(1, int(l['unfulfilledQuantity'] or 1))
     # Come accoppia(): i calzini corti a due a due, il secondo nella metà bassa della pagina del primo
     pagine, aperta = [], None
@@ -61,11 +69,17 @@ def immagine_pagina(pagina):
     return max(imgs, key=lambda x: x.image.size[0] * x.image.size[1]).image
 
 
-def numera(dati_pdf, pagine):
-    reader = PdfReader(io.BytesIO(dati_pdf))
+class GiaNumerato(Exception):
+    pass
+
+
+def numera(sorgente, destinazione, pagine):
+    """Da file a file (i PDF arrivano a 170 MB: in memoria il server si ferma)."""
+    reader = PdfReader(sorgente)
+    if (reader.metadata or {}).get(SEGNO):
+        raise GiaNumerato()
     if len(reader.pages) != len(pagine):
         raise RuntimeError(f'{len(reader.pages)} pagine nel PDF, {len(pagine)} dal conto degli ordini')
-    W, H = m.PAGINA_STAMPA
     sopra = io.BytesIO()
     c = canvas.Canvas(sopra, pagesize=m.PAGINA_STAMPA)
     colori = {}
@@ -76,18 +90,21 @@ def numera(dati_pdf, pagine):
         m.disegna_numeri(c, numero, sotto, colori[chiave])
         c.showPage()
     c.save()
+    del reader   # leggere le immagini le lascia decompresse nel lettore
+    gc.collect()
     numeri = PdfReader(io.BytesIO(sopra.getvalue()))
-    # Da un PDF letto di nuovo: leggere le immagini qui sopra le lascia decompresse nel lettore
-    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(dati_pdf)))
+    writer = PdfWriter(clone_from=PdfReader(sorgente))
     for pagina, n in zip(writer.pages, numeri.pages):
         pagina.merge_page(n)
         pagina.compress_content_streams()
     writer.compress_identical_objects()   # il profilo colore una volta sola
-    out = io.BytesIO()
-    writer.write(out)
-    if len(PdfReader(io.BytesIO(out.getvalue())).pages) != len(pagine):
+    writer.add_metadata({SEGNO: '1'})
+    with open(destinazione, 'wb') as f:
+        writer.write(f)
+    del writer
+    gc.collect()
+    if len(PdfReader(destinazione).pages) != len(pagine):
         raise RuntimeError('PDF numerato con un numero di pagine diverso')
-    return out.getvalue()
 
 
 def main():
@@ -97,7 +114,7 @@ def main():
     ap.add_argument('--al', required=True)
     ap.add_argument('--pdf', action='append', required=True)
     ap.add_argument('--problemi', action='append', default=[])
-    ap.add_argument('--prefisso', default='')
+    ap.add_argument('--prova', action='store_true', help='i PDF numerati in prova-server/<giorno>/numerati/, la scheda non li mostra')
     ap.add_argument('--env', type=Path, default=m.QUI / '.env')
     args = ap.parse_args()
     m.carica_env(args.env)
@@ -116,23 +133,38 @@ def main():
                 ordini[i] = sorted(m.Shopify(negozi[i]).ordini_da_stampare((args.dal, args.al)), key=lambda o: o['createdAt'])
             da, a = int(r.group(2)), int(r.group(3) or r.group(2))
             dentro = [o for o in ordini[i] if da <= m.numero_ordine(o['name']) <= a]
-            pagine = pagine_attese(i, dentro, set(args.problemi))
+            dettaglio = []
+            pagine = pagine_attese(i, dentro, set(args.problemi), dettaglio)
             percorso = f'{args.giorno}/{nome}'
-            dl = requests.get(m.chiama_file_mattino('scarica', percorso=percorso)['link'], timeout=(30, 1800))
-            dl.raise_for_status()
-            nuovo = numera(dl.content, pagine)
-            dest = '/'.join(x for x in (args.prefisso.strip('/'), percorso) if x)
-            link = m.chiama_file_mattino('carica', percorsi=[dest])['link'][dest]
-            up = requests.put(link, data=nuovo, timeout=(30, 1800), headers={'Content-Type': 'application/pdf', 'x-upsert': 'true'})
-            if not up.ok:
-                raise RuntimeError(f'caricamento HTTP {up.status_code} {up.text[:120]}')
-            print(f"   {nome}: " + ' '.join(x + (f'/{y}' if y else '') for x, y in pagine), flush=True)
-            print(f'OK {nome}: {len(pagine)} pagine, {len(dl.content) // 1024 ** 2} → {len(nuovo) // 1024 ** 2} MB → {dest}', flush=True)
+            dest = f'prova-server/{args.giorno}/numerati/{nome}' if args.prova else percorso
+            with tempfile.TemporaryDirectory() as tmp:
+                sorgente, nuovo = Path(tmp) / 'sorgente.pdf', Path(tmp) / 'numerato.pdf'
+                with requests.get(m.chiama_file_mattino('scarica', percorso=percorso)['link'], timeout=(30, 1800), stream=True) as dl:
+                    dl.raise_for_status()
+                    with open(sorgente, 'wb') as f:
+                        for pezzo in dl.iter_content(1 << 20):
+                            f.write(pezzo)
+                try:
+                    numera(sorgente, nuovo, pagine)
+                except GiaNumerato:
+                    print(f'GIÀ NUMERATO {nome}: lasciato com\'è', flush=True)
+                    continue
+                except Exception:
+                    print('\n'.join(f'      {x}' for x in dettaglio), flush=True)
+                    raise
+                link = m.chiama_file_mattino('carica', percorsi=[dest])['link'][dest]
+                with open(nuovo, 'rb') as f:
+                    up = requests.put(link, data=f, timeout=(30, 1800), headers={'Content-Type': 'application/pdf', 'x-upsert': 'true'})
+                if not up.ok:
+                    raise RuntimeError(f'caricamento HTTP {up.status_code} {up.text[:120]}')
+                print(f"   {nome}: " + ' '.join(x + (f'/{y}' if y else '') for x, y in pagine), flush=True)
+                print(f'OK {nome}: {len(pagine)} pagine, {sorgente.stat().st_size // 1024 ** 2} → {nuovo.stat().st_size // 1024 ** 2} MB → {dest}', flush=True)
+            gc.collect()
         except Exception as e:
             errori += 1
             print(f'NON TOCCATO {nome}: {type(e).__name__}: {str(e)[:200]}', flush=True)
     print(f'Fine: {len(args.pdf) - errori} numerati, {errori} non toccati', flush=True)
-    return 1 if errori else 0
+    return 0   # mai 1: il servizio lanciato una volta sola ripartirebbe da capo
 
 
 if __name__ == '__main__':
