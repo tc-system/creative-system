@@ -479,10 +479,15 @@ function mailModelliChips(onclick) {
 // Elenco ordini da scegliere (risposta e mail nuova)
 function mailOrdineOpzione(o, scelto, onclick) {
   const pag = o.stato_pagamento && o.stato_pagamento !== 'PAID' ? ` · ${o.stato_pagamento === 'PENDING' ? 'da pagare' : o.stato_pagamento.toLowerCase()}` : '';
-  return `<button type="button" class="mail-ordine ${scelto ? 'is-on' : ''}" aria-pressed="${scelto}" onclick="${onclick}('${o.id}')">
-    <strong>${escapeHtml(o.numero)}</strong>
+  // Il numero apre l'ordine su Shopify in una nuova scheda; il resto del riquadro lo sceglie per i modelli
+  const numero = o.shopify_url
+    ? `<a href="${escapeHtml(o.shopify_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Apri l'ordine ${escapeHtml(o.numero)} su Shopify">${escapeHtml(o.numero)}</a>`
+    : escapeHtml(o.numero);
+  return `<div role="button" tabindex="0" class="mail-ordine ${scelto ? 'is-on' : ''}" aria-pressed="${scelto}" onclick="${onclick}('${o.id}')"
+    onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();${onclick}('${o.id}')}">
+    <strong>${numero}</strong>
     <span>${escapeHtml(o.cliente || o.email || '')} · ${new Date(o.creato_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}${pag}</span>
-  </button>`;
+  </div>`;
 }
 
 // ─────────────────────────────────────────────
