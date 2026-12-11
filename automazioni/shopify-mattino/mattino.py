@@ -306,6 +306,19 @@ class Shopify:
                 return ordini
             dopo = pagina['pageInfo']['endCursor']
 
+    def ordini_per_nome(self, nomi):
+        """Ordini precisi (rimandati del giro prima, non pagati), come in una rigenerazione: tutte le righe da spedire."""
+        ordini = []
+        for nome in nomi:
+            pagina = self.chiama(ORDINI_GIA_STAMPATI, after=None, q=f'name:{nome} -status:cancelled')['orders']
+            for n in pagina['nodes']:
+                o = self.chiama(self.ordine, id=n['id'])['order']
+                if o and not o['cancelledAt'] and o['name'] == nome:
+                    for l in o['lineItems']['nodes']:
+                        l['unfulfilledQuantity'] = l['quantity']
+                    ordini.append(o)
+        return ordini
+
 
 # ── Disegno ──
 
@@ -1153,6 +1166,91 @@ def pulisci(base, oggi, reg):
     return cancellate
 
 
+# ── Server dopo il Mac in sede (finché il Mac non ha il codice nuovo) ──
+MAC_ENTRO = dt.time(5, 15)    # se il Mac non è partito entro quest'ora, il giro lo fa il server
+MAC_ATTESA_MAX = dt.time(8, 0)
+
+
+def righe_riepilogo(output, motivo):
+    """Nomi degli ordini dalle righe "[ ] CIC-7944: <motivo>" del registro di un giro."""
+    return sorted(set(re.findall(r'^\[ \] (\S+?): ' + re.escape(motivo), output or '', re.M)))
+
+
+def aspetta_mac(args):
+    """True se il giro va fatto dal server (Mac non partito). Altrimenti aspetta la fine del Mac e ne sistema i file."""
+    giorno = args.giorno or dt.datetime.now(ROMA).date()
+    while True:
+        info = chiama_file_mattino('giro-mac', giorno=giorno.isoformat())
+        g = info.get('oggi')
+        ora = dt.datetime.now(ROMA).time()
+        if g and g['nome'] != 'mattino':
+            print(f"Il giro del {giorno} l'ha già fatto {g['nome']}: niente da fare", flush=True)
+            return False
+        if g and g.get('fine'):
+            sistema_file_mac(args, giorno, g, info.get('prima'))
+            return False
+        if args.giorno:
+            print(f'Nessun giro finito del Mac il {giorno}: niente da sistemare', flush=True)
+            return False
+        if not g and ora >= MAC_ENTRO:
+            print('Il Mac non è partito: il giro lo fa il server', flush=True)
+            return True
+        if ora >= MAC_ATTESA_MAX:
+            reg = Registro('mattino-sistema')
+            reg.scrivi(f'ATTENZIONE: il giro del Mac è ancora in corso alle {ora:%H:%M}: file non sistemati (DDT unico, calzini senza numero)')
+            reg.chiudi('errore')
+            return False
+        time.sleep(60)
+
+
+def sistema_file_mac(args, giorno, g, prima):
+    """Dopo il giro del Mac (codice vecchio): DDT divisi accanto ai PDF di stampa e numero d'ordine sui calzini,
+    nella cartella del giorno del gestionale. Il Mac ha già messo i tag: qui nessun tag."""
+    import numera_pdf   # qui: numera_pdf importa questo file
+    reg = Registro('mattino-sistema')
+    stato = 'ok'
+    try:
+        nomi = [f['nome'] for f in chiama_file_mattino('elenca', giorno=giorno.isoformat())['file']]
+        gruppi = [n for n in nomi if numera_pdf.negozio_pdf(n) and not re.search(r'(^|\s)DDT(\s|\.pdf$)', n)]
+        problemi = righe_riepilogo(g['output'], "file non generato, c'è una richiesta di modifica")
+        non_pagati = righe_riepilogo(g['output'], 'file non generato, ordine non pagato')
+        rimandati = righe_riepilogo((prima or {}).get('output'), "file non ancora pronto, l'ordine passa a domani")
+        dal = (prima or {}).get('at') or (dt.datetime.combine(giorno, dt.time(5), ROMA) - dt.timedelta(days=1)).isoformat()
+        al = (leggi_data(g['at']) + dt.timedelta(minutes=2)).isoformat()
+        reg.scrivi(f"Giro del Mac: {g['at'][:16]} → {(g.get('fine') or '')[:16]} ({g['stato']}); ordini creati dal {dal[:16]} al {al[:16]}")
+        reg.scrivi(f"PDF di stampa: {len(gruppi)}; da modificare: {', '.join(problemi) or '-'}; non pagati: {', '.join(non_pagati) or '-'}; "
+                   f"rimandati dal giro prima: {', '.join(rimandati) or '-'}")
+        # 1. DDT divisi, solo se c'è ancora il DDT unico del Mac
+        if 'DDT.pdf' in nomi or args.forza:
+            r = argparse.Namespace(**vars(args))
+            r.rigenera, r.dal, r.al, r.gruppi, r.problemi, r.anche, r.negozio = giorno, dal, al, gruppi, problemi, non_pagati + rimandati, None
+            locale = args.cartella / giorno.isoformat()   # la libreria DTF resta in args.cartella, la cartella del giorno si toglie
+            if locale.exists():
+                shutil.rmtree(locale)
+            try:
+                codice, _, _ = giro(r, False, reg)
+            finally:
+                shutil.rmtree(locale, ignore_errors=True)
+            if codice:
+                stato = 'errore'
+            prefisso = os.environ.get('CS_PREFISSO_GESTIONALE', '').strip('/')
+            if 'DDT.pdf' in nomi and not prefisso and not codice:
+                chiama_file_mattino('togli', percorsi=[f'{giorno.isoformat()}/DDT.pdf'])
+                reg.scrivi('DDT unico del Mac tolto dal gestionale')
+        else:
+            reg.scrivi('DDT già divisi: non toccati')
+        # 2. Numero d'ordine sui calzini (i PDF già numerati restano com'erano)
+        fatti, falliti = numera_pdf.numera_giorno(giorno.isoformat(), gruppi, dal, al, problemi, non_pagati + rimandati,
+                                                  prova=bool(os.environ.get('CS_PREFISSO_GESTIONALE')), scrivi=reg.scrivi)
+        if falliti:
+            stato = 'errore'
+        reg.chiudi(stato, {'pdf_numerati': fatti, 'pdf_non_toccati': falliti})
+    except Exception:
+        reg.scrivi(traceback.format_exc())
+        reg.chiudi('errore')
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cartella', required=True, type=Path)
@@ -1167,6 +1265,11 @@ def main():
                     "(es. \"Ciucciami - 7909-7921.pdf\"; si ripete). I file di stampa e i fogli DTF non si toccano")
     ap.add_argument('--problemi', action='append', default=[], help="con --gruppi: ordini rimasti fuori dai file al giro "
                     "(es. CIC-7944, richiesta di modifica nel frattempo chiusa): vanno nel DDT ordini con problemi")
+    ap.add_argument('--anche', action='append', default=[], help="con --rigenera: anche questi ordini (nome), fuori dalla fascia")
+    ap.add_argument('--dopo-mac', action='store_true', help="server: aspetta il giro del Mac in sede e ne sistema i file (DDT divisi, "
+                    "numeri sui calzini); se il Mac non parte entro le 5:15 fa il giro al suo posto")
+    ap.add_argument('--giorno', type=dt.date.fromisoformat, help="con --dopo-mac: sistema i file di quel giorno (a mano, senza aspettare)")
+    ap.add_argument('--forza', action='store_true', help="con --dopo-mac: divide il DDT anche se il DDT unico non c'è più")
     ap.add_argument('--solo-ora', type=int, help="server: parte solo se a Roma è quest'ora (la programmazione in UTC copre l'ora legale)")
     ap.add_argument('--libreria-remota', action='store_true', help='server: prende la libreria DTF dal gestionale')
     args = ap.parse_args()
@@ -1193,6 +1296,10 @@ def main():
             reg.chiudi('errore')
             raise
     registra_font()
+    if args.dopo_mac:
+        if not aspetta_mac(args):
+            return 0
+        args.applica = True   # il Mac non è partito: giro vero dal server
     # CS_PROVA nel file .env ferma tag ed esito senza toccare la programmazione
     applica = args.applica and not os.environ.get('CS_PROVA')
     if args.rigenera:
@@ -1259,7 +1366,12 @@ def giro(args, applica, reg):
             s = Shopify(n)
             info = s.chiama(NEGOZIO)
             ordini = []
-            for o in sorted(s.ordini_da_stampare(fascia), key=lambda o: o['createdAt']):
+            trovati = s.ordini_da_stampare(fascia)
+            anche = [x for x in (getattr(args, 'anche', None) or []) if x not in {o['name'] for o in trovati}]
+            if fascia and anche:   # rimandati del giro prima e non pagati: fuori dalla fascia o senza tag
+                trovati += [o for o in s.ordini_per_nome(anche)
+                            if TAG_AUTOMAZIONE in {t.lower() for t in o['tags']} or o['displayFinancialStatus'] not in PAGAMENTI_DA_STAMPARE]
+            for o in sorted(trovati, key=lambda o: o['createdAt']):
                 if o['displayFinancialStatus'] not in PAGAMENTI_DA_STAMPARE:
                     non_pagati[n['id']].append(o)
                 elif n['id'] not in NEGOZI_FILE_STAMPA or file_pronti(o, ora, problemi[n['id']], rimandati[n['id']], n['id'] in NEGOZI_DTF):

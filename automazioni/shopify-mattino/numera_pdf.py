@@ -107,36 +107,38 @@ def numera(sorgente, destinazione, pagine):
         raise RuntimeError('PDF numerato con un numero di pagine diverso')
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--giorno', required=True)
-    ap.add_argument('--dal', required=True)
-    ap.add_argument('--al', required=True)
-    ap.add_argument('--pdf', action='append', required=True)
-    ap.add_argument('--problemi', action='append', default=[])
-    ap.add_argument('--prova', action='store_true', help='i PDF numerati in prova-server/<giorno>/numerati/, la scheda non li mostra')
-    ap.add_argument('--env', type=Path, default=m.QUI / '.env')
-    args = ap.parse_args()
-    m.carica_env(args.env)
-    m.registra_font()
+def negozio_pdf(nome):
+    """(negozio, primo, ultimo) dal nome di un PDF di stampa ("Ciucciami - 7909-7921.pdf"), None se non lo è."""
+    r = re.match(r'^(.+?) - (\d+)(?:-(\d+))?\.pdf$', nome)
+    i = {v: k for k, v in m.NEGOZI_FILE_STAMPA.items()}.get(r.group(1)) if r else None
+    return (i, int(r.group(2)), int(r.group(3) or r.group(2))) if i else None
+
+
+def numera_giorno(giorno, nomi_pdf, dal, al, problemi=(), anche=(), prova=False, scrivi=print):
+    """Numera i PDF di stampa del giorno nel gestionale. Torna (numerati, non toccati).
+    anche: ordini fuori dalla fascia (rimandati del giro prima); prova: in prova-server/<giorno>/numerati/."""
     negozi = {n['id']: n for n in m.dati_gestionale()['negozi']}
-    negozio_di = {v: k for k, v in m.NEGOZI_FILE_STAMPA.items()}
     ordini = {}
-    errori = 0
-    for nome in args.pdf:
+    fatti, falliti = [], []
+    for nome in nomi_pdf:
         try:
-            r = re.match(r'^(.+?) - (\d+)(?:-(\d+))?\.pdf$', nome)
-            i = negozio_di.get(r.group(1)) if r else None
-            if i is None:
+            chi = negozio_pdf(nome)
+            if chi is None:
                 raise RuntimeError('nome non riconosciuto')
+            i, da, a = chi
             if i not in ordini:
-                ordini[i] = sorted(m.Shopify(negozi[i]).ordini_da_stampare((args.dal, args.al)), key=lambda o: o['createdAt'])
-            da, a = int(r.group(2)), int(r.group(3) or r.group(2))
+                s = m.Shopify(negozi[i])
+                trovati = s.ordini_da_stampare((dal, al))
+                altri = [x for x in anche if x not in {o['name'] for o in trovati}]
+                trovati += s.ordini_per_nome(altri) if altri else []
+                # Solo quelli col tag del giro e pagati: gli altri non hanno file di stampa
+                ordini[i] = sorted([o for o in trovati if m.TAG_AUTOMAZIONE in {t.lower() for t in o['tags']}
+                                    and o['displayFinancialStatus'] in m.PAGAMENTI_DA_STAMPARE], key=lambda o: o['createdAt'])
             dentro = [o for o in ordini[i] if da <= m.numero_ordine(o['name']) <= a]
             dettaglio = []
-            pagine = pagine_attese(i, dentro, set(args.problemi), dettaglio)
-            percorso = f'{args.giorno}/{nome}'
-            dest = f'prova-server/{args.giorno}/numerati/{nome}' if args.prova else percorso
+            pagine = pagine_attese(i, dentro, set(problemi), dettaglio)
+            percorso = f'{giorno}/{nome}'
+            dest = f'prova-server/{giorno}/numerati/{nome}' if prova else percorso
             with tempfile.TemporaryDirectory() as tmp:
                 sorgente, nuovo = Path(tmp) / 'sorgente.pdf', Path(tmp) / 'numerato.pdf'
                 with requests.get(m.chiama_file_mattino('scarica', percorso=percorso)['link'], timeout=(30, 1800), stream=True) as dl:
@@ -147,23 +149,42 @@ def main():
                 try:
                     numera(sorgente, nuovo, pagine)
                 except GiaNumerato:
-                    print(f'GIÀ NUMERATO {nome}: lasciato com\'è', flush=True)
+                    scrivi(f'Numeri: {nome} già numerato, lasciato com\'è')
+                    fatti.append(nome)
                     continue
                 except Exception:
-                    print('\n'.join(f'      {x}' for x in dettaglio), flush=True)
+                    scrivi('\n'.join(f'      {x}' for x in dettaglio))
                     raise
                 link = m.chiama_file_mattino('carica', percorsi=[dest])['link'][dest]
                 with open(nuovo, 'rb') as f:
                     up = requests.put(link, data=f, timeout=(30, 1800), headers={'Content-Type': 'application/pdf', 'x-upsert': 'true'})
                 if not up.ok:
                     raise RuntimeError(f'caricamento HTTP {up.status_code} {up.text[:120]}')
-                print(f"   {nome}: " + ' '.join(x + (f'/{y}' if y else '') for x, y in pagine), flush=True)
-                print(f'OK {nome}: {len(pagine)} pagine, {sorgente.stat().st_size // 1024 ** 2} → {nuovo.stat().st_size // 1024 ** 2} MB → {dest}', flush=True)
+                scrivi(f"Numeri: {nome}, {len(pagine)} pagine: " + ' '.join(x + (f'/{y}' if y else '') for x, y in pagine))
+                fatti.append(nome)
             gc.collect()
         except Exception as e:
-            errori += 1
-            print(f'NON TOCCATO {nome}: {type(e).__name__}: {str(e)[:200]}', flush=True)
-    print(f'Fine: {len(args.pdf) - errori} numerati, {errori} non toccati', flush=True)
+            falliti.append(nome)
+            scrivi(f'ATTENZIONE: {nome} senza numeri, PDF non toccato ({type(e).__name__}: {str(e)[:200]})')
+    return fatti, falliti
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--giorno', required=True)
+    ap.add_argument('--dal', required=True)
+    ap.add_argument('--al', required=True)
+    ap.add_argument('--pdf', action='append', required=True)
+    ap.add_argument('--problemi', action='append', default=[])
+    ap.add_argument('--anche', action='append', default=[])
+    ap.add_argument('--prova', action='store_true', help='i PDF numerati in prova-server/<giorno>/numerati/, la scheda non li mostra')
+    ap.add_argument('--env', type=Path, default=m.QUI / '.env')
+    args = ap.parse_args()
+    m.carica_env(args.env)
+    m.registra_font()
+    fatti, falliti = numera_giorno(args.giorno, args.pdf, args.dal, args.al, args.problemi, args.anche, args.prova,
+                                   lambda t: print(t, flush=True))
+    print(f'Fine: {len(fatti)} numerati, {len(falliti)} non toccati', flush=True)
     return 0   # mai 1: il servizio lanciato una volta sola ripartirebbe da capo
 
 
