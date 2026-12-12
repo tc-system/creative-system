@@ -173,3 +173,34 @@ html.dark .an-page {
 #an-tip .an-delta.is-buono { color: #5BE37A; background: rgba(91, 227, 122, .14); }
 #an-tip .an-delta.is-male { color: #FF8C90; background: rgba(255, 140, 144, .14); }
 #an-tip .an-delta.is-pari, #an-tip .an-delta.is-nuovo { color: #D4D4DA; background: rgba(255, 255, 255, .1); }
+
+/* Margine e contatti dei clienti (analytics-margini.js) */
+.an-attesa.is-piccola { padding: 28px 20px; }
+.an-mini { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+@media (max-width: 900px) { .an-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.an-mini-n { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 14px; background: var(--an-vuoto); }
+.an-mini-n span { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.an-mini-n b { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.an-mini-n small { font-size: .76rem; color: var(--text-secondary); }
+.an-mini-n.is-forte { background: color-mix(in srgb, var(--an-c) 13%, var(--bg-card, #fff)); }
+.an-mini-n.is-forte b { color: color-mix(in srgb, var(--an-c) 75%, var(--text-primary)); }
+.an-avvisi { margin: 0 0 14px; padding: 10px 14px 10px 30px; border-radius: 12px; font-size: .8rem; color: var(--text-secondary);
+  background: color-mix(in srgb, #F2A600 14%, var(--bg-card, #fff)); }
+.an-avvisi li + li { margin-top: 4px; }
+.an-avvisi b { color: var(--text-primary); }
+.an-sotto-titolo { margin: 18px 0 8px; font-size: .85rem; font-weight: 800; color: var(--text-primary); }
+.an-sotto-titolo small { font-weight: 600; color: var(--text-muted); margin-left: 6px; }
+.an-barra-ricavo { fill: color-mix(in srgb, var(--an-c) 22%, var(--an-vuoto)); }
+.an-gruppi td { white-space: nowrap; }
+.an-costo { width: 92px; font: inherit; font-size: .82rem; font-variant-numeric: tabular-nums; text-align: right; padding: 5px 8px; border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 30%, transparent); background: var(--bg-card, #fff); color: var(--text-primary); }
+.an-costo.is-vuoto { background: color-mix(in srgb, #F2A600 12%, var(--bg-card, #fff)); }
+.an-costo.is-errore { border-color: #dc2626; }
+.an-costo:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.an-fonte { font-size: .66rem; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: var(--an-vuoto); color: var(--text-muted); margin-left: 4px; }
+.an-nota { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .76rem; color: var(--text-muted); }
+.an-mix-margine { background: var(--an-ink); }
+.an-span-2 .an-mix-leg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 28px; }
+@media (max-width: 900px) { .an-span-2 .an-mix-leg { grid-template-columns: 1fr; } }
+.an-span-2 .an-mix-leg li { grid-template-columns: 11px minmax(0, 1fr) auto 64px; }
+.an-tabella.an-gruppi td.an-t-mese { text-transform: none; }

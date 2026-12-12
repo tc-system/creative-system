@@ -15,7 +15,8 @@
 -- La tipologia di una riga Shopify si legge dal nome del prodotto (es. «Calzino - Faccia» → CALZINI),
 -- anche nella stima dei lotti di lavorazione (prima c'era tempi_categorie).
 --
--- Richiede costi-vivi.sql e tempi-lavorazione.sql. Si può rieseguire.
+-- Richiede costi-vivi.sql, tempi-lavorazione.sql e (per il costo dei prodotti dei siti) analytics-margini-contatti.sql, parte 1.
+-- Si può rieseguire.
 -- ════════════════════════════════════════════════════════
 
 -- ─────────────────────────────────────────────
@@ -335,16 +336,20 @@ declare
   v_manca text[] := '{}'; r record;
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0; v_dtf numeric := 0;
   v_lordo numeric; v_comm numeric := 0; v_pag text; v_metodo text; v_pct numeric; v_fisso numeric;
+  v_costo numeric; v_senza boolean := false;
 begin
   select * into s from shopify_orders where id = p_id;
   if not found then return null; end if;
 
   for r in
-    select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, x->>'titolo' titolo, m.*
+    select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, x->>'titolo' titolo, _tc_gruppo_titolo(x->>'titolo') gruppo, m.*
       from jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) x
       left join lateral _tc_categoria_riga(x) m on true
   loop
     v_pezzi := v_pezzi + r.q;
+    -- Costo del prodotto: a pezzo per gruppo (Brand → Analytics → Margine; da Shopify se c'è il «Costo per articolo»)
+    v_costo := (select c.costo from shopify_costi_gruppi c where c.store_id = s.store_id and c.gruppo = r.gruppo);
+    if v_costo is null then v_senza := true; else v_prod := v_prod + r.q * v_costo; end if;
     if r.id is null then
       -- «Non si lavora» (scelto a mano, senza tipologia): nessun tempo e nessun avviso
       if not exists (select 1 from tipologie_titoli where titolo = r.titolo) then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; end if;
@@ -352,8 +357,8 @@ begin
     end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
   end loop;
-  -- Le righe Shopify non sono collegate ai prodotti dell'anagrafica: costo dei prodotti e DTF non ancora contati
-  if v_pezzi > 0 then v_manca := v_manca || text 'Shopify: costo dei prodotti e DTF non collegati'; end if;
+  -- Costo dei prodotti (stampa compresa) per gruppo: quelli senza costo restano a zero e si segnalano
+  if v_senza then v_manca := v_manca || text 'Shopify: prodotti senza costo'; end if;
 
   -- Ricavo: movimenti di vendita (rimborsi compresi), altrimenti il totale. IVA compresa
   v_lordo := case when s.annullato_at is not null then 0

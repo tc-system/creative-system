@@ -63,7 +63,9 @@ function anScegliMese(negozio, mese) {
   renderComunicazionePage();
 }
 function anAggiorna(negozio) {
-  delete Analytics.dati[anChiave(negozio, Analytics.anno[negozio], Analytics.mese[negozio])];
+  const k = anChiave(negozio, Analytics.anno[negozio], Analytics.mese[negozio]);
+  delete Analytics.dati[k];
+  delete AnExtra.dati[`margini|${k}`]; delete AnExtra.dati[`contatti|${k}`];
   renderComunicazionePage();
 }
 
@@ -303,6 +305,8 @@ function renderAnalytics(negozio) {
       </section>
     </div>
 
+    ${anSezioneMargine(negozio.id, d, r)}
+
     <section class="glass-card an-card an-span-2">
       <header class="an-card-head">
         <div><h3>Velocità di evasione</h3><p>Giorni lavorativi dall'ordine alla spedizione · ${c.spediti ? `<b>${anPct(anSomma(r.serie, 'ev0') + anSomma(r.serie, 'ev1'), c.spediti)}</b> partiti entro il giorno dopo${perMese ? '' : ' · per giorno dell\'ordine'}` : 'nessuna spedizione'}</p></div>
@@ -310,6 +314,8 @@ function renderAnalytics(negozio) {
       </header>
       <div class="an-chart" data-an="evasione" style="height:240px"></div>
     </section>
+
+    ${anSezioneContatti(negozio.id, d, r)}
 
     <div class="an-griglia">
       <section class="glass-card an-card">
@@ -475,7 +481,7 @@ function anDisegna(d, r) {
     const w = el.clientWidth, h = el.clientHeight;
     if (!w) return;
     const tipo = el.dataset.an;
-    const f = { vendite: anGrMesi, cumulato: anGrCumulato, ordini: anGrMesi, scontrino: anGrLinea, evasione: anGrEvasione, ore: anGrOre, clienti: anGrClienti }[tipo];
+    const f = { vendite: anGrMesi, cumulato: anGrCumulato, ordini: anGrMesi, scontrino: anGrLinea, evasione: anGrEvasione, ore: anGrOre, clienti: anGrClienti, margine: anGrMargine, contatti: anGrContatti }[tipo];
     el.innerHTML = f ? f(d, r, w, h, tipo, el) : '';
   });
 }
