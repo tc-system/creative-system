@@ -51,7 +51,7 @@ query Orders($first: Int!, $after: String, $query: String!) {
       billingAddress { phone }
       shippingLine { title }
       fulfillmentOrders(first: 3) { nodes { deliveryMethod { methodType } } }
-      lineItems(first: 15) { nodes { title variantTitle sku quantity customAttributes { key value } product { productType } } }
+      lineItems(first: 15) { nodes { title variantTitle sku quantity customAttributes { key value } product { productType } discountedTotalSet { shopMoney { amount } } } }
       fulfillments(first: 5) {
         status createdAt displayStatus
         trackingInfo(first: 3) { company number url }
@@ -121,8 +121,10 @@ function toRow(storeId: string, o: any) {
     // bandiere: le bandierine scelte sulla riga (Globo Product Options), per le scorte (sql/stampe-scorte-bandiere.sql)
     // deno-lint-ignore no-explicit-any
     // tipo: il tipo di prodotto di Shopify, per la tipologia nel margine (sql/margini-ordini.sql)
+    // importo: prezzo della riga IVA compresa, sconti tolti (margine per gruppo in Analytics, sql/analytics-margini-contatti.sql)
     righe: (o.lineItems?.nodes || []).map((l: any) => ({ titolo: l.title, variante: l.variantTitle, sku: l.sku, qnt: l.quantity,
       ...(l.product?.productType ? { tipo: l.product.productType } : {}),
+      ...(l.discountedTotalSet?.shopMoney?.amount != null ? { importo: Number(l.discountedTotalSet.shopMoney.amount) } : {}),
       ...(bandiereRiga(l.customAttributes).length ? { bandiere: bandiereRiga(l.customAttributes) } : {}) })),
     indirizzo: addr ? { nome: addr.name, via: [addr.address1, addr.address2].filter(Boolean).join(', '), citta: addr.city,
                         cap: addr.zip, provincia: addr.province, paese: addr.countryCodeV2 } : null,
@@ -134,6 +136,7 @@ function toRow(storeId: string, o: any) {
     note: o.note || null,
     tags: o.tags || [],
     tipi_letti: true,
+    prezzi_letti: true,
     vendite: null,          // ordine cambiato: i movimenti di vendita si rileggono (venditeStore)
   };
 }
@@ -257,6 +260,81 @@ async function tipiStore(db: SupabaseClient, store: Store, deadline: number) {
   return fatti;
 }
 
+// ── Prezzo delle righe negli ordini importati prima che si leggesse (ultimi 400 giorni, a poco a poco) ──
+
+const PREZZI_QUERY = `
+query Prezzi($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Order { id lineItems(first: 15) { nodes { discountedTotalSet { shopMoney { amount } } } } } }
+}`;
+
+async function prezziStore(db: SupabaseClient, store: Store, deadline: number) {
+  const token = await getToken(db, store);
+  const dal = new Date(Date.now() - 400 * 86_400_000).toISOString();
+  let fatti = 0;
+  while (Date.now() < deadline) {
+    const { data: ordini, error } = await db.from('shopify_orders').select('id, shopify_id, righe')
+      .eq('store_id', store.id).eq('prezzi_letti', false).gte('creato_at', dal).order('creato_at', { ascending: false }).limit(50);
+    if (error) throw new Error(`Ordini senza prezzi: ${error.message}`);
+    if (!ordini?.length) break;
+    const data = await gql(store, token, { ids: ordini.map(o => o.shopify_id) }, PREZZI_QUERY);
+    // deno-lint-ignore no-explicit-any
+    const per = new Map((data.nodes || []).filter(Boolean).map((n: any) => [n.id, (n.lineItems?.nodes || []).map((l: any) => l.discountedTotalSet?.shopMoney?.amount ?? null)]));
+    for (const o of ordini) {
+      const prezzi = per.get(o.shopify_id) as (string | null)[] | undefined;
+      // deno-lint-ignore no-explicit-any
+      const righe = (o.righe || []).map((r: any, i: number) => (prezzi?.[i] != null ? { ...r, importo: Number(prezzi[i]) } : r));
+      const { error: e } = await db.from('shopify_orders').update({ righe, prezzi_letti: true }).eq('id', o.id);
+      if (e) throw new Error(`Salvataggio prezzi: ${e.message}`);
+      fatti++;
+    }
+  }
+  return fatti;
+}
+
+// ── Costo dei prodotti da Shopify («Costo per articolo»), una volta al giorno ──
+// Media delle varianti per gruppo (il titolo prima di « - »); i costi scritti a mano nel gestionale restano
+
+const COSTI_QUERY = `
+query Costi($after: String) {
+  productVariants(first: 250, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { product { title } inventoryItem { unitCost { amount } } }
+  }
+}`;
+
+async function costiStore(db: SupabaseClient, store: Store, deadline: number) {
+  const { data: ultimo } = await db.from('shopify_costi_gruppi').select('aggiornato_at').eq('store_id', store.id).eq('fonte', 'shopify')
+    .order('aggiornato_at', { ascending: false }).limit(1).maybeSingle();
+  const { data: giro } = await db.from('shopify_stores').select('costi_letti_at').eq('id', store.id).maybeSingle();
+  const letto = giro?.costi_letti_at || ultimo?.aggiornato_at;
+  if (letto && Date.now() - new Date(letto).getTime() < 24 * 3_600_000) return 0;
+  const token = await getToken(db, store);
+  const somme = new Map<string, { s: number; n: number }>();
+  let after: string | null = null;
+  do {
+    if (Date.now() > deadline) return 0;     // niente a metà: si riprova al giro dopo
+    const data = await gql(store, token, { after }, COSTI_QUERY);
+    for (const v of data.productVariants.nodes) {
+      const c = v.inventoryItem?.unitCost?.amount;
+      const g = String(v.product?.title || '').split(' - ')[0].trim();
+      if (c == null || !g) continue;
+      const x = somme.get(g) || { s: 0, n: 0 }; x.s += Number(c); x.n++; somme.set(g, x);
+    }
+    after = data.productVariants.pageInfo.hasNextPage ? data.productVariants.pageInfo.endCursor : null;
+  } while (after);
+  const { data: manuali } = await db.from('shopify_costi_gruppi').select('gruppo').eq('store_id', store.id).eq('fonte', 'manuale');
+  const fissi = new Set((manuali || []).map((m: { gruppo: string }) => m.gruppo));
+  const righe = [...somme].filter(([g]) => !fissi.has(g)).map(([gruppo, x]) => ({
+    store_id: store.id, gruppo, costo: Math.round((x.s / x.n) * 100) / 100, fonte: 'shopify', aggiornato_at: new Date().toISOString(), aggiornato_da: 'Shopify',
+  }));
+  if (righe.length) {
+    const { error } = await db.from('shopify_costi_gruppi').upsert(righe, { onConflict: 'store_id,gruppo' });
+    if (error) throw new Error(`Costi: ${error.message}`);
+  }
+  await db.from('shopify_stores').update({ costi_letti_at: new Date().toISOString() }).eq('id', store.id);
+  return righe.length;
+}
+
 // ── Un negozio ──
 
 type Vecchi = { aggiornati_da: string; creati_prima: string };
@@ -320,7 +398,15 @@ async function syncStore(db: SupabaseClient, store: Store, deadline: number, vec
   try { tipi = await tipiStore(db, store, deadline); }
   catch (e) { tipi = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
 
-  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, tipi, completo: finito };
+  let prezzi: number | string = 0;
+  try { prezzi = await prezziStore(db, store, deadline); }
+  catch (e) { prezzi = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  let costi: number | string = 0;
+  try { costi = await costiStore(db, store, deadline); }
+  catch (e) { costi = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, tipi, prezzi, costi, completo: finito };
 }
 
 // ── Ingresso ──
