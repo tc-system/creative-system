@@ -219,7 +219,10 @@ async function cercaOrdini(db: SupabaseClient, mail: Row) {
 
   const testo = `${mail.oggetto || ''}\n${(mail.testo || '').slice(0, 4000)}`;
   // Anche col prefisso del negozio (CIC-7551, BJ-1234, BFL-…): su Shopify i numeri sono salvati così
-  const numeri = [...new Set([...testo.matchAll(/(?:(?<=[A-Za-z]-)|(?<![\d.,/-]))#?(\d{3,7})(?![\d.,/-]*\d)/g)].map(m => m[1]))].slice(0, 6);
+  // Un numero subito dopo il nome di un mese è l'anno di una data («5 dicembre 2026»), non un ordine
+  const MESE = /(?:gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?|january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\.?\s+$/i;
+  const numeri = [...new Set([...testo.matchAll(/(?:(?<=[A-Za-z]-)|(?<![\d.,/-]))#?(\d{3,7})(?![\d.,/-]*\d)/g)]
+    .filter(m => !MESE.test(testo.slice(Math.max(0, m.index! - 15), m.index))).map(m => m[1]))].slice(0, 6);
   const { data: citati } = numeri.length
     ? await db.from('shopify_orders').select(campi)
       .or(numeri.flatMap(n => [`numero.eq."${n}"`, `numero.eq."#${n}"`, `numero.like."*-${n}"`]).join(',')).limit(8)
