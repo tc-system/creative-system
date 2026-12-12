@@ -182,7 +182,7 @@ begin
     select jsonb_object_agg(id, jsonb_build_object(
              'v7', v7, 'v28', v28, 'ritmo', round(ritmo::numeric, 2),
              'prossimi7', ceil(ritmo * 7 * 1.1)::int,
-             'giorni', case when ritmo > 0 then floor(quantita / ritmo)::int end,
+             'giorni', case when ritmo > 0 then greatest(0, floor(quantita / ritmo))::int end,
              'da_stampare', greatest(0, ceil(ritmo * 7 * 1.1)::int + coalesce(soglia, 0) - quantita),
              'file', case when coalesce(pezzi_file, 0) > 0
                           then ceil(greatest(0, ceil(ritmo * 7 * 1.1)::int + coalesce(soglia, 0) - quantita)::numeric / pezzi_file)::int end))

@@ -203,7 +203,7 @@ function scorteRigaHtml(r, prima, campi) {
   const pv = ScorteStampe.prev[r.id];
   if (pv && r.regola !== 'bandiere' && (pv.v28 > 0 || pv.da_stampare > 0)) {
     const tip = `Usati ${pv.v7} negli ultimi 7 giorni e ${pv.v28} negli ultimi 28: circa ${String(pv.ritmo).replace('.', ',')} al giorno.`
-      + ` Prossimi 7 giorni: ${pv.prossimi7} pezzi (con il 10% di margine).${pv.giorni != null ? ` I pezzi bastano per circa ${pv.giorni} giorni.` : ''}`;
+      + ` Prossimi 7 giorni: ${pv.prossimi7} pezzi (con il 10% di margine).${pv.giorni != null ? (pv.giorni ? ` I pezzi bastano per circa ${pv.giorni} giorni.` : " I pezzi sono finiti.") : ''}`;
     stato += pv.da_stampare > 0
       ? `<span class="scorte-stato is-giallo" title="${escapeHtml(tip)}">Settimana: servono ${pv.prossimi7} · ${scorteArticolo(r) ? 'riordina' : 'stampa'} ${pv.file ? `${pv.file} ${pv.file === 1 ? 'file' : 'file'} (${pv.file * r.pezzi_file} pz)` : `${pv.da_stampare} pz`}</span>`
       : `<span class="scorte-stato is-verde" title="${escapeHtml(tip)}">Bastano ${pv.giorni != null ? `${pv.giorni} gg` : ''}</span>`;
