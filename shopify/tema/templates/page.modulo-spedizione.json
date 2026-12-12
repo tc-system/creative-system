@@ -1,0 +1,6 @@
+{
+  "sections": {
+    "modulo": { "type": "modulo-spedizione", "settings": {} }
+  },
+  "order": ["modulo"]
+}

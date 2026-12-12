@@ -50,8 +50,27 @@ const giorno = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('i
 const ora = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }) : '';
 
 // Pratica dal token, con ordine, spedizione e negozio
-async function pratica(db: SupabaseClient, token: string) {
-  if (!UUID.test(token)) return null;
+// Il codice arriva in due forme: il token intero (disconoscimento.html?t=…) oppure, dall'indirizzo per negozio
+// cs.pngs.it/<negozio>/modulodisconoscimentofirma/<numero ordine>-<codice>, "negozio:numero-codice", dove il codice
+// sono i primi 6 caratteri del token: senza, il numero d'ordine da solo non apre nulla.
+const BREVE = /^([a-z]{3,30}):([A-Za-z0-9-]{1,20})-([0-9a-f]{6})$/;
+async function tokenDaBreve(db: SupabaseClient, t: string): Promise<string | null> {
+  const m = t.match(BREVE);
+  if (!m) return null;
+  const [, negozio, numero, codice] = m;
+  const { data: ord } = await db.from('shopify_orders').select('id').eq('store_id', negozio)
+    .in('numero', [`#${numero.toUpperCase()}`, numero.toUpperCase()]);
+  if (!ord?.length) return null;
+  const { data: pr } = await db.from('pratiche').select('token').eq('tipo', 'non_ricevuto').eq('negozio', negozio)
+    .in('ordine_id', ord.map((o: Row) => o.id))
+    .gte('token', `${codice}00-0000-0000-0000-000000000000`).lte('token', `${codice}ff-ffff-ffff-ffff-ffffffffffff`)
+    .order('created_at', { ascending: false }).limit(1);
+  return pr?.[0]?.token || null;
+}
+
+async function pratica(db: SupabaseClient, codice: string) {
+  const token = UUID.test(codice) ? codice : await tokenDaBreve(db, codice);
+  if (!token) return null;
   const { data: p } = await db.from('pratiche').select('*').eq('token', token).eq('tipo', 'non_ricevuto').maybeSingle();
   if (!p) return null;
   const [{ data: o }, { data: s }, { data: casella }] = await Promise.all([

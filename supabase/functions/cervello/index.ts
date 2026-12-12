@@ -24,6 +24,8 @@ import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { correzioneGls, mandaCorrezioneGls, GLS_MAIL } from './gls-correzione.ts';
+import { chiediNuovoNumero, daChiedere, forseRietichettata } from '../_shared/gls-rietichettate.ts';
+import { leggiQapla, qaplaBreve } from '../_shared/qapla.ts';
 
 const PER_GIRO = 6;              // mail per giro, elaborate in parallelo
 const MAX_TENTATIVI = 3;         // poi la mail diventa comunque un task, senza bozza
@@ -163,6 +165,7 @@ Regole della bozza:
 - Se il cliente chiede di un ordine e non ne risulta nessuno del mittente, chiedigli il numero d'ordine e il nome e cognome usati per l'acquisto.
 - Gli ordini con "trovato_con": "nome" hanno nome e cognome del cliente scritti nella mail ma un'email diversa: valgono come "non verificato" e non li dai per certi al cliente.
 - Gli ordini con "trovato_con": "telefono" hanno lo stesso numero di telefono scritto nella mail ma un'email diversa: valgono come "non verificato".
+- Gli ordini con "trovato_con": "numero_e_nome" hanno il numero d'ordine scritto nella mail e lo stesso nome e cognome del cliente: sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Gli ordini con "trovato_con": "telefono_e_nome" hanno lo stesso telefono e lo stesso nome e cognome del cliente (scritti nella mail o nell'indirizzo email): sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Quando dai il tracking di un ordine, scrivi il numero e subito dopo, su una riga a sé, il suo "url" completo così com'è: nella mail il numero diventa il link alla pagina del tracking. Senza "url" scrivi solo il numero.
 - Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio, senza problemi di consegna, rispondi solo così, senza altre frasi e senza farne un dubbio: "Buongiorno,\nl'ordine è in viaggio, può seguire la spedizione qua: NUMERO\nURL" e poi la firma (col "tu": "Ciao Nome,\nl'ordine è in viaggio, puoi seguire la spedizione qua: NUMERO\nURL"). NUMERO e URL sono il numero e l'"url" del tracking.
@@ -178,6 +181,8 @@ Regole della bozza:
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
 - Pacco consegnato per GLS ma non ricevuto dal cliente, prima volta (l'ordine non ha "pratica_non_ricevuto"): scrivi quando GLS l'ha consegnato ("consegnata_il") e chi ha firmato ("firmato_da", copiato così com'è). Se "consegnato_a_punto_ritiro" è true, il corriere l'ha lasciato al punto di ritiro indicato in "firmato_da": dillo chiaramente e invitalo a ritirarlo lì, senza parlare di vicini. Altrimenti chiedigli di controllare presso i vicini, i familiari, in portineria, nella cassetta delle lettere e nei posti dove il corriere lascia di solito i pacchi, e di farci sapere se non lo trova. Non promettere rimborsi né nuove spedizioni e non scrivere che contatti o verifichi con GLS: il passo con GLS arriva dopo, col modulo, solo se il cliente non lo trova. Questa risposta parte da sola: non è un dubbio, anche se il cliente chiede di contattare il corriere.
 - Pacco consegnato ma non ricevuto, seconda volta: se l'ordine ha "pratica_non_ricevuto" con fase "verifica" e il cliente dice di aver controllato senza trovarlo, scrivi che ci dispiace e che per aprire la verifica con GLS serve una sua dichiarazione firmata: dal link compila i suoi dati e firma direttamente dal telefono (col dito), oppure scarica il modulo, lo firma a penna e lo carica; in tutti e due i casi aggiunge una foto del documento d'identità; appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo l'ordine. Metti "link_modulo" completo, così com'è, su una riga a sé. Non è un dubbio. Se la fase è "modulo_inviato", il link gliel'abbiamo già mandato: ridaglielo e ricordagli i passaggi. Se la fase è "inviato_gls" o "rispedito", il modulo è già arrivato: scrivi a che punto siamo (inviato a GLS, ordine in preparazione o rispedito col nuovo tracking "nuovo_tracking").
+- Se la spedizione ha "forse_rietichettata": true, l'etichetta è una LU86 e GLS spesso rietichetta questi pacchi con un numero nuovo, per questo il tracking non mostra scansioni. Non è un dubbio e non serve un controllo di una persona: scrivi al cliente che sul tracking non risultano ancora scansioni perché probabilmente GLS ha rietichettato il pacco con un nuovo numero di spedizione, che abbiamo già chiesto a GLS (se c'è "nuovo_numero_chiesto_a_gls_il") e che gli mandiamo appena ce lo comunicano. Non dire che il pacco è perso o non ritirato e non dare date di consegna.
+- Se la spedizione ha "qapla", è lo stato letto ora da Qapla', il sistema che segue le nostre spedizioni: usalo insieme allo storico GLS. Se "qapla.nuovo_tracking" c'è, GLS ha rietichettato il pacco con un numero nuovo: dai al cliente il nuovo numero e, su una riga a sé, "nuovo_tracking_url", spiegando in breve che il corriere ha cambiato l'etichetta e che quello è il numero da seguire; non è un dubbio. Se GLS non mostra scansioni ma Qapla' ha uno stato di viaggio o di consegna, vale quello di Qapla'.
 - Ritiro in sede GLS: se la spedizione ha "deposito_gls", usalo nella bozza: scrivi indirizzo (GLS + sede, indirizzo, CAP, provincia) e telefono del deposito dove ritirare il pacco, consigliando di chiamare prima di andare per orari e conferma. "luogo_eventi" è il paese dove il corriere ha registrato gli eventi, non il deposito: non citarlo come luogo di ritiro. Senza "deposito_gls" non inventare indirizzi.`;
 
 // deno-lint-ignore no-explicit-any
@@ -191,8 +196,14 @@ function linkTracking(t: Row): string | null {
   return `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${n.slice(2)}&locpartenza=${n.slice(0, 2)}`;
 }
 
-// Pagina pubblica del modulo di disconoscimento firma (disconoscimento.html, supabase/functions/disconoscimento)
-export const linkModulo = (token: string) => `https://cs.pngs.it/disconoscimento.html?t=${token}`;
+// Pagina pubblica del modulo di disconoscimento firma: cs.pngs.it/<negozio>/modulodisconoscimentofirma/<numero ordine>-<codice>
+// (disconoscimento.html, sito/Caddyfile, supabase/functions/disconoscimento). Uguale a praticaLinkModulo in js/pratiche.js.
+export const linkModulo = (p: { token: string; negozio: string; numero?: string | null; ordine_id?: string | null }) => {
+  const n = String(p.numero || '').split(/\s+/)[0].replace(/^#/, '');
+  return p.ordine_id && /^[A-Za-z0-9-]+$/.test(n)
+    ? `https://cs.pngs.it/${p.negozio}/modulodisconoscimentofirma/${n}-${String(p.token).slice(0, 6)}`
+    : `https://cs.pngs.it/disconoscimento.html?t=${p.token}`;
+};
 
 // Chi ha firmato la consegna per GLS: la nota dell'evento "Consegnata" (codice 906). Negozi, armadietti e punti
 // di ritiro (es. "CLICK EN GO LUCI20A") vogliono dire che il pacco aspetta lì, non che l'ha preso un vicino.
@@ -217,9 +228,14 @@ async function cercaOrdini(db: SupabaseClient, mail: Row) {
     .ilike('email', mittente.replace(/([%_\\])/g, '\\$1')).order('creato_at', { ascending: false }).limit(8);
 
   const testo = `${mail.oggetto || ''}\n${(mail.testo || '').slice(0, 4000)}`;
-  const numeri = [...new Set([...testo.matchAll(/(?<![\d.,/-])#?(\d{3,7})(?![\d.,/-]*\d)/g)].map(m => m[1]))].slice(0, 6);
+  // Anche col prefisso del negozio (CIC-7551, BJ-1234, BFL-…): su Shopify i numeri sono salvati così
+  // Un numero subito dopo il nome di un mese è l'anno di una data («5 dicembre 2026»), non un ordine
+  const MESE = /(?:gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?|january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\.?\s+$/i;
+  const numeri = [...new Set([...testo.matchAll(/(?:(?<=[A-Za-z]-)|(?<![\d.,/-]))#?(\d{3,7})(?![\d.,/-]*\d)/g)]
+    .filter(m => !MESE.test(testo.slice(Math.max(0, m.index! - 15), m.index))).map(m => m[1]))].slice(0, 6);
   const { data: citati } = numeri.length
-    ? await db.from('shopify_orders').select(campi).in('numero', numeri.flatMap(n => [n, `#${n}`])).limit(8)
+    ? await db.from('shopify_orders').select(campi)
+      .or(numeri.flatMap(n => [`numero.eq."${n}"`, `numero.eq."#${n}"`, `numero.like."*-${n}"`]).join(',')).limit(8)
     : { data: [] };
 
   // Numeri di telefono scritti nella mail (firma, modulo contatti): si confrontano le ultime 9 cifre
@@ -250,7 +266,9 @@ async function cercaOrdini(db: SupabaseClient, mail: Row) {
   };
 
   const visti = new Set<string>();
-  return [...(suoi || []), ...(citati || []), ...perNome.map(o => ({ ...o, trovato_con: 'nome' })),
+  return [...(suoi || []),
+    ...(citati || []).map(o => (o.email || '').toLowerCase() !== mittente && telefonoENome(o) ? { ...o, trovato_con: 'numero_e_nome', verificato_da: 'numero_e_nome' } : o),
+    ...perNome.map(o => ({ ...o, trovato_con: 'nome' })),
     ...(perTelefono || []).map(o => telefonoENome(o) ? { ...o, trovato_con: 'telefono_e_nome', verificato_da: 'telefono_e_nome' } : { ...o, trovato_con: 'telefono' })].filter(o => {
     const k = `${o.store_id}:${o.numero}`;
     if (visti.has(k)) return false;
@@ -279,7 +297,7 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
   }
 }
 
-// Ordine del mittente: stessa email, oppure stesso telefono e stesso nome e cognome
+// Ordine del mittente: stessa email, oppure stesso nome e cognome con lo stesso telefono o il numero d'ordine citato
 const delMittente = (o: Row, mittente: string) => !!o.verificato_da || (o.email || '').toLowerCase() === mittente;
 
 // Solo ciò che serve: se il mittente non è il titolare dell'ordine, niente dati personali
@@ -439,10 +457,10 @@ async function praticaDaSola(db: SupabaseClient, a: Row, ordini: Row[], tracciat
   const { count } = await db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true')
     .gte('created_at', new Date(Date.now() - 86_400_000).toISOString());
   if ((count ?? MAX_AUTOMATICHE_GIORNO) >= MAX_AUTOMATICHE_GIORNO) return false;
-  const { data: pr } = await db.from('pratiche').select('fase, token').eq('ordine_id', consegnati[0].id).eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').maybeSingle();
+  const { data: pr } = await db.from('pratiche').select('fase, token, negozio, numero, ordine_id').eq('ordine_id', consegnati[0].id).eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').maybeSingle();
   if (a.pratica === 'disconoscimento') {
     // Il link deve esserci davvero, ed essere quello della sua pratica
-    return !!pr && ['verifica', 'modulo_inviato'].includes(pr.fase) && a.bozza.includes(linkModulo(pr.token));
+    return !!pr && ['verifica', 'modulo_inviato'].includes(pr.fase) && a.bozza.includes(linkModulo(pr));
   }
   // Prima risposta: una sola volta (pratica nuova o appena aperta) e nessuna nostra mail al cliente nelle ultime 24 ore
   if (pr && pr.fase !== 'verifica') return false;
@@ -526,14 +544,29 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
 
   // Stato vero della spedizione dallo storico GLS: lo stato di Shopify spesso non si aggiorna
   const { data: tracciate } = ordini.length
-    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, spedito_at, richiesta_gls_at, store_id, qapla').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
+  // Spedizioni che non vanno lisce: lo stato di Qapla' letto adesso (nuovo numero dopo una rietichettatura, eventi che GLS non dà)
+  for (const t of (tracciate || []) as Row[]) {
+    if (!['senza_dati', 'ritardo', 'problema'].includes(t.stato)) continue;
+    const q = await leggiQapla(t.store_id, t.numero).catch(() => null);
+    if (q) t.qapla = qaplaBreve(q);
+  }
+  // LU86 senza scansioni: GLS spesso rietichetta il pacco. Il nuovo numero si chiede a GLS Lucca (una volta sola)
+  for (const t of (tracciate || []) as Row[]) {
+    if (!forseRietichettata(t.numero, t.eventi) || t.richiesta_gls_at || !t.spedito_at || t.qapla?.nuovo_tracking) continue;
+    const dal = new Date(t.spedito_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+    const { data: giorni } = await db.rpc('tc_giorni_lavorativi', { p_da: dal, p_a: oggiRoma() });
+    if (!daChiedere(giorni ?? 0)) continue;
+    const o = ordini.find(x => x.id === t.ordine_id);
+    t.richiesta_gls_at = await chiediNuovoNumero(db, { ordine_id: t.ordine_id, numero: t.numero, numero_ordine: o?.numero, cliente: o?.cliente, spedito_at: t.spedito_at });
+  }
   // Pacchi "consegnati ma non ricevuti" già in lavorazione: fase e link del modulo di disconoscimento firma
   const { data: aperte } = ordini.length
-    ? await db.from('pratiche').select('ordine_id, fase, token, rispedito_tracking, created_at').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('pratiche').select('ordine_id, negozio, numero, fase, token, rispedito_tracking, created_at').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
   const pratiche = new Map((aperte || []).filter((p: Row) => p.fase).map((p: Row) => [p.ordine_id, {
-    fase: p.fase, aperta_il: String(p.created_at).slice(0, 10), link_modulo: linkModulo(p.token),
+    fase: p.fase, aperta_il: String(p.created_at).slice(0, 10), link_modulo: linkModulo(p),
     ...(p.rispedito_tracking ? { nuovo_tracking: p.rispedito_tracking } : {}),
   }]));
   // Già svincolata: GLS ripete "in giacenza, attesa istruzioni" finché il deposito non rimette in
@@ -569,6 +602,8 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     stato: t.stato, problema: t.problema, ultimo_stato_gls: t.ultimo_evento, quando: t.ultimo_at, consegnata_il: t.consegnata_at,
     ...(t.problema && GIACENZE.has(t.problema) && t.deposito?.sede ? { deposito_gls: t.deposito } : {}),
     ...firmaConsegna(t),
+    ...(t.qapla ? { qapla: { ...t.qapla, ...(t.qapla.nuovo_tracking ? { nuovo_tracking_url: linkTracking({ numero: t.qapla.nuovo_tracking }) } : {}) } } : {}),
+    ...(forseRietichettata(t.numero, t.eventi) && !t.qapla?.nuovo_tracking ? { forse_rietichettata: true, ...(t.richiesta_gls_at ? { nuovo_numero_chiesto_a_gls_il: String(t.richiesta_gls_at).slice(0, 10) } : {}) } : {}),
     ...(pratiche.has(t.ordine_id) ? { pratica_non_ricevuto: pratiche.get(t.ordine_id) } : {}),
   }]));
 
