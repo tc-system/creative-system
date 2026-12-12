@@ -402,6 +402,31 @@ async function aggiornaTask(db: SupabaseClient, s: Row, esito: Row, eventi: Even
   if (error && error.code !== '23505') throw new Error(error.message);
 }
 
+// ── Svincoli in coda: partono appena GLS apre la giacenza ──
+// GLS accetta lo svincolo solo con la giacenza aperta (gls-svincolo lo mette in coda prima). Consegnato
+// nel frattempo: il task si chiude, lo svincolo non serve più.
+async function svincoliInCoda(db: SupabaseClient, s: Row, esito: Row, eventi: Evento[] | null) {
+  const { data: coda } = await db.from('tasks').select('id').eq('analisi->svincolo->>tracking', s.tracking)
+    .eq('analisi->svincolo->>stato', 'in_coda').not('stato', 'in', '(completato,non_completato)');
+  if (!coda?.length) return 0;
+  if (esito.stato === 'consegnata') {
+    for (const t of coda) await db.from('tasks').update({ stato: 'completato', motivo: `Chiuso da solo: GLS ha consegnato ${s.tracking}, lo svincolo in coda non serve più` }).eq('id', t.id);
+    return 0;
+  }
+  const e = eventi?.[0];
+  if (!e || !(String(e.codice) === '66' || /giacenza|attesa di istruzioni/i.test(e.stato))) return 0;
+  let mandati = 0;
+  for (const t of coda) {
+    const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/gls-svincolo`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-sync-key': Deno.env.get('SHOPIFY_SYNC_KEY') || '' },
+      body: JSON.stringify({ task_id: t.id, dalla_coda: true }), signal: AbortSignal.timeout(90_000),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (j?.success) mandati++; else console.error('Svincolo dalla coda', s.tracking, j?.error || r.status);
+  }
+  return mandati;
+}
+
 // ── Task delle mail risolti su GLS ──
 // Il lavoro può essere fatto anche fuori da qui (sito GLS, telefono): i task delle mail sull'ordine
 // si chiudono quando GLS lo mostra. Consegnata: stato ordine e problemi. Pacco che riparte dopo una
@@ -633,6 +658,7 @@ Deno.serve(async (req) => {
     const { data: avviso } = await db.from('spedizioni_tracking').select('avviso_cliente_at, avviso_cliente_esito, svincolata_at, svincolo_tipo').eq('ordine_id', s.ordine_id).maybeSingle();
     await aggiornaTask(db, s, esito, eventi, tipo?.id || null, avviso, dest);
     await chiudiTaskMail(db, s, esito, eventi).catch(e => console.error('Chiusura task mail', s.numero_ordine, e));
+    await svincoliInCoda(db, s, esito, eventi).catch(e => console.error('Svincoli in coda', s.numero_ordine, e));
     if (esito.stato === 'in_viaggio') partiti += await rispondiPartito(db, s).catch(e => { console.error('Risposta ordine partito', s.numero_ordine, e); return 0; });
     conteggio[esito.stato] = (conteggio[esito.stato] || 0) + 1;
     await new Promise(r => setTimeout(r, PAUSA_MS));
