@@ -710,6 +710,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         if (['non_ricevuto', 'disconoscimento'].includes(a.pratica)) {
           const ids = ordini.filter(o => delMittente(o, mittente)).map(o => o.id);
           const { data: prs } = ids.length ? await db.from('pratiche').select('id').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ids) : { data: [] };
+          if (prs?.length) await db.from('pratiche').update({ stato: 'attesa_cliente', updated_at: new Date().toISOString() }).in('id', prs.map((x: Row) => x.id));
           for (const pr of prs || []) await db.from('pratiche_note').insert({ pratica_id: pr.id, testo: a.pratica === 'disconoscimento'
             ? 'Mandato da solo al cliente il link al modulo di disconoscimento firma' : 'Mandata da sola la prima risposta: chi ha firmato per GLS e dove cercare il pacco' });
         }
