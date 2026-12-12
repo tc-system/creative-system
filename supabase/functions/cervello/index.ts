@@ -163,6 +163,7 @@ Regole della bozza:
 - Se il cliente chiede di un ordine e non ne risulta nessuno del mittente, chiedigli il numero d'ordine e il nome e cognome usati per l'acquisto.
 - Gli ordini con "trovato_con": "nome" hanno nome e cognome del cliente scritti nella mail ma un'email diversa: valgono come "non verificato" e non li dai per certi al cliente.
 - Gli ordini con "trovato_con": "telefono" hanno lo stesso numero di telefono scritto nella mail ma un'email diversa: valgono come "non verificato".
+- Gli ordini con "trovato_con": "numero_e_nome" hanno il numero d'ordine scritto nella mail e lo stesso nome e cognome del cliente: sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Gli ordini con "trovato_con": "telefono_e_nome" hanno lo stesso telefono e lo stesso nome e cognome del cliente (scritti nella mail o nell'indirizzo email): sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Quando dai il tracking di un ordine, scrivi il numero e subito dopo, su una riga a sé, il suo "url" completo così com'è: nella mail il numero diventa il link alla pagina del tracking. Senza "url" scrivi solo il numero.
 - Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio, senza problemi di consegna, rispondi solo così, senza altre frasi e senza farne un dubbio: "Buongiorno,\nl'ordine è in viaggio, può seguire la spedizione qua: NUMERO\nURL" e poi la firma (col "tu": "Ciao Nome,\nl'ordine è in viaggio, puoi seguire la spedizione qua: NUMERO\nURL"). NUMERO e URL sono il numero e l'"url" del tracking.
@@ -217,9 +218,11 @@ async function cercaOrdini(db: SupabaseClient, mail: Row) {
     .ilike('email', mittente.replace(/([%_\\])/g, '\\$1')).order('creato_at', { ascending: false }).limit(8);
 
   const testo = `${mail.oggetto || ''}\n${(mail.testo || '').slice(0, 4000)}`;
-  const numeri = [...new Set([...testo.matchAll(/(?<![\d.,/-])#?(\d{3,7})(?![\d.,/-]*\d)/g)].map(m => m[1]))].slice(0, 6);
+  // Anche col prefisso del negozio (CIC-7551, BJ-1234, BFL-…): su Shopify i numeri sono salvati così
+  const numeri = [...new Set([...testo.matchAll(/(?:(?<=[A-Za-z]-)|(?<![\d.,/-]))#?(\d{3,7})(?![\d.,/-]*\d)/g)].map(m => m[1]))].slice(0, 6);
   const { data: citati } = numeri.length
-    ? await db.from('shopify_orders').select(campi).in('numero', numeri.flatMap(n => [n, `#${n}`])).limit(8)
+    ? await db.from('shopify_orders').select(campi)
+      .or(numeri.flatMap(n => [`numero.eq."${n}"`, `numero.eq."#${n}"`, `numero.like."*-${n}"`]).join(',')).limit(8)
     : { data: [] };
 
   // Numeri di telefono scritti nella mail (firma, modulo contatti): si confrontano le ultime 9 cifre
@@ -250,7 +253,9 @@ async function cercaOrdini(db: SupabaseClient, mail: Row) {
   };
 
   const visti = new Set<string>();
-  return [...(suoi || []), ...(citati || []), ...perNome.map(o => ({ ...o, trovato_con: 'nome' })),
+  return [...(suoi || []),
+    ...(citati || []).map(o => (o.email || '').toLowerCase() !== mittente && telefonoENome(o) ? { ...o, trovato_con: 'numero_e_nome', verificato_da: 'numero_e_nome' } : o),
+    ...perNome.map(o => ({ ...o, trovato_con: 'nome' })),
     ...(perTelefono || []).map(o => telefonoENome(o) ? { ...o, trovato_con: 'telefono_e_nome', verificato_da: 'telefono_e_nome' } : { ...o, trovato_con: 'telefono' })].filter(o => {
     const k = `${o.store_id}:${o.numero}`;
     if (visti.has(k)) return false;
@@ -279,7 +284,7 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
   }
 }
 
-// Ordine del mittente: stessa email, oppure stesso telefono e stesso nome e cognome
+// Ordine del mittente: stessa email, oppure stesso nome e cognome con lo stesso telefono o il numero d'ordine citato
 const delMittente = (o: Row, mittente: string) => !!o.verificato_da || (o.email || '').toLowerCase() === mittente;
 
 // Solo ciò che serve: se il mittente non è il titolare dell'ordine, niente dati personali
