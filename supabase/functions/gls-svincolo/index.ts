@@ -9,6 +9,11 @@
 // Si usa il conto che trova la spedizione (spedizioni_tracking.cliente_gls); se non si sa, si
 // prova prima quello del negozio e poi l'altro ("Spedizione non trovata" non tocca nessun pacco).
 //
+// GLS accetta lo svincolo solo con la giacenza aperta (di solito il giorno lavorativo dopo «indirizzo
+// errato» o la consegna fallita): prima lo svincolo va in coda (svincolo.stato "in_coda") e lo manda
+// tracking-check appena GLS apre la giacenza. Se il pacco è già ripartito o consegnato non si manda.
+// Mandato uno svincolo (o messo in coda), gli altri task di svincolo dello stesso pacco si chiudono.
+//
 // Fase di prova fino a venerdì 13/11/2026: parte con il clic di una persona, oppure come
 // automazione di claude (x-sync-key, chiamata dal database) sui task che l'utente gli affida.
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
@@ -54,6 +59,28 @@ async function giacenzaRipetuta(db: SupabaseClient, tracking: string) {
   return giorni.size >= 2 || (count ?? 0) > 0;
 }
 
+// Cosa dice lo storico GLS: giacenza aperta, in attesa che GLS la apra, ripartita o consegnata
+const IN_GIACENZA = /giacenza|attesa di istruzioni/i;
+async function statoPacco(db: SupabaseClient, tracking: string): Promise<'giacenza' | 'attesa' | 'ripartita' | 'consegnata' | 'sconosciuto'> {
+  const { data: sp } = await db.from('spedizioni_tracking').select('eventi, stato').eq('numero', tracking).maybeSingle();
+  const e = (sp?.eventi || [])[0];
+  if (!e) return 'sconosciuto';
+  const cod = String(e.codice || '');
+  if (sp?.stato === 'consegnata' || cod === '906') return 'consegnata';
+  if (cod === '66' || IN_GIACENZA.test(e.stato || '')) return 'giacenza';
+  if (['1', '7', '68'].includes(cod) || /indirizzo errato|consegna non|tentativo/i.test(e.stato || '')) return 'attesa';
+  if (['902', '903', '904', '905'].includes(cod)) return 'ripartita';
+  return 'sconosciuto';
+}
+
+// Gli altri task di svincolo aperti per lo stesso pacco (ogni mail del cliente ne crea uno): si chiudono
+async function chiudiDoppioni(db: SupabaseClient, tracking: string, tenuto: string, perche: string) {
+  const { data: altri } = await db.from('tasks').select('id').eq('analisi->svincolo->>tracking', tracking).neq('id', tenuto)
+    .not('stato', 'in', '(completato,non_completato)').not('analisi->svincolo->>stato', 'in', '(inviato,in_coda,in_invio)');
+  for (const a of altri || []) await db.from('tasks').update({ stato: 'completato', motivo: `Chiuso da solo: ${perche}` }).eq('id', a.id);
+  return (altri || []).length;
+}
+
 // Il telefono del cliente, se lo abbiamo da qualche parte: ordine, altri suoi ordini, mail del task
 async function trovaTelefono(db: SupabaseClient, sv: Row, mailId: string | null) {
   const cifre = (t: unknown) => String(t || '').replace(/[^\d+]/g, '');
@@ -87,7 +114,7 @@ const taglia = (s: unknown, n: number) => String(s ?? '').replace(/\s+/g, ' ').t
 // Primo giorno lavorativo dopo oggi (ora di Roma), nel formato GG/MM/AA che vuole GLS
 // Prossimi giorni lavorativi (gg/mm/aa) da domani: GLS a volte vuole una data più avanti
 // (es. istruzioni date in un festivo), quindi se rifiuta la data si prova la successiva.
-async function prossimiLavorativi(db: SupabaseClient, quanti = 3) {
+async function prossimiLavorativi(db: SupabaseClient, quanti = 6) {
   const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
   const d = new Date(`${oggi}T12:00:00Z`);
   const giorni: string[] = [];
@@ -179,6 +206,11 @@ Deno.serve(async (req) => {
   const sv = task.analisi?.svincolo;
   if (!sv?.tracking) return fail('Questo task non ha istruzioni per GLS');
   if (sv.stato === 'inviato') return fail('Le istruzioni sono già state mandate a GLS');
+  // Dalla coda (tracking-check, giacenza aperta) si riprendono le scelte salvate quando è stato messo in coda
+  if (body.dalla_coda) {
+    if (sv.stato !== 'in_coda' || !sv.in_coda) return fail('Questo svincolo non è in coda');
+    body = { ...sv.in_coda, task_id: task.id, dalla_coda: true };
+  }
 
   const scelta = TIPI[body.scelta] ? body.scelta : '';
   if (!scelta) return fail('Scegli cosa fare del pacco');
@@ -202,11 +234,29 @@ Deno.serve(async (req) => {
   if (testo && /\[[^\]\n]{2,300}\]|\{\{[^}\n]*\}\}|<[A-Z_ ]{3,}>/.test(testo)) return fail('La conferma contiene ancora un segnaposto tra parentesi quadre');
 
   // Prenota: due clic o due persone non mandano due volte le istruzioni
-  const { data: prenotato } = await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato: 'in_invio' } } })
-    .eq('id', task.id).neq('analisi->svincolo->>stato', 'in_invio').neq('analisi->svincolo->>stato', 'inviato').select('id');
-  if (!prenotato?.length) return fail('Le istruzioni sono già in invio');
+  // Prenota: due clic o due persone non mandano due volte le istruzioni. Un invio interrotto a metà
+  // (in_invio da più di 3 minuti) non blocca: si può riprovare.
+  if (sv.stato === 'in_invio' && sv.in_invio_at && Date.now() - Date.parse(sv.in_invio_at) < 180_000) return fail('Le istruzioni sono già in invio');
+  const { data: prenotato } = await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato: 'in_invio', in_invio_at: new Date().toISOString() } } })
+    .eq('id', task.id).neq('analisi->svincolo->>stato', 'inviato').select('id');
+  if (!prenotato?.length) return fail('Le istruzioni sono già state mandate');
 
-  const date = tipo <= 2 ? await prossimiLavorativi(db) : [''];
+  // In coda finché GLS non apre la giacenza; niente svincolo se il pacco è già ripartito o consegnato
+  const metti = async (stato: string, extra: Row) => { await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato, ...extra } } }).eq('id', task.id); };
+  const inCoda = async (motivo: string) => {
+    await metti('in_coda', { in_coda: { ...body, testo, dalla_coda: undefined }, in_coda_at: new Date().toISOString(), in_coda_da: me!.nickname, errore: null, motivo_coda: motivo });
+    await chiudiDoppioni(db, sv.tracking, task.id, `svincolo di ${sv.tracking} già in coda in un altro task`).catch(() => 0);
+    return reply({ success: true, in_coda: true, messaggio: `GLS non ha ancora aperto la giacenza: lo svincolo parte da solo appena la apre (di solito il giorno lavorativo dopo), con la risposta al cliente.` });
+  };
+  const pacco = await statoPacco(db, sv.tracking);
+  if (pacco === 'attesa' && !body.dalla_coda) return await inCoda('giacenza non ancora aperta');
+  if (pacco === 'consegnata' || pacco === 'ripartita') {
+    await metti('da_approvare', { errore: pacco === 'consegnata' ? 'Il pacco risulta già consegnato: lo svincolo non serve' : 'GLS ha già rimesso in consegna il pacco: lo svincolo non serve' });
+    return fail(pacco === 'consegnata' ? 'Il pacco risulta già consegnato: lo svincolo non serve.' : 'GLS ha già rimesso in consegna il pacco: lo svincolo non serve. Se il cliente aveva chiesto altro, scrivigli.', 409);
+  }
+
+  // Fino a 6 giorni lavorativi; se GLS li rifiuta tutti, senza data (la sceglie GLS)
+  const date = tipo <= 2 ? [...await prossimiLavorativi(db), ''] : [''];
   const conti = [...new Set([sv.cliente_gls, CONTO_NEGOZIO[sv.negozio] || '2067', ...Object.keys(CONTI)].filter(c => c && CONTI[c]))];
   let r: Row = { esito: 'errore', testo: 'Nessun conto GLS' }, conto = '';
   for (const cli of conti) {
@@ -224,8 +274,12 @@ Deno.serve(async (req) => {
     output: `${sv.ordine} · ${sv.tracking} · ${label} · conto ${conto} · ${output}`.slice(0, 2000),
   });
 
+  if (r.esito !== 'ok' && /non e'? in giacenza/i.test(r.testo) && !body.dalla_coda) {
+    await registro('saltato', `in coda: ${r.testo}`);
+    return await inCoda(r.testo);
+  }
   if (r.esito !== 'ok') {
-    await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato: 'da_approvare', errore: r.testo } } }).eq('id', task.id);
+    await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato: body.dalla_coda ? 'in_coda' : 'da_approvare', errore: r.testo } } }).eq('id', task.id);
     await registro('errore', r.testo);
     return fail(`GLS non ha accettato le istruzioni: ${r.testo}`, 502);
   }
@@ -237,6 +291,7 @@ Deno.serve(async (req) => {
   await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: inviato } }).eq('id', task.id);
   await registro('ok', 'OK');
   await segnaSvincolata(db, sv.tracking, label, inviato.inviato_at).catch(e => console.error('Spedizione svincolata', sv.tracking, e));
+  await chiudiDoppioni(db, sv.tracking, task.id, `svincolo di ${sv.tracking} già mandato a GLS (${label.toLowerCase()})`).catch(e => console.error('Doppioni', e));
 
   // Conferma al cliente nella stessa conversazione, poi il task è fatto
   let conferma = 'non richiesta';

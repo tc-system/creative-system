@@ -2854,7 +2854,8 @@ function renderTaskShipment(t) {
 }
 
 // Istruzioni a GLS per un pacco in giacenza, proposte dal cervello dalla risposta del cliente.
-// Partono solo con il clic (gls-svincolo): fase di prova fino a venerdì 13/11/2026.
+// Partono con il clic (gls-svincolo). Se GLS non ha ancora aperto la giacenza lo svincolo va in coda e
+// parte da solo (tracking-check) appena GLS la apre, con la risposta al cliente.
 const SVINCOLO_SCELTE = [
   ['riconsegna_preavviso', 'Riconsegna con telefonata del corriere'],
   ['riconsegna', 'Riconsegna allo stesso indirizzo'],
@@ -2883,6 +2884,13 @@ function renderTaskSvincolo(t, can) {
     <section class="td-sec td-box">
       <div class="td-box-head"><h3>Istruzioni a GLS</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
       <p class="td-todo">${escapeHtml(sv.tipo_label || '')} · mandate ${ctrlFmtQuando(sv.inviato_at)}${sv.inviato_da ? ` da ${escapeHtml(sv.inviato_da)}` : ''}${sv.data ? ` · riconsegna dal ${escapeHtml(sv.data)}` : ''}</p>
+    </section>`;
+  if (sv.stato === 'in_coda') return `
+    <section class="td-sec td-box">
+      <div class="td-box-head"><h3>Istruzioni a GLS</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
+      <p class="td-todo">In coda · ${escapeHtml(SVINCOLO_SCELTE.find(([k]) => k === sv.in_coda?.scelta)?.[1] || '')}${sv.in_coda_at ? ` · dal ${ctrlFmtQuando(sv.in_coda_at)}` : ''}${sv.in_coda_da ? ` da ${escapeHtml(sv.in_coda_da)}` : ''}</p>
+      <p class="td-small">GLS non ha ancora aperto la giacenza (di solito la apre il giorno lavorativo dopo l'indirizzo errato o la consegna fallita). Lo svincolo parte da solo appena la apre, insieme alla risposta al cliente: non serve fare altro.</p>
+      ${sv.errore ? `<p class="td-todo is-advice"><strong>Ultimo tentativo:</strong> ${escapeHtml(sv.errore)}</p>` : ''}
     </section>`;
   const v = (k) => escapeHtml(sv[k] || '');
   const campo = (id, label, k, max, extra = '') => `<label class="td-sv-f ${extra}"><span>${label}</span><input id="sv-${id}" class="form-input" maxlength="${max}" value="${v(k)}" ${can ? '' : 'disabled'}></label>`;
@@ -2929,6 +2937,11 @@ async function sendTaskSvincolo(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     closeModal(CTRL_MODAL);
+    if (data.in_coda) {
+      showToast(data.messaggio || 'Svincolo in coda: parte appena GLS apre la giacenza');
+      await Ctrl.load(); refreshControlPage(); Ctrl.loadBadge();
+      return;
+    }
     showToast(data.conferma?.startsWith('non inviata') ? `GLS ok, ma la risposta al cliente ${data.conferma}` : 'Istruzioni mandate a GLS', data.conferma?.startsWith('non inviata') ? 'error' : undefined);
     await Ctrl.load();
     refreshControlPage();
