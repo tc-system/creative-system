@@ -9,11 +9,16 @@
 --     giorni    vendite giorno per giorno dei due anni (per l'andamento cumulato)
 --     ore       ordini per giorno della settimana × ora (ora italiana) dell'anno
 --     prodotti, province, paesi, spedizione, pagamento: classifiche dell'anno
+--   p_mese (1-12): classifiche, ore e clienti di quel mese, più «giorni_dett»: gli stessi numeri dei mesi
+--               giorno per giorno (per data dell'ordine; vendite per giorno del movimento)
 --   Giorni lavorativi con tc_giorni_lavorativi (sabato, domenica e festivi esclusi).
 -- Vede i numeri chi ha la gestione economica. Si può rieseguire.
 -- ════════════════════════════════════════════════════════
 
-create or replace function tc_brand_analytics(p_store text, p_anno int)
+-- Prima versione senza il mese
+drop function if exists tc_brand_analytics(text, int);
+
+create or replace function tc_brand_analytics(p_store text, p_anno int, p_mese int default null)
 returns jsonb security definer set search_path = public language plpgsql stable as $$
 declare
   v_da  date := make_date(p_anno - 1, 1, 1);
@@ -86,6 +91,35 @@ begin
                      where e->>'codice' = '66' or e->>'stato' ~* 'giacenza|attesa di istruzioni')) as giacenze
       from oa group by 1, 2
   ),
+  ord_giorno as (
+    select creato::date as g,
+           count(*) as ordini,
+           count(*) filter (where annullato) as annullati,
+           sum(articoli) filter (where not annullato) as articoli,
+           count(distinct cliente) filter (where not annullato) as clienti,
+           count(distinct cliente) filter (where not annullato and nuovo) as nuovi,
+           count(*) filter (where not annullato and stato_pagamento in ('REFUNDED', 'PARTIALLY_REFUNDED')) as rimborsati,
+           -- evasione
+           count(*) filter (where not annullato and stato_evasione <> 'FULFILLMENT_NOT_REQUIRED') as da_evadere,
+           count(*) filter (where not annullato and spedito_at is not null) as spediti,
+           count(*) filter (where not annullato and gg_evasione = 0) as ev0,
+           count(*) filter (where not annullato and gg_evasione = 1) as ev1,
+           count(*) filter (where not annullato and gg_evasione = 2) as ev2,
+           count(*) filter (where not annullato and gg_evasione >= 3) as ev3,
+           count(*) filter (where not annullato and spedito_at is null and stato_evasione in ('UNFULFILLED', 'PARTIALLY_FULFILLED')) as non_spediti,
+           round(avg(gg_evasione) filter (where not annullato), 2) as media_evasione,
+           round((percentile_cont(0.5) within group (order by ore_evasione) filter (where not annullato and ore_evasione >= 0))::numeric, 1) as mediana_ore,
+           -- consegna GLS
+           count(*) filter (where consegnata_at is not null) as consegnati,
+           round(avg(gg_consegna), 2) as media_consegna,
+           count(*) filter (where exists (select 1 from jsonb_array_elements(coalesce(eventi, '[]')) e
+                     where e->>'codice' = '66' or e->>'stato' ~* 'giacenza|attesa di istruzioni')) as giacenze
+      from oa where anno = p_anno and mese = p_mese group by 1
+  ),
+  vend_giorno as (
+    select giorno as g, sum(importo) as netto, sum(importo) filter (where importo > 0) as lordo, -sum(importo) filter (where importo < 0) as rimborsi
+      from movf where extract(year from giorno) = p_anno and extract(month from giorno) = p_mese group by 1
+  ),
   mesi as (
     select a.anno, m.mese, coalesce(om.ordini, 0) as ordini, coalesce(om.annullati, 0) as annullati,
            round(coalesce(vm.netto, 0), 2) as netto, round(coalesce(vm.lordo, 0), 2) as lordo, round(coalesce(vm.rimborsi, 0), 2) as rimborsi,
@@ -99,10 +133,22 @@ begin
       left join ord_mese om on om.anno = a.anno and om.mese = m.mese
       left join vend_mese vm on vm.anno = a.anno and vm.mese = m.mese
   ),
-  cur as (select * from oa where anno = p_anno and not annullato)
+  cur as (select * from oa where anno = p_anno and (p_mese is null or mese = p_mese) and not annullato)
   select jsonb_build_object(
     'success', true,
     'anno', p_anno,
+    'mese', p_mese,
+    'giorni_dett', case when p_mese is null then null else (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'giorno', extract(day from x.g)::int, 'ordini', coalesce(og.ordini, 0), 'annullati', coalesce(og.annullati, 0),
+        'netto', round(coalesce(vg.netto, 0), 2), 'lordo', round(coalesce(vg.lordo, 0), 2), 'rimborsi', round(coalesce(vg.rimborsi, 0), 2),
+        'articoli', coalesce(og.articoli, 0), 'clienti', coalesce(og.clienti, 0), 'nuovi', coalesce(og.nuovi, 0),
+        'spediti', coalesce(og.spediti, 0), 'ev0', coalesce(og.ev0, 0), 'ev1', coalesce(og.ev1, 0), 'ev2', coalesce(og.ev2, 0), 'ev3', coalesce(og.ev3, 0),
+        'non_spediti', coalesce(og.non_spediti, 0), 'media_evasione', og.media_evasione, 'mediana_ore', og.mediana_ore,
+        'consegnati', coalesce(og.consegnati, 0), 'media_consegna', og.media_consegna, 'giacenze', coalesce(og.giacenze, 0)) order by x.g), '[]'::jsonb)
+        from generate_series(make_date(p_anno, p_mese, 1), (make_date(p_anno, p_mese, 1) + interval '1 month - 1 day')::date, interval '1 day') x(g)
+        left join ord_giorno og on og.g = x.g::date
+        left join vend_giorno vg on vg.g = x.g::date) end,
     'oggi', (now() at time zone 'Europe/Rome')::date,
     'dal', (select min(creato)::date from o),
     'anni', (select coalesce(jsonb_agg(distinct extract(year from creato)::int order by extract(year from creato)::int), '[]'::jsonb) from o),
@@ -140,5 +186,5 @@ begin
   return v_ris;
 end $$;
 
-revoke execute on function tc_brand_analytics(text, int) from public, anon;
-grant execute on function tc_brand_analytics(text, int) to authenticated;
+revoke execute on function tc_brand_analytics(text, int, int) from public, anon;
+grant execute on function tc_brand_analytics(text, int, int) to authenticated;
