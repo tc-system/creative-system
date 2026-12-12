@@ -29,6 +29,8 @@
 .scorte-stato.is-rosso { background: color-mix(in srgb, var(--priority-urgent) 14%, transparent); color: var(--priority-urgent); }
 .scorte-stato.is-giallo { background: color-mix(in srgb, #eab308 20%, transparent); color: #a16207; }
 html.dark .scorte-stato.is-giallo { color: #facc15; }
+.scorte-stato.is-verde { background: color-mix(in srgb, #16a34a 16%, transparent); color: #15803d; }
+html.dark .scorte-stato.is-verde { color: #4ade80; }
 
 @media (max-width: 760px) {
   .scorte-th { display: none; }

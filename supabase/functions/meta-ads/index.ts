@@ -7,6 +7,9 @@
 //   3. numeri per inserzione e giorno degli ultimi 3 giorni (Meta assesta gli acquisti nei giorni dopo;
 //      la prima volta gli ultimi 35) → meta_ads_giorni
 //   4. pubblico per giorno: età e sesso, regione, piattaforma e posizionamento → meta_ads_pubblico
+//   5. allarmi (sql/brand-crescita.sql): campagna attiva che negli ultimi 3 giorni interi ha speso almeno 15 €
+//      con ROAS sotto 1, o che rende 4 volte la spesa con almeno 3 acquisti → task «Controllare ADV» del negozio
+//      (uno per campagna a settimana; si aggiorna coi numeri nuovi, si chiude da solo se la campagna si spegne)
 // Acquisti e valore: quelli che Meta attribuisce alle inserzioni (omni_purchase, come Gestione inserzioni).
 //
 // Secret: META_ADS_TOKEN, token di un utente di sistema del Business Manager col permesso ads_read
@@ -25,7 +28,7 @@ const GIORNI = 3, PRIMA_VOLTA = 35;
 
 const NEGOZI: [RegExp, string][] = [
   [/ciucciami/i, 'ciucciamilcalzino'],
-  [/box.?factory|bfl/i, 'boxfactorylab'],
+  [/box.?factory|bfl|^box\d*$/i, 'boxfactorylab'],
   [/bien.?jugado/i, 'bienjugado'],
   [/asteroidi/i, 'asteroidi'],
 ];
@@ -171,5 +174,98 @@ Deno.serve(async (req) => {
       await db.from('meta_ads_account').update({ ultimo_errore: msg }).eq('id', a.id);
     }
   }
-  return reply({ success: true, account: lista.length, esiti });
+  let allarmi: Row = {};
+  try { allarmi = await controllaAllarmi(db); } catch (e) { allarmi = { errore: e instanceof Error ? e.message : String(e) }; }
+  return reply({ success: true, account: lista.length, esiti, allarmi });
 });
+
+// ── Allarmi ADV ──
+const SPRECO_SPESA = 15, VINCE_SPESA = 10, VINCE_ROAS = 4, VINCE_ACQUISTI = 3;
+const euro = (n: number) => `${n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+function settimanaIso(g: string) {
+  const d = new Date(`${g}T12:00:00Z`);
+  const gs = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - gs + 3);
+  const primo = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const n = 1 + Math.round(((d.getTime() - primo.getTime()) / 86400000 - 3 + ((primo.getUTCDay() + 6) % 7)) / 7);
+  return `${d.getUTCFullYear()}-W${String(n).padStart(2, '0')}`;
+}
+
+async function controllaAllarmi(db: SupabaseClient) {
+  const oggi = giornoRoma(new Date());
+  const dal = giornoRoma(new Date(Date.now() - 3 * 86400000)), al = giornoRoma(new Date(Date.now() - 86400000));
+  const { data: tipo } = await db.from('task_tipi').select('id').eq('nome', 'Controllare ADV').maybeSingle();
+  if (!tipo) return { errore: 'Manca il tipo «Controllare ADV»: esegui sql/brand-crescita.sql' };
+  const { data: conti } = await db.from('meta_ads_account').select('id, negozio').not('negozio', 'is', null);
+  const negozioDi = new Map((conti || []).map(a => [a.id, a.negozio]));
+  const { data: campagne } = await db.from('meta_ads_campagne').select('id, account_id, nome, stato, budget_giorno').in('account_id', [...negozioDi.keys()]);
+  const { data: righe } = await db.from('meta_ads_giorni').select('campagna_id, ad_nome, spesa, acquisti, valore')
+    .in('account_id', [...negozioDi.keys()]).gte('giorno', dal).lte('giorno', al).limit(20000);
+  const tot = new Map<string, Row>();
+  for (const r of righe || []) {
+    const t = tot.get(r.campagna_id) || { spesa: 0, acquisti: 0, valore: 0, ads: new Map<string, Row>() };
+    t.spesa += +r.spesa || 0; t.acquisti += +r.acquisti || 0; t.valore += +r.valore || 0;
+    const a = t.ads.get(r.ad_nome) || { spesa: 0, acquisti: 0, valore: 0 };
+    a.spesa += +r.spesa || 0; a.acquisti += +r.acquisti || 0; a.valore += +r.valore || 0;
+    t.ads.set(r.ad_nome, a);
+    tot.set(r.campagna_id, t);
+  }
+  const settimana = settimanaIso(oggi);
+  const fatti: string[] = [];
+  for (const c of campagne || []) {
+    const t = tot.get(c.id);
+    const negozio = negozioDi.get(c.account_id);
+    if (!t || !negozio || c.stato !== 'ACTIVE') continue;
+    const roas = t.spesa ? t.valore / t.spesa : 0;
+    let tipoAllarme: 'spreco' | 'vince' | null = null;
+    if (t.spesa >= SPRECO_SPESA && roas < 1) tipoAllarme = 'spreco';
+    else if (t.spesa >= VINCE_SPESA && t.acquisti >= VINCE_ACQUISTI && roas >= VINCE_ROAS) tipoAllarme = 'vince';
+    if (!tipoAllarme) continue;
+    const ads = [...t.ads.entries()].map(([nome, a]) => ({ nome, ...a, roas: a.spesa ? a.valore / a.spesa : 0 })).filter(a => a.spesa >= 1);
+    const numeri = `Ultimi 3 giorni (${dal} → ${al}): ${euro(t.spesa)} spesi, ${t.acquisti} acquisti, ${euro(t.valore)} di vendite, ROAS ${roas.toFixed(2)}`
+      + (c.budget_giorno ? ` · budget ${euro(+c.budget_giorno)} al giorno` : '');
+    let titolo: string, descrizione: string;
+    if (tipoAllarme === 'spreco') {
+      const peggiori = ads.sort((a, b) => (a.roas - b.roas) || (b.spesa - a.spesa)).slice(0, 3);
+      titolo = `ADV: «${c.nome}» spende senza vendere`;
+      descrizione = `${numeri}.\nSotto 1 di ROAS ogni euro speso ne riporta meno di uno.\n`
+        + (peggiori.length ? `Inserzioni che rendono meno:\n${peggiori.map(a => `· ${a.nome}: ${euro(a.spesa)} spesi, ${a.acquisti} acquisti, ROAS ${a.roas.toFixed(2)}`).join('\n')}\n` : '')
+        + 'Cosa fare: spegni le inserzioni peggiori o abbassa il budget; se la campagna è nuova (meno di una settimana) aspetta ancora un paio di giorni.';
+    } else {
+      const migliori = ads.sort((a, b) => (b.roas - a.roas) || (b.acquisti - a.acquisti)).slice(0, 3);
+      titolo = `ADV: «${c.nome}» rende ${roas.toFixed(1)} volte la spesa, alza il budget`;
+      descrizione = `${numeri}.\n`
+        + (migliori.length ? `Inserzioni migliori:\n${migliori.map(a => `· ${a.nome}: ${euro(a.spesa)} spesi, ${a.acquisti} acquisti, ROAS ${a.roas.toFixed(2)}`).join('\n')}\n` : '')
+        + 'Cosa fare: alza il budget del 20-30% (non di più in una volta, Meta riparte con l\'apprendimento) e ricontrolla tra 3 giorni.';
+    }
+    const chiave = `adv:${tipoAllarme}:${c.id}:${settimana}`;
+    const analisi = { adv: { campagna: c.id, tipo: tipoAllarme, spesa: t.spesa, acquisti: t.acquisti, valore: t.valore, roas, dal, al } };
+    const { data: aperto } = await db.from('tasks').select('id, stato').eq('fonte_rif->>evento_id', chiave).maybeSingle();
+    if (aperto) {
+      if (!['completato', 'non_completato'].includes(aperto.stato)) await db.from('tasks').update({ titolo, descrizione, analisi }).eq('id', aperto.id);
+      continue;
+    }
+    const { error } = await db.from('tasks').insert({
+      tipo_id: tipo.id, titolo, descrizione, analisi, macroarea: negozio, fonte: 'adv',
+      fonte_rif: { evento_id: chiave, campagna: c.id, account: c.account_id }, creato_da: 'cervello',
+    });
+    if (error && error.code !== '23505') throw new Error(error.message);
+    if (!error) fatti.push(titolo);
+  }
+  // Campagne spente o tornate nella norma: i task «spende senza vendere» ancora aperti si chiudono da soli
+  const { data: aperti } = await db.from('tasks').select('id, fonte_rif, analisi').eq('fonte', 'adv').not('stato', 'in', '(completato,non_completato)');
+  let chiusi = 0;
+  for (const t of aperti || []) {
+    const c = (campagne || []).find(x => x.id === t.fonte_rif?.campagna);
+    if (!c) continue;
+    const tt = tot.get(c.id);
+    const roas = tt?.spesa ? tt.valore / tt.spesa : 0;
+    let motivo: string | null = null;
+    if (c.stato !== 'ACTIVE') motivo = 'Chiuso da solo: la campagna non è più attiva';
+    else if (t.analisi?.adv?.tipo === 'spreco' && tt && tt.spesa >= SPRECO_SPESA && roas >= 1.5) motivo = `Chiuso da solo: negli ultimi 3 giorni ROAS ${roas.toFixed(2)}`;
+    if (!motivo) continue;
+    await db.from('tasks').update({ stato: 'completato', motivo }).eq('id', t.id);
+    chiusi++;
+  }
+  return { nuovi: fatti, chiusi };
+}

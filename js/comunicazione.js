@@ -293,7 +293,7 @@ async function comApriTask(id) {
 
 // ── Da fare: task aperti del negozio (mail del cervello e Shopify/GLS); i lotti DDT non ci sono più ──
 function comTaskNegozio(t) {
-  if (!['mail', 'shopify'].includes(t.fonte) || t.fonte_rif?.fase || taskChiuso(t)) return null;
+  if (!['mail', 'shopify', 'adv'].includes(t.fonte) || t.fonte_rif?.fase || taskChiuso(t)) return null;
   if (COM_NEGOZI.some(n => n.id === t.macroarea && !n.esterne)) return t.macroarea;
   return t.fonte === 'mail' ? 'tcfactory' : null;
 }

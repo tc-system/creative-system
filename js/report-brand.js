@@ -116,10 +116,11 @@ function rpProdotti(lista, valore, sotto, vuoto = 'Niente da mostrare.') {
     </li>`).join('')}</ol>`;
 }
 
-function rpConsigli(r) {
+function rpConsigli(r, negozio) {
   if (!r.consigli?.length) return '';
   const ord = { alta: 0, media: 1, bassa: 2 };
-  const lista = [...r.consigli].sort((a, b) => (ord[a.priorita] ?? 3) - (ord[b.priorita] ?? 3));
+  const lista = r.consigli.map((c, i) => ({ ...c, i })).sort((a, b) => (ord[a.priorita] ?? 3) - (ord[b.priorita] ?? 3));
+  const economia = TCAuth.canViewEconomics();
   return `
     <section class="rp-consigli" aria-label="Consigli">
       ${lista.map(c => `
@@ -128,6 +129,7 @@ function rpConsigli(r) {
           <h4>${escapeHtml(c.titolo)}</h4>
           <p>${escapeHtml(c.testo)}</p>
           ${c.numeri ? `<p class="rp-numeri">${escapeHtml(c.numeri)}</p>` : ''}
+          ${c.tipo === 'nuovo_prodotto' && economia ? ideaBottone(negozio, r.giorno, c.i) : ''}
         </article>`).join('')}
     </section>`;
 }
@@ -185,7 +187,8 @@ function renderReport(negozio) {
     ${r.errore ? `<div class="an-avvisi">${escapeHtml(r.errore)}</div>` : ''}
 
     ${r.sintesi ? `<section class="glass-card an-card rp-sintesi"><h3>Il giorno in breve</h3><p>${escapeHtml(r.sintesi)}</p></section>` : ''}
-    ${rpConsigli(r)}
+    ${rpConsigli(r, negozio.id)}
+    ${ideeSezione(negozio.id)}
 
     <section class="an-kpis" aria-label="Numeri del giorno">
       ${rpKpi('Incasso del giorno', anEuro(k.g.incasso), anDelta(k.g.incasso, d.stesso_giorno_4sett.incasso), `media dello stesso giorno: ${anEuro(d.stesso_giorno_4sett.incasso)}`, true)}
@@ -227,9 +230,8 @@ function renderReport(negozio) {
     </div>
     <div class="an-griglia">
       <section class="glass-card an-card">
-        <header class="an-card-head"><div><h3>Fermi</h3><p>${anNum(P.fermi_tot)} prodotti attivi senza vendite negli ultimi 28 giorni · prima quelli che vendevano nei 28 giorni prima</p></div></header>
-        ${rpProdotti(Report.tuttiFermi ? P.fermi : P.fermi.slice(0, 12), p => p.venduti_prima ? `${anNum(p.venduti_prima)} pz prima` : 'nessuna vendita', p => p.creato ? `online dal ${rpGiornoBreve(p.creato)}${p.prezzo ? ` · ${anEuro(p.prezzo, 2)}` : ''}` : '', 'Tutti i prodotti attivi hanno venduto almeno un pezzo.')}
-        ${P.fermi.length > 12 ? `<p class="an-nota"><button type="button" class="an-link" onclick="Report.tuttiFermi = !Report.tuttiFermi; renderComunicazionePage()">${Report.tuttiFermi ? 'Mostra meno' : `Mostra i primi ${P.fermi.length}`}</button></p>` : ''}
+        <header class="an-card-head"><div><h3>Fermi</h3><p>${anNum(P.fermi_tot)} prodotti attivi senza vendite negli ultimi 28 giorni · prima quelli che vendevano nei 28 giorni prima${TCAuth.isAdmin() ? ' · spunta quelli da togliere dal negozio' : ''}</p></div></header>
+        ${rpFermiHtml(negozio.id, P)}
       </section>
       <section class="glass-card an-card">
         <header class="an-card-head"><div><h3>Nuovi</h3><p>Messi online negli ultimi 28 giorni e quanto hanno venduto</p></div></header>
@@ -240,6 +242,8 @@ function renderReport(negozio) {
       <header class="an-card-head"><div><h3>Per gruppo</h3><p>Pezzi venduti negli ultimi 28 giorni per gruppo di prodotto (la parte del titolo prima di « - »)</p></div></header>
       ${anBarre(d.gruppi.slice(0, 10).map(g => ({ nome: g.gruppo, v: g.m28, testo: pz(g.m28), sotto: `${anEuro(g.incasso28)} · prima ${anNum(g.p28)}` })))}
     </section>
+
+    ${rpRitornoSezione(negozio)}
 
     <h3 class="rp-sezione">Chi compra · ultimi 28 giorni</h3>
     <div class="an-griglia">
@@ -304,6 +308,7 @@ function renderReport(negozio) {
         ${anBarre(d.sconti.slice(0, 8).map(([nome, n, inc]) => ({ nome, v: n, testo: anNum(n), sotto: `${anPct(n, k.m28.ordini, 1)} · ${anEuro(inc)}` })))}
       </section>
     </div>
+    ${rpConcSezione(negozio)}
   </div>`;
   return html;
 }
