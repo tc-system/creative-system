@@ -18,6 +18,7 @@ import { ripartitaDopo, storicoGiacenza, svincoliFatti } from '../_shared/svinco
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { SNC } from '../_shared/ordini-dati.ts';
 import { chiediNuovoNumero, daChiedere, forseRietichettata } from '../_shared/gls-rietichettate.ts';
+import { leggiQapla, qaplaBreve, type Qapla } from '../_shared/qapla.ts';
 
 const PER_GIRO = 120;
 const PAUSA_MS = 300;              // una richiesta alla volta, per non pesare sul sito GLS
@@ -350,6 +351,7 @@ async function aggiornaTask(db: SupabaseClient, s: Row, esito: Row, eventi: Even
   const analisi = {
     spedizione: {
       tracking: s.tracking,
+      ...(s.tracking_nuovo ? { nuovo_tracking: s.tracking_nuovo } : {}),
       url: `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${sped}&locpartenza=${sede}`,
       storico: storicoLeggibile(eventi || []),
       ...(dest ? { destinazione: dest } : {}),
@@ -587,7 +589,32 @@ Deno.serve(async (req) => {
     try { ({ eventi, cli, dest } = await leggiStorico(s.tracking)); }
     catch (e) { console.error('Tracking', s.tracking, e); continue; }
 
-    const esito = classifica(eventi, s.giorni_lav || 0, s.giorni_testo || '', s.tracking);
+    let esito = classifica(eventi, s.giorni_lav || 0, s.giorni_testo || '', s.tracking);
+
+    // Confronto con Qapla' per le spedizioni che non vanno lisce: nuovo numero dopo una rietichettatura,
+    // eventi che GLS non ci dà, stati diversi. Una richiesta per spedizione, solo per queste.
+    let qapla: Qapla | null = null;
+    if (['senza_dati', 'ritardo', 'problema'].includes(esito.stato)) {
+      qapla = await leggiQapla(s.store_id, s.tracking).catch(e => { console.error('Qapla', s.tracking, e); return null; });
+      let daQapla = '';
+      if (qapla?.nuovo_tracking) {
+        // Rietichettata: lo storico vero è quello del numero nuovo (da GLS, altrimenti da Qapla')
+        const n = await leggiStorico(qapla.nuovo_tracking).catch(() => null);
+        if (n?.eventi?.length) { eventi = n.eventi; dest = n.dest || dest; }
+        else {
+          const q2 = await leggiQapla(s.store_id, qapla.nuovo_tracking).catch(() => null);
+          if (q2?.eventi.length) eventi = q2.eventi;
+        }
+        daQapla = `GLS ha rietichettato il pacco: nuovo numero ${qapla.nuovo_tracking} (da Qapla'). `;
+      } else if (!eventi?.length && qapla?.eventi.length) {
+        eventi = qapla.eventi;
+        daQapla = 'Storico letto da Qapla\' (GLS non lo dava). ';
+      }
+      if (daQapla) esito = classifica(eventi, s.giorni_lav || 0, s.giorni_testo || '', s.tracking);
+      if (qapla?.consegnata && esito.stato !== 'consegnata') daQapla += `Per Qapla' è consegnata (${qapla.stato || 'consegnata'}): controlla. `;
+      if (daQapla && esito.problema) esito = { ...esito, fare: `${daQapla}${esito.fare}` };
+      if (qapla?.nuovo_tracking) s.tracking_nuovo = qapla.nuovo_tracking;
+    }
     const ultimo = eventi?.[0];
     await db.from('spedizioni_tracking').upsert({
       ordine_id: s.ordine_id, store_id: s.store_id, numero: s.tracking, spedito_at: s.spedito_at,
@@ -595,6 +622,7 @@ Deno.serve(async (req) => {
       eventi: eventi || [], consegnata_at: esito.stato === 'consegnata' ? ultimo?.at : null,
       controllata_at: new Date().toISOString(), ...(cli ? { cliente_gls: cli } : {}),
       ...(dest?.sede ? { deposito: deposito(dest, eventi) } : {}),
+      ...(qapla ? { qapla: qaplaBreve(qapla) } : {}),
     });
     // LU86 senza scansioni da 2 giorni lavorativi: si chiede a GLS Lucca il nuovo numero (una volta sola)
     if (daChiedere(s.giorni_lav || 0) && forseRietichettata(s.tracking, eventi)) {

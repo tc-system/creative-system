@@ -25,6 +25,7 @@ import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_sh
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { correzioneGls, mandaCorrezioneGls, GLS_MAIL } from './gls-correzione.ts';
 import { chiediNuovoNumero, daChiedere, forseRietichettata } from '../_shared/gls-rietichettate.ts';
+import { leggiQapla, qaplaBreve } from '../_shared/qapla.ts';
 
 const PER_GIRO = 6;              // mail per giro, elaborate in parallelo
 const MAX_TENTATIVI = 3;         // poi la mail diventa comunque un task, senza bozza
@@ -181,6 +182,7 @@ Regole della bozza:
 - Pacco consegnato per GLS ma non ricevuto dal cliente, prima volta (l'ordine non ha "pratica_non_ricevuto"): scrivi quando GLS l'ha consegnato ("consegnata_il") e chi ha firmato ("firmato_da", copiato così com'è). Se "consegnato_a_punto_ritiro" è true, il corriere l'ha lasciato al punto di ritiro indicato in "firmato_da": dillo chiaramente e invitalo a ritirarlo lì, senza parlare di vicini. Altrimenti chiedigli di controllare presso i vicini, i familiari, in portineria, nella cassetta delle lettere e nei posti dove il corriere lascia di solito i pacchi, e di farci sapere se non lo trova. Non promettere rimborsi né nuove spedizioni e non scrivere che contatti o verifichi con GLS: il passo con GLS arriva dopo, col modulo, solo se il cliente non lo trova. Questa risposta parte da sola: non è un dubbio, anche se il cliente chiede di contattare il corriere.
 - Pacco consegnato ma non ricevuto, seconda volta: se l'ordine ha "pratica_non_ricevuto" con fase "verifica" e il cliente dice di aver controllato senza trovarlo, scrivi che ci dispiace e che per aprire la verifica con GLS serve una sua dichiarazione firmata: dal link compila i suoi dati e firma direttamente dal telefono (col dito), oppure scarica il modulo, lo firma a penna e lo carica; in tutti e due i casi aggiunge una foto del documento d'identità; appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo l'ordine. Metti "link_modulo" completo, così com'è, su una riga a sé. Non è un dubbio. Se la fase è "modulo_inviato", il link gliel'abbiamo già mandato: ridaglielo e ricordagli i passaggi. Se la fase è "inviato_gls" o "rispedito", il modulo è già arrivato: scrivi a che punto siamo (inviato a GLS, ordine in preparazione o rispedito col nuovo tracking "nuovo_tracking").
 - Se la spedizione ha "forse_rietichettata": true, l'etichetta è una LU86 e GLS spesso rietichetta questi pacchi con un numero nuovo, per questo il tracking non mostra scansioni. Non è un dubbio e non serve un controllo di una persona: scrivi al cliente che sul tracking non risultano ancora scansioni perché probabilmente GLS ha rietichettato il pacco con un nuovo numero di spedizione, che abbiamo già chiesto a GLS (se c'è "nuovo_numero_chiesto_a_gls_il") e che gli mandiamo appena ce lo comunicano. Non dire che il pacco è perso o non ritirato e non dare date di consegna.
+- Se la spedizione ha "qapla", è lo stato letto ora da Qapla', il sistema che segue le nostre spedizioni: usalo insieme allo storico GLS. Se "qapla.nuovo_tracking" c'è, GLS ha rietichettato il pacco con un numero nuovo: dai al cliente il nuovo numero e, su una riga a sé, "nuovo_tracking_url", spiegando in breve che il corriere ha cambiato l'etichetta e che quello è il numero da seguire; non è un dubbio. Se GLS non mostra scansioni ma Qapla' ha uno stato di viaggio o di consegna, vale quello di Qapla'.
 - Ritiro in sede GLS: se la spedizione ha "deposito_gls", usalo nella bozza: scrivi indirizzo (GLS + sede, indirizzo, CAP, provincia) e telefono del deposito dove ritirare il pacco, consigliando di chiamare prima di andare per orari e conferma. "luogo_eventi" è il paese dove il corriere ha registrato gli eventi, non il deposito: non citarlo come luogo di ritiro. Senza "deposito_gls" non inventare indirizzi.`;
 
 // deno-lint-ignore no-explicit-any
@@ -536,11 +538,17 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
 
   // Stato vero della spedizione dallo storico GLS: lo stato di Shopify spesso non si aggiorna
   const { data: tracciate } = ordini.length
-    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, spedito_at, richiesta_gls_at').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, spedito_at, richiesta_gls_at, store_id, qapla').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
+  // Spedizioni che non vanno lisce: lo stato di Qapla' letto adesso (nuovo numero dopo una rietichettatura, eventi che GLS non dà)
+  for (const t of (tracciate || []) as Row[]) {
+    if (!['senza_dati', 'ritardo', 'problema'].includes(t.stato)) continue;
+    const q = await leggiQapla(t.store_id, t.numero).catch(() => null);
+    if (q) t.qapla = qaplaBreve(q);
+  }
   // LU86 senza scansioni: GLS spesso rietichetta il pacco. Il nuovo numero si chiede a GLS Lucca (una volta sola)
   for (const t of (tracciate || []) as Row[]) {
-    if (!forseRietichettata(t.numero, t.eventi) || t.richiesta_gls_at || !t.spedito_at) continue;
+    if (!forseRietichettata(t.numero, t.eventi) || t.richiesta_gls_at || !t.spedito_at || t.qapla?.nuovo_tracking) continue;
     const dal = new Date(t.spedito_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
     const { data: giorni } = await db.rpc('tc_giorni_lavorativi', { p_da: dal, p_a: oggiRoma() });
     if (!daChiedere(giorni ?? 0)) continue;
@@ -588,7 +596,8 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     stato: t.stato, problema: t.problema, ultimo_stato_gls: t.ultimo_evento, quando: t.ultimo_at, consegnata_il: t.consegnata_at,
     ...(t.problema && GIACENZE.has(t.problema) && t.deposito?.sede ? { deposito_gls: t.deposito } : {}),
     ...firmaConsegna(t),
-    ...(forseRietichettata(t.numero, t.eventi) ? { forse_rietichettata: true, ...(t.richiesta_gls_at ? { nuovo_numero_chiesto_a_gls_il: String(t.richiesta_gls_at).slice(0, 10) } : {}) } : {}),
+    ...(t.qapla ? { qapla: { ...t.qapla, ...(t.qapla.nuovo_tracking ? { nuovo_tracking_url: linkTracking({ numero: t.qapla.nuovo_tracking }) } : {}) } } : {}),
+    ...(forseRietichettata(t.numero, t.eventi) && !t.qapla?.nuovo_tracking ? { forse_rietichettata: true, ...(t.richiesta_gls_at ? { nuovo_numero_chiesto_a_gls_il: String(t.richiesta_gls_at).slice(0, 10) } : {}) } : {}),
     ...(pratiche.has(t.ordine_id) ? { pratica_non_ricevuto: pratiche.get(t.ordine_id) } : {}),
   }]));
 
