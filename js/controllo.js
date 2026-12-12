@@ -5228,6 +5228,9 @@ async function removeMailRule(mittente) {
 // AUTOMAZIONI (admin): ogni esecuzione con il suo output
 // ─────────────────────────────────────────────
 
+// Avvisi di spedizione ai clienti (tracking-check/avvisi.ts): in prova la mail non parte e il testo è nel registro qui sotto
+const AVVISO_MODI = [['prova', 'Prova', 'La mail non parte: la trovi nel registro qui sotto, col testo e il cliente a cui andrebbe'],
+  ['automatica', 'Automatica', 'La mail parte da sola dalla casella del negozio'], ['spenta', 'Spenta', 'Nessun avviso']];
 const AUTOMAZIONI = {
   mattino: { nome: 'DDT e file di stampa', quando: 'Giorni lavorativi alle 5:00' },
   pulizia: { nome: 'Pulizia della cartella', quando: 'Domenica alle 23:59' },
@@ -5237,6 +5240,11 @@ const AUTOMAZIONI = {
   'avviso-giacenza': { nome: 'Mail ai clienti per le giacenze', quando: 'Ogni ora, anche nel weekend' },
   'dtf-cartella': { nome: 'Cartella DTF: file, metri e numeri', quando: 'Ogni minuto dal Mac mini, solo quando cambia qualcosa' },
   'richiesta-dati': { nome: 'Richiesta dei dati mancanti', quando: 'Ogni 5 minuti; mail dalle 8 alle 21', modo: true },
+  'avviso-in-consegna': { nome: 'Avviso «oggi ti arriva il pacco»', quando: 'Ogni 15 minuti, dalle 7 alle 17: quando GLS segna il pacco in consegna oggi', modo: true, modi: AVVISO_MODI },
+  'avviso-mancata': { nome: 'Avviso «il corriere non ti ha trovato»', quando: 'Ogni 15 minuti, dalle 8 alle 20: consegna non riuscita (assente, chiuso, rimandata)', modo: true, modi: AVVISO_MODI },
+  'avviso-gls-point': { nome: 'Avviso «il pacco ti aspetta al GLS Point»', quando: 'Ogni 15 minuti, dalle 8 alle 20: col punto di ritiro scritto da GLS', modo: true, modi: AVVISO_MODI },
+  'avviso-fermo': { nome: 'Avviso «il pacco è fermo»', quando: 'Ogni 15 minuti, dalle 8 alle 20: nessuna scansione GLS da 3 giorni lavorativi', modo: true, modi: AVVISO_MODI },
+  'avviso-consegna-terzi': { nome: 'Avviso «è arrivato?»', quando: 'Il giorno dopo la consegna, dalle 9 alle 20: solo se ha firmato un altro nome o è al punto di ritiro', modo: true, modi: AVVISO_MODI },
   'verifica-indirizzi': { nome: 'Riscontro degli indirizzi', quando: 'Ogni 5 minuti, sugli ordini nuovi', modo: true, modi: [
     ['prova', 'Prova', 'Segnala soltanto, nella scheda Shop: non cambia niente su Shopify'],
     ['automatica', 'Automatica', 'Se manca solo "Via" o "Piazza", o la via ha un errore di battitura sicuro (es. "valter tobagi" → "Walter Tobagi"), la corregge su Shopify; corregge le mail col dominio scritto male; il resto lo segnala'],
@@ -5466,7 +5474,7 @@ async function setAutomazioneModo(nome, modo) {
   if (!ora || ora.modo === modo) return;
   const modi = AUTOMAZIONI[nome]?.modi || AUTOMAZIONE_MODI;
   const label = modi.find(x => x[0] === modo)?.[1] || modo;
-  const effetto = AUTOMAZIONI[nome]?.modi ? 'Le correzioni sicure verranno scritte da sole su Shopify.' : 'Le mail ai clienti partiranno da sole.';
+  const effetto = AUTOMAZIONI[nome]?.modi && AUTOMAZIONI[nome].modi !== AVVISO_MODI ? 'Le correzioni sicure verranno scritte da sole su Shopify.' : 'Le mail ai clienti partiranno da sole.';
   if (modo === 'automatica' && !(await uiConfirm(`${AUTOMAZIONI[nome]?.nome || nome}: passare ad Automatica? ${effetto}`, { ok: 'Attiva' }))) return;
   const { error } = await supabaseClient.from('automazioni_impostazioni')
     .update({ modo, aggiornato_at: new Date().toISOString(), aggiornato_da: TCAuth.getNickname() }).eq('nome', nome);
