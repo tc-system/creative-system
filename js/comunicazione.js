@@ -39,6 +39,8 @@ const COM_LOGHI = {
   whatsapp: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z" fill="#25D366"/><path d="M8.6 7.2c.2-.4.4-.4.7-.4h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.4 0 .6l-.4.6c-.1.2-.2.3 0 .6.5.8 1.1 1.5 1.9 2 .8.5 1.1.6 1.4.4l.7-.8c.2-.2.4-.2.6-.1l1.8.9c.3.1.4.2.4.4 0 .5-.2 1.2-.7 1.5-.5.4-1.5.7-2.9.2-1.6-.6-3.3-1.9-4.4-3.5-.9-1.3-1.2-2.4-.9-3.3.2-.7.6-1.2.8-1.5z" fill="#fff"/></svg>`,
   shopify: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M15.6 4.3 14.9 2.4c-.2-.4-.6-.5-.9-.4L12.6 2.5C12 1.6 11.2 1.2 10.4 1.3 8.5 1.4 7.4 3.8 7 5.3L4.6 6c-.6.2-.7.3-.7.9L2 20.6 15.9 23l5.9-1.3L19.3 5.6l-3.7-1.3z" fill="#95BF47"/><path d="M15.6 4.3 15.9 23l5.9-1.3L19.3 5.6c-.1-.6-.6-.7-1-.7l-2.7-.6z" fill="#5E8E3E"/><path d="M12.4 8.6 11.8 10.5s-.7-.4-1.5-.3c-1.2.1-1.2.8-1.2 1 .1 1 2.8 1.3 3 3.7.1 1.9-1 3.1-2.6 3.2-2 .1-3-1.1-3-1.1l.4-1.8s1.1.8 2 .8c.6 0 .8-.5.8-.8-.1-1.3-2.3-1.3-2.4-3.5-.1-1.8 1.1-3.7 3.7-3.8 1-.1 1.4.2 1.4.2z" fill="#fff"/></svg>`,
   analytics: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="#111827"/><rect x="6" y="12" width="2.6" height="6" rx="1.2" fill="#F472B6"/><rect x="10.7" y="8.5" width="2.6" height="9.5" rx="1.2" fill="#60A5FA"/><rect x="15.4" y="5.5" width="2.6" height="12.5" rx="1.2" fill="#34D399"/></svg>`,
+  report: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="3" y="2" width="18" height="20" rx="5" fill="#7C3AED"/><path d="M7.5 8h9M7.5 12h9M7.5 16h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`,
+  adv: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="#0866FF"/><path d="M6.5 10.2v3.6h2.2l4.8 3V7.2l-4.8 3z" fill="#fff"/><path d="M15.6 9.4a3.6 3.6 0 0 1 0 5.2" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`,
   spedizioni: () => `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="1" y="3" width="22" height="18" rx="5" fill="#F59E0B"/><path d="M5 8.5h8v7H5zM13 10.5h3l2.5 2.5v2.5H13z" fill="#fff"/><circle cx="8" cy="16.2" r="1.6" fill="#F59E0B" stroke="#fff" stroke-width="1.2"/><circle cx="16" cy="16.2" r="1.6" fill="#F59E0B" stroke="#fff" stroke-width="1.2"/></svg>`,
 };
 
@@ -52,6 +54,8 @@ const COM_CANALI = [
   { id: 'spedizioni', label: 'Spedizioni', admin: true },
   { id: 'pratiche',   label: 'Resi e reclami' },
   { id: 'analytics',  label: 'Analytics', economia: true, negozi: ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'] },
+  { id: 'report',     label: 'Report',    economia: true, negozi: ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'] },
+  { id: 'adv',        label: 'ADV',       economia: true, negozi: ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'] },
 ];
 // Canali che vede chi è collegato (Shopify e Spedizioni solo gli admin, come prima nel Centro di controllo)
 const comCanali = (negozio = Comun.negozio) => COM_CANALI.filter(c => (!c.admin || TCAuth.isAdmin()) && (!c.economia || TCAuth.canViewEconomics()) && (!c.negozi || c.negozi.includes(negozio)));
@@ -115,7 +119,7 @@ async function comCaricaConteggi() {
 // Stato di un canale per un negozio: { testo, n, colore, attivo }
 function comStato(negozio, canale) {
   if (canale.id === 'pratiche') return { testo: canale.label, n: Pratiche.aperte[negozio.id] || 0, attivo: true };
-  if (canale.id === 'analytics') return { testo: canale.label, attivo: true };
+  if (['analytics', 'report', 'adv'].includes(canale.id)) return { testo: canale.label, attivo: true };
   if (canale.id === 'dafare') { const n = Ctrl.loaded ? comDaFare(negozio.id).length : 0; return { testo: canale.label, n, attivo: true }; }
   if (canale.id === 'spedizioni' && negozio.esterne) return { testo: canale.label, attivo: true };
   if (comCanaleShop(canale.id)) return isNegozioShopify(negozio.id) ? { testo: canale.label, attivo: true } : { testo: 'Non è un negozio Shopify', attivo: false };
@@ -190,7 +194,7 @@ function renderComNegozi() {
   if (!bar) return;
   bar.innerHTML = comOrdine().map(n => {
     // Notifiche del negozio: mail e conversazioni da leggere di tutti i canali
-    const tot = Comun.caricato ? comCanali(n.id).filter(c => !['dafare', 'pratiche', 'analytics'].includes(c.id)).reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
+    const tot = Comun.caricato ? comCanali(n.id).filter(c => !['dafare', 'pratiche', 'analytics', 'report', 'adv'].includes(c.id)).reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
     const nome = `${n.label}${tot ? `, ${tot} da leggere` : ''}`;
     return `
     <button type="button" class="glass-card com-negozio-btn ${n.id === Comun.negozio ? 'is-on' : ''}" role="tab" data-id="${n.id}"
@@ -246,6 +250,8 @@ function renderComBody() {
   if (canale.id === 'pratiche') return metti(renderPratiche(negozio));
 
   if (canale.id === 'analytics') return metti(renderAnalytics(negozio));
+  if (canale.id === 'report') return metti(renderReport(negozio));
+  if (canale.id === 'adv') return metti(renderAdv(negozio));
 
   if (canale.id === 'mail') {
     if (!x.attivo) return metti(vuoto('Mail da configurare', `${escapeHtml(negozio.label)} non ha ancora una casella collegata.`));

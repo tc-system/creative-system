@@ -1,0 +1,56 @@
+/* ── Brand → Report e ADV (js/report-brand.js) ──
+   Usa le basi di Analytics (.an-page). Niente righe decorative: riquadri distinti con sfumature e ombre. */
+
+.rp-sezione { margin: 10px 4px -2px; font-size: 1.05rem; font-weight: 800; color: var(--text-primary); }
+.rp-giorno { min-width: 74px; text-align: center; cursor: default; }
+
+/* Sintesi e consigli */
+.rp-sintesi h3 { margin: 0 0 6px; font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.rp-sintesi p { margin: 0; font-size: 1rem; line-height: 1.55; color: var(--text-primary); }
+.rp-consigli { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.rp-consiglio {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--radius-lg);
+  background: var(--bg-card); box-shadow: var(--shadow-md);
+}
+.rp-consiglio.is-alta { background: linear-gradient(160deg, color-mix(in srgb, var(--an-c) 13%, var(--bg-card)) 0%, var(--bg-card) 70%); }
+.rp-consiglio h4 { margin: 0; font-size: 1rem; font-weight: 800; color: var(--text-primary); line-height: 1.3; }
+.rp-consiglio p { margin: 0; font-size: .88rem; line-height: 1.5; color: var(--text-secondary); }
+.rp-consiglio .rp-numeri { font-size: .78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; padding: 8px 10px; border-radius: 10px; background: var(--an-vuoto); }
+.rp-consiglio-tag { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-tipo, .rp-prio { font-size: .68rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; }
+.rp-tipo { background: color-mix(in srgb, var(--an-c) 16%, transparent); color: color-mix(in srgb, var(--an-c) 75%, var(--text-primary)); }
+.rp-prio { background: var(--an-vuoto); color: var(--text-muted); }
+.rp-consiglio.is-alta .rp-prio { background: color-mix(in srgb, var(--an-male) 14%, transparent); color: var(--an-male); }
+.rp-consiglio.is-nuovo_prodotto .rp-tipo { background: color-mix(in srgb, var(--an-buono) 16%, transparent); color: var(--an-buono); }
+
+/* Colonne (giorni, ore) */
+.rp-colonne { display: flex; align-items: stretch; gap: 3px; padding-bottom: 18px; }
+.rp-col { position: relative; flex: 1; display: flex; align-items: flex-end; min-width: 0; border-radius: 6px; outline: none; }
+.rp-col i { display: block; width: 100%; border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--an-c) 38%, var(--an-vuoto)); transition: background .12s; }
+.rp-col.is-on i, .rp-col:hover i, .rp-col:focus-visible i { background: var(--an-c); }
+.rp-col span { position: absolute; left: 50%; bottom: -18px; transform: translateX(-50%); font-size: 10.5px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Prodotti con miniatura */
+.rp-prodotti { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rp-prodotti li {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 2px 12px;
+  padding: 6px 10px; border-radius: 12px;
+}
+.rp-prodotti li:hover { background: var(--fill-hover); }
+.rp-prodotti img, .rp-noimg { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 10px; object-fit: cover; background: var(--an-vuoto); }
+.rp-prod-nome { font-size: .86rem; font-weight: 650; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-prod-v { grid-row: 1 / 3; grid-column: 3; font-size: .9rem; font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-prod-sotto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .74rem; color: var(--text-muted); }
+.rp-prod-sotto .an-delta { font-size: .7rem; padding: 1px 7px; }
+
+/* ADV */
+.rp-collega { text-align: left; }
+.rp-collega ol { margin: 8px 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); font-size: .9rem; line-height: 1.45; }
+.rp-liberi { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rp-tabella td.rp-nome { font-weight: 700; color: var(--text-primary); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-tabella td .an-delta { font-size: .72rem; padding: 1px 7px; }
+
+@media (max-width: 760px) {
+  .rp-consigli { grid-template-columns: 1fr; }
+  .rp-col span { font-size: 9px; }
+}

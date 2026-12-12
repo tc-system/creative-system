@@ -335,6 +335,128 @@ async function costiStore(db: SupabaseClient, store: Store, deadline: number) {
   return righe.length;
 }
 
+// ── Provenienza e sconti degli ordini (Brand → Report, sql/brand-report.sql) ──
+// Shopify calcola da dove arriva il cliente qualche ora dopo l'ordine (ready): fino ad allora si riprova;
+// dopo 3 giorni l'ordine si segna letto anche senza. Gli ordini degli ultimi 400 giorni, prima i più recenti.
+
+const PROVENIENZA_QUERY = `
+query Provenienza($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Order { id createdAt discountCodes app { name }
+    customerJourneySummary { ready daysToConversion momentsCount { count }
+      firstVisit { source sourceType landingPage utmParameters { source medium campaign content } }
+      lastVisit { source sourceType landingPage utmParameters { source medium campaign content } } } } }
+}`;
+
+// Canale leggibile da una visita: «ADV Meta» (utm a pagamento da Facebook/Instagram), «Instagram», «Google»…
+// deno-lint-ignore no-explicit-any
+function canaleVisita(v: any): string | null {
+  if (!v) return null;
+  const s = String(v.source || '').toLowerCase(), t = String(v.sourceType || '').toLowerCase();
+  const us = String(v.utmParameters?.source || '').toLowerCase(), um = String(v.utmParameters?.medium || '').toLowerCase();
+  const pagato = /paid|cpc|ppc|cpm|ads?$/.test(um) || t === 'sem';
+  if (/facebook|^fb$|instagram|^ig$|meta/.test(us) && pagato) return 'ADV Meta';
+  if (/google|gclid/.test(us) && pagato) return 'ADV Google';
+  if (/tiktok/.test(us + s) && pagato) return 'ADV TikTok';
+  if (/klaviyo|mail|newsletter/.test(us + um + s)) return 'Email';
+  if (/whatsapp/.test(us + s)) return 'WhatsApp';
+  if (/instagram|^ig$/.test(s) || /instagram|^ig$/.test(us)) return 'Instagram';
+  if (/facebook|^fb$/.test(s) || /facebook|^fb$/.test(us)) return 'Facebook';
+  if (/tiktok/.test(s + us)) return 'TikTok';
+  if (/google/.test(s) || t === 'seo') return 'Google';
+  if (/bing|yahoo|duckduckgo|ecosia/.test(s)) return 'Altri motori di ricerca';
+  if (s === 'direct' || s === 'diretto') return 'Diretto';
+  return s ? 'Altri siti' : null;
+}
+// deno-lint-ignore no-explicit-any
+const visita = (v: any) => v ? {
+  fonte: v.source || null, tipo: v.sourceType || null,
+  pagina: v.landingPage ? String(v.landingPage).replace(/^https?:\/\/[^/]+/, '').split('?')[0].slice(0, 200) : null,
+  utm: v.utmParameters ? { source: v.utmParameters.source, medium: v.utmParameters.medium, campaign: v.utmParameters.campaign, content: v.utmParameters.content } : null,
+} : null;
+
+async function provenienzaStore(db: SupabaseClient, store: Store, deadline: number) {
+  const token = await getToken(db, store);
+  const dal = new Date(Date.now() - 400 * 86_400_000).toISOString();
+  const fino = new Date(Date.now() - 2 * 3_600_000).toISOString();     // ordini di almeno 2 ore
+  let fatti = 0, giri = 0;
+  while (Date.now() < deadline && giri++ < 20) {
+    const { data: ordini, error } = await db.from('shopify_orders').select('id, shopify_id, creato_at')
+      .eq('store_id', store.id).eq('provenienza_letta', false).gte('creato_at', dal).lte('creato_at', fino)
+      .order('creato_at', { ascending: false }).limit(50);
+    if (error) throw new Error(`Ordini senza provenienza: ${error.message}`);
+    if (!ordini?.length) break;
+    const data = await gql(store, token, { ids: ordini.map(o => o.shopify_id) }, PROVENIENZA_QUERY);
+    // deno-lint-ignore no-explicit-any
+    const per = new Map((data.nodes || []).filter(Boolean).map((n: any) => [n.id, n]));
+    let rimandati = 0;
+    for (const o of ordini) {
+      // deno-lint-ignore no-explicit-any
+      const n: any = per.get(o.shopify_id);
+      const j = n?.customerJourneySummary;
+      const vecchio = Date.now() - new Date(o.creato_at).getTime() > 3 * 86_400_000;
+      if (n && !j?.ready && !vecchio) { rimandati++; continue; }
+      const provenienza = n ? {
+        canale: canaleVisita(j?.firstVisit) || (n.app?.name && n.app.name !== 'Online Store' ? n.app.name : null),
+        canale_ultimo: canaleVisita(j?.lastVisit) || canaleVisita(j?.firstVisit) || null,
+        app: n.app?.name || null,
+        giorni: j?.daysToConversion ?? null,
+        visite: j?.momentsCount?.count ?? null,
+        primo: visita(j?.firstVisit), ultimo: visita(j?.lastVisit),
+      } : null;
+      const { error: e } = await db.from('shopify_orders')
+        .update({ provenienza, sconti: n?.discountCodes || [], provenienza_letta: true }).eq('id', o.id);
+      if (e) throw new Error(`Salvataggio provenienza: ${e.message}`);
+      fatti++;
+    }
+    // Tutti ancora da calcolare (ordini recenti): niente altri giri, si riprova più tardi
+    if (rimandati === ordini.length) break;
+  }
+  return fatti;
+}
+
+// ── Catalogo del negozio (anche i prodotti mai venduti), una volta al giorno ──
+
+const PRODOTTI_QUERY = `
+query Prodotti($after: String) {
+  products(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id title handle productType status createdAt publishedAt totalInventory
+      featuredMedia { preview { image { url } } } priceRangeV2 { minVariantPrice { amount } } }
+  }
+}`;
+
+async function prodottiStore(db: SupabaseClient, store: Store, deadline: number) {
+  const { data: giro } = await db.from('shopify_stores').select('prodotti_letti_at').eq('id', store.id).maybeSingle();
+  if (giro?.prodotti_letti_at && Date.now() - new Date(giro.prodotti_letti_at).getTime() < 24 * 3_600_000) return 0;
+  const token = await getToken(db, store);
+  const inizio = new Date().toISOString();
+  // deno-lint-ignore no-explicit-any
+  const righe: any[] = [];
+  let after: string | null = null;
+  do {
+    if (Date.now() > deadline) return 0;     // niente a metà: si riprova al giro dopo
+    const data = await gql(store, token, { after }, PRODOTTI_QUERY);
+    for (const p of data.products.nodes) {
+      righe.push({
+        store_id: store.id, shopify_id: p.id, titolo: p.title, gruppo: String(p.title || '').split(' - ')[0].trim() || null,
+        tipo: p.productType || null, handle: p.handle, stato: p.status, creato_at: p.createdAt, pubblicato_at: p.publishedAt,
+        immagine: p.featuredMedia?.preview?.image?.url || null,
+        prezzo: p.priceRangeV2?.minVariantPrice?.amount != null ? Number(p.priceRangeV2.minVariantPrice.amount) : null,
+        scorte: p.totalInventory ?? null, aggiornato_at: inizio,
+      });
+    }
+    after = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
+  } while (after);
+  for (let i = 0; i < righe.length; i += 500) {
+    const { error } = await db.from('shopify_prodotti').upsert(righe.slice(i, i + 500), { onConflict: 'store_id,shopify_id' });
+    if (error) throw new Error(`Prodotti: ${error.message}`);
+  }
+  // Tolti da Shopify: via anche da qui
+  await db.from('shopify_prodotti').delete().eq('store_id', store.id).lt('aggiornato_at', inizio);
+  await db.from('shopify_stores').update({ prodotti_letti_at: inizio }).eq('id', store.id);
+  return righe.length;
+}
+
 // ── Un negozio ──
 
 type Vecchi = { aggiornati_da: string; creati_prima: string };
@@ -406,7 +528,16 @@ async function syncStore(db: SupabaseClient, store: Store, deadline: number, vec
   try { costi = await costiStore(db, store, deadline); }
   catch (e) { costi = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
 
-  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, tipi, prezzi, costi, completo: finito };
+  // Prima il catalogo (una volta al giorno, veloce), poi la provenienza che può prendersi il resto del tempo
+  let prodotti: number | string = 0;
+  try { prodotti = await prodottiStore(db, store, deadline); }
+  catch (e) { prodotti = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  let provenienza: number | string = 0;
+  try { provenienza = await provenienzaStore(db, store, deadline); }
+  catch (e) { provenienza = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300); }
+
+  return { negozio: store.nome, letti, nuovi, vendite, pagamenti, tipi, prezzi, costi, provenienza, prodotti, completo: finito };
 }
 
 // ── Ingresso ──
