@@ -177,7 +177,7 @@ Regole della bozza:
 - Se la spedizione ha stato "svincolata", le istruzioni a GLS le abbiamo già date (il giorno in "svincolata_il"): NON scrivere che il pacco è in giacenza o in attesa di istruzioni, NON scrivere che le mandiamo ora o di nuovo, non compilare "svincolo" e non proporre il ritiro in sede. Scrivi che abbiamo già dato a GLS le istruzioni per la consegna e che il deposito rimetterà in consegna il pacco nei prossimi giorni lavorativi, senza date precise; se il cliente indica un telefono o un indirizzo nuovo, mettilo in "dubbi" per l'operatore.
 - Se la spedizione ha stato "ferma_dopo_svincolo", le istruzioni a GLS le abbiamo già date (vedi "svincoli_gia_fatti" e "storico") e il corriere non è riuscito di nuovo a consegnare: NON compilare "svincolo" e non scrivere che mandiamo nuove istruzioni. Scrivi con chiarezza cosa è successo (date dei tentativi falliti, con la causa se GLS la indica) e che lo chiameremo noi al telefono per capire insieme come fargli arrivare il pacco; se non abbiamo il suo numero, chiediglielo. Non scrivere che il pacco è "in giacenza in attesa di istruzioni" come fosse la prima volta.
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
-- Pacco consegnato per GLS ma non ricevuto dal cliente, prima volta (l'ordine non ha "pratica_non_ricevuto"): scrivi quando GLS l'ha consegnato ("consegnata_il") e chi ha firmato ("firmato_da", copiato così com'è). Se "consegnato_a_punto_ritiro" è true, il corriere l'ha lasciato al punto di ritiro indicato in "firmato_da": dillo chiaramente e invitalo a ritirarlo lì, senza parlare di vicini. Altrimenti chiedigli di controllare presso i vicini, i familiari, in portineria, nella cassetta delle lettere e nei posti dove il corriere lascia di solito i pacchi, e di farci sapere se non lo trova. Non promettere rimborsi né nuove spedizioni. Non è un dubbio.
+- Pacco consegnato per GLS ma non ricevuto dal cliente, prima volta (l'ordine non ha "pratica_non_ricevuto"): scrivi quando GLS l'ha consegnato ("consegnata_il") e chi ha firmato ("firmato_da", copiato così com'è). Se "consegnato_a_punto_ritiro" è true, il corriere l'ha lasciato al punto di ritiro indicato in "firmato_da": dillo chiaramente e invitalo a ritirarlo lì, senza parlare di vicini. Altrimenti chiedigli di controllare presso i vicini, i familiari, in portineria, nella cassetta delle lettere e nei posti dove il corriere lascia di solito i pacchi, e di farci sapere se non lo trova. Non promettere rimborsi né nuove spedizioni e non scrivere che contatti o verifichi con GLS: il passo con GLS arriva dopo, col modulo, solo se il cliente non lo trova. Questa risposta parte da sola: non è un dubbio, anche se il cliente chiede di contattare il corriere.
 - Pacco consegnato ma non ricevuto, seconda volta: se l'ordine ha "pratica_non_ricevuto" con fase "verifica" e il cliente dice di aver controllato senza trovarlo, scrivi che ci dispiace e che per aprire la verifica con GLS serve una sua dichiarazione firmata: dal link compila i suoi dati e firma direttamente dal telefono (col dito), oppure scarica il modulo, lo firma a penna e lo carica; in tutti e due i casi aggiunge una foto del documento d'identità; appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo l'ordine. Metti "link_modulo" completo, così com'è, su una riga a sé. Non è un dubbio. Se la fase è "modulo_inviato", il link gliel'abbiamo già mandato: ridaglielo e ricordagli i passaggi. Se la fase è "inviato_gls" o "rispedito", il modulo è già arrivato: scrivi a che punto siamo (inviato a GLS, ordine in preparazione o rispedito col nuovo tracking "nuovo_tracking").
 - Ritiro in sede GLS: se la spedizione ha "deposito_gls", usalo nella bozza: scrivi indirizzo (GLS + sede, indirizzo, CAP, provincia) e telefono del deposito dove ritirare il pacco, consigliando di chiamare prima di andare per orari e conferma. "luogo_eventi" è il paese dove il corriere ha registrato gli eventi, non il deposito: non citarlo come luogo di ritiro. Senza "deposito_gls" non inventare indirizzi.`;
 
@@ -436,6 +436,29 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
   return (recenti.count ?? 1) === 0 && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
 }
 
+// Procedura "consegnato ma non ricevuto" (Resi e reclami): i passaggi verso il cliente partono da soli (scelta di
+// Riccardo 2026-12-12). Prima risposta: quando e a chi GLS l'ha consegnato, controlla vicini/portineria/cassetta o
+// ritira al punto. Seconda (non l'ha trovato): link al modulo di disconoscimento firma. Mai con dubbi o rimborsi.
+async function praticaDaSola(db: SupabaseClient, a: Row, ordini: Row[], tracciate: Row[], mittente: string) {
+  if (!['non_ricevuto', 'disconoscimento'].includes(a.pratica) || (a.dubbi || '').trim() || !(a.bozza || '').trim() || a.chiede_rimborso) return false;
+  const suoi = ordini.filter(o => delMittente(o, mittente) && !o.annullato_at);
+  const consegnati = suoi.filter(o => (tracciate || []).some((t: Row) => t.ordine_id === o.id && t.stato === 'consegnata'));
+  if (consegnati.length !== 1) return false;
+  const { count } = await db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true')
+    .gte('created_at', new Date(Date.now() - 86_400_000).toISOString());
+  if ((count ?? MAX_AUTOMATICHE_GIORNO) >= MAX_AUTOMATICHE_GIORNO) return false;
+  const { data: pr } = await db.from('pratiche').select('fase, token').eq('ordine_id', consegnati[0].id).eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').maybeSingle();
+  if (a.pratica === 'disconoscimento') {
+    // Il link deve esserci davvero, ed essere quello della sua pratica
+    return !!pr && ['verifica', 'modulo_inviato'].includes(pr.fase) && a.bozza.includes(linkModulo(pr.token));
+  }
+  // Prima risposta: una sola volta (pratica nuova o appena aperta) e nessuna nostra mail al cliente nelle ultime 24 ore
+  if (pr && pr.fase !== 'verifica') return false;
+  const { count: recenti } = await db.from('mail_messaggi').select('id', { count: 'exact', head: true })
+    .eq('direzione', 'out').eq('a', mittente).gte('ricevuto_at', new Date(Date.now() - 86_400_000).toISOString());
+  return (recenti ?? 1) === 0;
+}
+
 // Istruzioni per GLS proposte dal cliente: le manda una persona con un clic dal task (gls-svincolo)
 // Memoria del cliente: i dati nuovi della mail si uniscono a quelli già noti (sql/memoria-cliente.sql)
 async function ricorda(db: SupabaseClient, email: string, mail: Row, prima: Row | null, nuovi: Row | undefined) {
@@ -687,10 +710,17 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       }
     }
     const tipoNome = TIPI[a.categoria] || TIPI.altro;
-    if (taskId && casella && !(tracciate || []).some((t: Row) => t.problema) && await puòRispondereDaSolo(db, tipi.get(tipoNome), a, ordini, mittente)) {
+    if (taskId && casella && ((!(tracciate || []).some((t: Row) => t.problema) && await puòRispondereDaSolo(db, tipi.get(tipoNome), a, ordini, mittente))
+        || await praticaDaSola(db, a, ordini, tracciate || [], mittente))) {
       const analisi = { categoria: a.categoria, modifica: a.modifica, lingua: a.lingua, dubbi: '', note: a.note, ordini: riferimenti };
       try {
         await inviaRisposta(db, casella, mail, a.bozza.trim());
+        if (['non_ricevuto', 'disconoscimento'].includes(a.pratica)) {
+          const ids = ordini.filter(o => delMittente(o, mittente)).map(o => o.id);
+          const { data: prs } = ids.length ? await db.from('pratiche').select('id').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ids) : { data: [] };
+          for (const pr of prs || []) await db.from('pratiche_note').insert({ pratica_id: pr.id, testo: a.pratica === 'disconoscimento'
+            ? 'Mandato da solo al cliente il link al modulo di disconoscimento firma' : 'Mandata da sola la prima risposta: chi ha firmato per GLS e dove cercare il pacco' });
+        }
         await db.from('tasks').update({
           stato: tipi.get(tipoNome)?.chiude_con_risposta === false ? undefined : 'completato',
           risposta_inviata_at: new Date().toISOString(), analisi: { ...analisi, automatica: true },
