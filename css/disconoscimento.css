@@ -1,0 +1,47 @@
+/* Pagina pubblica del disconoscimento firma (disconoscimento.html) */
+:root { --bg: #F4F4F6; --card: #fff; --testo: #16161d; --muto: #6b6b78; --accento: #D8262E; --bordo: #e6e6ec; --raggio: 22px; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--testo); font-family: 'Nunito', system-ui, sans-serif; font-size: 16px; line-height: 1.5; }
+.dc { max-width: 620px; margin: 0 auto; padding: 28px 16px 60px; display: flex; flex-direction: column; gap: 14px; }
+.dc-negozio { margin: 0 4px 2px; font-weight: 900; font-size: 1.15rem; letter-spacing: .01em; }
+.dc-card { background: var(--card); border-radius: var(--raggio); padding: 22px 22px; box-shadow: 0 1px 2px rgba(20,20,30,.05), 0 8px 28px rgba(20,20,30,.06); }
+.dc-card h1 { margin: 0 0 8px; font-size: 1.45rem; font-weight: 900; line-height: 1.2; }
+.dc-card h2 { margin: 0 0 6px; font-size: 1.12rem; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+.dc-card p { margin: 0 0 10px; }
+.dc-card p:last-child { margin-bottom: 0; }
+.dc-muto { color: var(--muto); font-size: .95rem; }
+.dc-n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accento); color: #fff; font-size: .9rem; font-weight: 900; flex: none; }
+.dc-sped { margin: 14px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dc-sped div { min-width: 0; }
+.dc-sped div { background: #f6f6f9; border-radius: 14px; padding: 10px 14px; }
+.dc-sped dt { color: var(--muto); font-size: .8rem; font-weight: 700; }
+.dc-sped dd { margin: 2px 0 0; font-weight: 800; word-break: break-word; }
+.dc-campi { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.dc-campo { grid-column: span 12; display: flex; flex-direction: column; gap: 4px; font-size: .82rem; font-weight: 700; color: var(--muto); min-width: 0; }
+.dc-campo-cap, .dc-campo-prov, .dc-campo-nato_il { grid-column: span 6; }
+.dc-campo-nato_a { grid-column: span 6; }
+@media (min-width: 560px) {
+  .dc-campo-nome { grid-column: span 7; }
+  .dc-campo-cf { grid-column: span 5; }
+  .dc-campo-nato_a { grid-column: span 8; }
+  .dc-campo-nato_il { grid-column: span 4; }
+  .dc-campo-cap { grid-column: span 3; }
+  .dc-campo-citta { grid-column: span 6; }
+  .dc-campo-prov { grid-column: span 3; }
+}
+.dc-campo input { width: 100%; font: inherit; font-size: 1rem; font-weight: 600; color: var(--testo); background: #f6f6f9; border: 1px solid transparent; border-radius: 14px; padding: 11px 13px; outline: none; min-width: 0; }
+.dc-campo input:focus { border-color: var(--accento); background: #fff; }
+.dc-btn { grid-column: 1 / -1; margin-top: 6px; font: inherit; font-weight: 800; font-size: 1rem; color: #fff; background: var(--accento); border: 0; border-radius: 999px; padding: 13px 22px; cursor: pointer; width: 100%; }
+.dc-btn:disabled { opacity: .6; cursor: default; }
+.dc-zona { background: #f6f6f9; border-radius: 16px; margin-top: 10px; overflow: hidden; }
+.dc-zona.is-piena { background: #eef7f0; }
+.dc-zona-btn { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; cursor: pointer; }
+.dc-zona-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.dc-zona-btn:focus-within { box-shadow: inset 0 0 0 2px var(--accento); border-radius: 16px; }
+.dc-zona-btn span { color: var(--muto); font-size: .9rem; }
+.dc-zona ul { list-style: none; margin: 0; padding: 0 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+.dc-zona li { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fff; border-radius: 12px; padding: 8px 12px; font-size: .92rem; }
+.dc-zona li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-zona li button { font: inherit; font-size: .85rem; font-weight: 700; color: var(--accento); background: none; border: 0; cursor: pointer; flex: none; }
+.dc-errore { color: var(--accento); font-weight: 700; min-height: 1.2em; margin: 10px 0 0 !important; }
+.dc-ok h1 { color: #1c7c3a; }

@@ -20,6 +20,16 @@ const PRATICA_STATI = [
   { id: 'attesa_gls',     label: 'Aspetta GLS' },
   { id: 'chiusa',         label: 'Chiusa' },
 ];
+// Consegnato ma non ricevuto → disconoscimento firma GLS (supabase/functions/disconoscimento, disconoscimento.html)
+const PRATICA_FASI = [
+  { id: 'verifica',       label: 'Controllo vicini' },
+  { id: 'modulo_inviato', label: 'Modulo mandato' },
+  { id: 'modulo_firmato', label: 'Modulo firmato' },
+  { id: 'inviato_gls',    label: 'Inviato a GLS · da rispedire' },
+  { id: 'rispedito',      label: 'Rispedito' },
+];
+const praticaFase = (f) => PRATICA_FASI.find(x => x.id === f)?.label || '';
+const praticaLinkModulo = (p) => `https://cs.pngs.it/disconoscimento.html?t=${p.token}`;
 const PRATICA_PAGAMENTO = { PAID: 'Pagato', REFUNDED: 'Rimborsato', PARTIALLY_REFUNDED: 'Rimborsato in parte', PENDING: 'Da pagare', VOIDED: 'Annullato' };
 // Sede GLS a cui si scrive per le spedizioni (le mail con GLS sono passate da qui)
 const PRATICA_GLS_MAIL = 'lucca@gls-italy.com';
@@ -103,7 +113,7 @@ function renderPraticaRiga(p) {
     <button type="button" class="glass-card pr-riga ${on ? 'is-on' : ''} ${p.stato === 'chiusa' ? 'is-chiusa' : ''}" style="--t:${t.colore};" onclick="praticaApri('${p.id}')" aria-pressed="${on}">
       <span class="pr-riga-top">
         <span class="pr-tipo">${escapeHtml(t.label)}</span>
-        <span class="pr-riga-stato">${escapeHtml(praticaStato(p.stato))}</span>
+        <span class="pr-riga-stato">${escapeHtml(p.stato !== 'chiusa' && p.fase ? praticaFase(p.fase) : praticaStato(p.stato))}</span>
         ${p.nuove_mail ? `<b class="pr-nuove" title="Mail del cliente da leggere">${p.nuove_mail}</b>` : ''}
       </span>
       <strong>${escapeHtml([p.numero, p.cliente || p.email].filter(Boolean).join(' · ') || 'Cliente sconosciuto')}</strong>
@@ -167,6 +177,8 @@ function renderPraticaScheda() {
           onchange="praticaSalva({ situazione: this.value })">${escapeHtml(p.situazione || '')}</textarea>
         ${d.tasks.length ? `<div class="pr-task">${d.tasks.map(x => `<a href="${mailLinkTask(x.id)}" class="pr-task-link ${['completato', 'non_completato'].includes(x.stato) ? 'is-fatto' : ''}">${Icons.mail(13)} ${escapeHtml(x.titolo)}</a>`).join('')}</div>` : ''}
       </section>
+
+      ${p.tipo === 'non_ricevuto' ? renderPraticaDisconoscimento(p, s) : ''}
 
       <div class="pr-due">
         <section class="pr-box">
@@ -276,4 +288,93 @@ async function praticaNuova() {
   await praticheCarica(negozio.id);
   Pratiche.aperta = null;
   praticaApri(data.id);
+}
+
+// ── Disconoscimento firma: passaggi, chi ha firmato per GLS, modulo caricato dal cliente ──
+function renderPraticaDisconoscimento(p, s) {
+  const fase = p.fase || 'verifica';
+  const i = PRATICA_FASI.findIndex(x => x.id === fase);
+  const consegna = Array.isArray(s?.eventi) ? s.eventi.find(e => String(e.codice) === '906') : null;
+  const file = p.modulo?.file || [];
+  const chiusa = p.stato === 'chiusa';
+  let azioni = '';
+  if (!chiusa && (fase === 'verifica' || fase === 'modulo_inviato')) azioni = `
+    <button type="button" class="btn btn-primary btn-sm" onclick="praticaMandaModulo()">${Icons.mail(14)} ${fase === 'verifica' ? 'Manda il modulo al cliente' : 'Rimanda il modulo'}</button>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="praticaCopiaLink()">Copia il link</button>`;
+  else if (!chiusa && fase === 'modulo_firmato') azioni = `
+    <p class="pr-dato pr-avviso">L'invio automatico a GLS non è riuscito: scrivi a GLS e allega i file qui sotto.</p>`;
+  else if (!chiusa && fase === 'inviato_gls') azioni = `
+    <p class="pr-dato pr-avviso">Modulo mandato a GLS il ${ctrlFmtQuando(p.gls_inviata_at)}: ora va rispedito l'ordine.</p>
+    <button type="button" class="btn btn-primary btn-sm" onclick="praticaRispedito()">${Icons.truck(14)} Segna rispedito</button>`;
+  else if (fase === 'rispedito' && p.rispedito_tracking) azioni = `
+    <p class="pr-dato">Rispedito con <a href="${TrackingOrdini.url(p.rispedito_tracking)}" target="_blank" rel="noopener">${escapeHtml(p.rispedito_tracking)}</a>: si aspetta l'esito di GLS.</p>`;
+
+  return `
+    <section class="pr-box pr-disc">
+      <h3>Disconoscimento firma GLS</h3>
+      <ol class="pr-fasi">${PRATICA_FASI.map((x, k) => `<li class="${k < i ? 'is-fatta' : k === i ? 'is-ora' : ''}">${escapeHtml(x.label)}</li>`).join('')}</ol>
+      ${consegna ? `<p class="pr-dato">Consegnata per GLS il ${ctrlFmtQuando(consegna.at)}${consegna.nota ? ` · firma <strong>${escapeHtml(consegna.nota)}</strong>` : ' · nessuna firma registrata'}</p>` : ''}
+      ${file.length ? `<div class="pr-file">${file.map((f, k) => `<button type="button" class="btn btn-secondary btn-sm" onclick="praticaApriFile(${k})">${escapeHtml(f.nome)}</button>`).join('')}</div>` : ''}
+      ${azioni ? `<div class="pr-disc-azioni">${azioni}</div>` : ''}
+    </section>`;
+}
+
+async function praticaFaseSet(fase, tracking) {
+  const { data, error } = await supabaseClient.rpc('tc_pratica_fase', { p_id: Pratiche.aperta, p_fase: fase, p_tracking: tracking || null });
+  if (error || !data?.success) { showToast(data?.error || error?.message || 'Non salvato', 'error'); return false; }
+  await Promise.all([praticaRicarica(), praticheCarica(Pratiche.negozio)]);
+  return true;
+}
+
+// Mail al cliente già scritta col link al modulo; inviata, la pratica passa a "Modulo mandato"
+function praticaMandaModulo() {
+  const p = Pratiche.scheda?.pratica;
+  const casella = p && comCaselle(comNegozio(p.negozio))[0];
+  if (!casella) { showToast('Questo negozio non ha una casella mail collegata', 'error'); return; }
+  if (!p.email) { showToast('La pratica non ha la mail del cliente', 'error'); return; }
+  const tracking = p.tracking || Pratiche.scheda.spedizione?.numero || '';
+  const nome = String(p.cliente || '').trim().split(/\s+/)[0];
+  const testo = [
+    `Ciao${nome ? ` ${nome.charAt(0).toUpperCase()}${nome.slice(1).toLowerCase()}` : ''},`,
+    `ci dispiace che il pacco${tracking ? ` della spedizione ${tracking}` : ''} non si trovi. Per aprire la verifica con GLS ci serve una tua dichiarazione firmata:`,
+    praticaLinkModulo(p),
+    'Dalla pagina scarichi il modulo già compilato, lo stampi, lo firmi a penna e lo carichi insieme a una foto del documento d\'identità. Appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo il tuo ordine.',
+    '',
+    'A presto,',
+  ].join('\n');
+  MailBox.dopoInvio = () => { if (Pratiche.aperta === p.id) praticaFaseSet('modulo_inviato'); };
+  openMailCompose({ casella_id: casella.id, a: p.email, a_nome: p.cliente || '', oggetto: p.numero ? `Il tuo ordine ${p.numero}` : 'La tua spedizione', testo });
+}
+
+async function praticaCopiaLink() {
+  const p = Pratiche.scheda?.pratica;
+  if (!p) return;
+  try { await navigator.clipboard.writeText(praticaLinkModulo(p)); showToast('Link copiato'); }
+  catch { uiAlert(praticaLinkModulo(p), { title: 'Link del modulo' }); }
+}
+
+async function praticaApriFile(k) {
+  const f = Pratiche.scheda?.pratica?.modulo?.file?.[k];
+  if (!f) return;
+  const { data, error } = await supabaseClient.storage.from('disconoscimenti').createSignedUrl(f.percorso, 600);
+  if (error || !data?.signedUrl) { showToast('File non disponibile', 'error'); return; }
+  window.open(data.signedUrl, '_blank', 'noopener');
+}
+
+// Nuovo pacco partito: si segna il tracking e si apre la mail al cliente già scritta
+async function praticaRispedito() {
+  const p = Pratiche.scheda?.pratica;
+  if (!p) return;
+  const tracking = await uiPrompt('Tracking del nuovo pacco', { title: 'Ordine rispedito', placeholder: 'LU…', ok: 'Salva' });
+  if (!tracking?.trim()) return;
+  if (!await praticaFaseSet('rispedito', tracking)) return;
+  const casella = comCaselle(comNegozio(p.negozio))[0];
+  if (!casella || !p.email) return;
+  const t = tracking.trim().toUpperCase();
+  const nome = String(p.cliente || '').trim().split(/\s+/)[0];
+  openMailCompose({
+    casella_id: casella.id, a: p.email, a_nome: p.cliente || '', oggetto: p.numero ? `Il tuo ordine ${p.numero}` : 'La tua spedizione',
+    testo: [`Ciao${nome ? ` ${nome.charAt(0).toUpperCase()}${nome.slice(1).toLowerCase()}` : ''},`,
+      'il tuo ordine è ripartito, puoi seguire la spedizione qua:', t, TrackingOrdini.url(t), '', 'A presto,'].join('\n'),
+  });
 }

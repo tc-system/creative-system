@@ -85,7 +85,7 @@ const SCHEMA = {
     dubbi: str,
     note: str,
     chiede_rimborso: { type: 'boolean' },
-    pratica: { type: 'string', enum: ['reso', 'rimborso', 'non_ricevuto', 'nessuna'] },
+    pratica: { type: 'string', enum: ['reso', 'rimborso', 'non_ricevuto', 'disconoscimento', 'nessuna'] },
     memoria: {
       type: 'object',
       additionalProperties: false,
@@ -138,7 +138,7 @@ Campi:
   9. il cliente chiede un rimborso, anche parziale: i rimborsi li gestisce sempre una persona.
   Scrivi il caso in una frase concreta. Tutto il resto va in "note".
 - chiede_rimborso: true se il cliente chiede un rimborso o la restituzione di soldi, anche parziale o insieme ad altro.
-- pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
+- pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "disconoscimento" se per quell'ordine c'è già una "pratica_non_ricevuto" in fase "verifica" e il cliente dice di aver controllato (vicini, portineria, cassetta, punto di ritiro) senza trovarlo; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
 - memoria: i dati utili per le prossime mail che il CLIENTE scrive (mai i nostri: le firme del negozio con telefono e indirizzo sono nostre) in questa mail o nelle sue mail precedenti citate sotto (non quelli scritti da noi, non quelli già presenti in "Cosa sappiamo già del cliente" se uguali): telefono (solo cifre e +), campanello (nome sul campanello o presso chi consegnare), via/cap/citta/provincia (indirizzo di consegna che il cliente indica come giusto, copiato senza completarlo), note (al massimo 3 frasi brevi in italiano su fatti utili in futuro: orari in cui è a casa, interno, preferenze, cosa ha già chiesto o ricevuto). Campi "" e note [] se non ci sono.
 - note: in italiano, consigli per l'operatore che non bloccano l'invio (cosa fare dopo, cosa tenere d'occhio); "" se non servono.
 - svincolo: compilalo solo se un ordine verificato ha la spedizione con problema "Giacenza in deposito GLS" o "Indirizzo errato" e il cliente dice come vuole riceverlo; altrimenti scelta "nessuna" e tutti gli altri campi "".
@@ -176,6 +176,8 @@ Regole della bozza:
 - Se la spedizione ha stato "svincolata", le istruzioni a GLS le abbiamo già date (il giorno in "svincolata_il"): NON scrivere che il pacco è in giacenza o in attesa di istruzioni, NON scrivere che le mandiamo ora o di nuovo, non compilare "svincolo" e non proporre il ritiro in sede. Scrivi che abbiamo già dato a GLS le istruzioni per la consegna e che il deposito rimetterà in consegna il pacco nei prossimi giorni lavorativi, senza date precise; se il cliente indica un telefono o un indirizzo nuovo, mettilo in "dubbi" per l'operatore.
 - Se la spedizione ha stato "ferma_dopo_svincolo", le istruzioni a GLS le abbiamo già date (vedi "svincoli_gia_fatti" e "storico") e il corriere non è riuscito di nuovo a consegnare: NON compilare "svincolo" e non scrivere che mandiamo nuove istruzioni. Scrivi con chiarezza cosa è successo (date dei tentativi falliti, con la causa se GLS la indica) e che lo chiameremo noi al telefono per capire insieme come fargli arrivare il pacco; se non abbiamo il suo numero, chiediglielo. Non scrivere che il pacco è "in giacenza in attesa di istruzioni" come fosse la prima volta.
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
+- Pacco consegnato per GLS ma non ricevuto dal cliente, prima volta (l'ordine non ha "pratica_non_ricevuto"): scrivi quando GLS l'ha consegnato ("consegnata_il") e chi ha firmato ("firmato_da", copiato così com'è). Se "consegnato_a_punto_ritiro" è true, il corriere l'ha lasciato al punto di ritiro indicato in "firmato_da": dillo chiaramente e invitalo a ritirarlo lì, senza parlare di vicini. Altrimenti chiedigli di controllare presso i vicini, i familiari, in portineria, nella cassetta delle lettere e nei posti dove il corriere lascia di solito i pacchi, e di farci sapere se non lo trova. Non promettere rimborsi né nuove spedizioni. Non è un dubbio.
+- Pacco consegnato ma non ricevuto, seconda volta: se l'ordine ha "pratica_non_ricevuto" con fase "verifica" e il cliente dice di aver controllato senza trovarlo, scrivi che ci dispiace e che per aprire la verifica con GLS serve una sua dichiarazione firmata: dal link scarica il modulo già compilato, lo stampa, lo firma a penna e lo carica insieme a una foto del documento d'identità; appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo l'ordine. Metti "link_modulo" completo, così com'è, su una riga a sé. Non è un dubbio. Se la fase è "modulo_inviato", il link gliel'abbiamo già mandato: ridaglielo e ricordagli i passaggi. Se la fase è "inviato_gls" o "rispedito", il modulo è già arrivato: scrivi a che punto siamo (inviato a GLS, ordine in preparazione o rispedito col nuovo tracking "nuovo_tracking").
 - Ritiro in sede GLS: se la spedizione ha "deposito_gls", usalo nella bozza: scrivi indirizzo (GLS + sede, indirizzo, CAP, provincia) e telefono del deposito dove ritirare il pacco, consigliando di chiamare prima di andare per orari e conferma. "luogo_eventi" è il paese dove il corriere ha registrato gli eventi, non il deposito: non citarlo come luogo di ritiro. Senza "deposito_gls" non inventare indirizzi.`;
 
 // deno-lint-ignore no-explicit-any
@@ -187,6 +189,20 @@ function linkTracking(t: Row): string | null {
   const n = String(t.numero || '').trim();
   if (!/^[A-Z]{2}\d+$/.test(n) || (t.corriere && !/gls/i.test(t.corriere))) return null;
   return `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${n.slice(2)}&locpartenza=${n.slice(0, 2)}`;
+}
+
+// Pagina pubblica del modulo di disconoscimento firma (disconoscimento.html, supabase/functions/disconoscimento)
+export const linkModulo = (token: string) => `https://cs.pngs.it/disconoscimento.html?t=${token}`;
+
+// Chi ha firmato la consegna per GLS: la nota dell'evento "Consegnata" (codice 906). Negozi, armadietti e punti
+// di ritiro (es. "CLICK EN GO LUCI20A") vogliono dire che il pacco aspetta lì, non che l'ha preso un vicino.
+const PUNTO_RITIRO = /click|point|shop|locker|parcel|punto|ritiro|tabacch|edicol|cartoler|inpost|fermopoint|kipoint|\bbar\b|\bstore\b/i;
+function firmaConsegna(t: Row): Row {
+  if (t.stato !== 'consegnata') return {};
+  const ev = (t.eventi || []).find((e: Row) => String(e.codice) === '906') || (t.eventi || [])[0];
+  const firma = String(ev?.nota || '').trim();
+  if (!firma) return { firmato_da: null };
+  return { firmato_da: firma, consegnato_a_punto_ritiro: PUNTO_RITIRO.test(firma) };
 }
 
 const oggiRoma = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
@@ -489,6 +505,14 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
   const { data: tracciate } = ordini.length
     ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
+  // Pacchi "consegnati ma non ricevuti" già in lavorazione: fase e link del modulo di disconoscimento firma
+  const { data: aperte } = ordini.length
+    ? await db.from('pratiche').select('ordine_id, fase, token, rispedito_tracking, created_at').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ordini.map(o => o.id))
+    : { data: [] };
+  const pratiche = new Map((aperte || []).filter((p: Row) => p.fase).map((p: Row) => [p.ordine_id, {
+    fase: p.fase, aperta_il: String(p.created_at).slice(0, 10), link_modulo: linkModulo(p.token),
+    ...(p.rispedito_tracking ? { nuovo_tracking: p.rispedito_tracking } : {}),
+  }]));
   // Già svincolata: GLS ripete "in giacenza, attesa istruzioni" finché il deposito non rimette in
   // consegna il pacco, ma le istruzioni sono date. Non è più ferma e non va proposto un altro svincolo.
   const svincolata = (t: Row) => t.problema && GIACENZE.has(t.problema) && inAttesaDopoSvincolo(t);
@@ -521,6 +545,8 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
   } : {
     stato: t.stato, problema: t.problema, ultimo_stato_gls: t.ultimo_evento, quando: t.ultimo_at, consegnata_il: t.consegnata_at,
     ...(t.problema && GIACENZE.has(t.problema) && t.deposito?.sede ? { deposito_gls: t.deposito } : {}),
+    ...firmaConsegna(t),
+    ...(pratiche.has(t.ordine_id) ? { pratica_non_ricevuto: pratiche.get(t.ordine_id) } : {}),
   }]));
 
   const [{ data: conoscenza }, { data: correzioni }] = await Promise.all([
@@ -643,6 +669,15 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         ...(ricordo ? { memoria: { telefono: ricordo.telefono, campanello: ricordo.campanello, indirizzo: ricordo.indirizzo, note: (ricordo.note || []).slice(-5) } } : {}),
       },
     });
+    // Link al modulo di disconoscimento firma messo nella bozza: la pratica passa in attesa del cliente
+    if (taskId && a.pratica === 'disconoscimento') {
+      const ids = ordini.filter(o => delMittente(o, mittente)).map(o => o.id);
+      if (ids.length) {
+        const { data: mosse } = await db.from('pratiche').update({ fase: 'modulo_inviato', stato: 'attesa_cliente', updated_at: new Date().toISOString() })
+          .eq('tipo', 'non_ricevuto').eq('fase', 'verifica').neq('stato', 'chiusa').in('ordine_id', ids).select('id');
+        for (const m of mosse || []) await db.from('pratiche_note').insert({ pratica_id: m.id, testo: 'Il cliente non l\'ha trovato: link al modulo di disconoscimento firma nella bozza della risposta' });
+      }
+    }
     const tipoNome = TIPI[a.categoria] || TIPI.altro;
     if (taskId && casella && !(tracciate || []).some((t: Row) => t.problema) && await puòRispondereDaSolo(db, tipi.get(tipoNome), a, ordini, mittente)) {
       const analisi = { categoria: a.categoria, modifica: a.modifica, lingua: a.lingua, dubbi: '', note: a.note, ordini: riferimenti };

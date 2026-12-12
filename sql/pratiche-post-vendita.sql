@@ -32,6 +32,31 @@ create table if not exists pratiche (
   chiusa_da   text
 );
 create index if not exists pratiche_negozio_idx on pratiche (negozio, stato);
+
+-- ── Consegnato ma non ricevuto: disconoscimento della firma (2026-12-12) ──
+-- fase: verifica (detto al cliente chi ha firmato e di controllare vicini, portineria, cassetta)
+--       → modulo_inviato (link alla pagina del modulo GLS dato al cliente)
+--       → modulo_firmato (caricato dal cliente; invio a GLS non riuscito) → inviato_gls (mandato a GLS: si rispedisce)
+--       → rispedito (nuovo tracking in rispedito_tracking)
+-- token: il link pubblico del modulo (disconoscimento.html?t=…), letto solo dalla funzione disconoscimento.
+alter table pratiche add column if not exists fase text;
+alter table pratiche add column if not exists token uuid not null default gen_random_uuid();
+alter table pratiche add column if not exists modulo jsonb;                 -- { dati, file: [{percorso, nome, tipo, dimensione}], caricato_at }
+alter table pratiche add column if not exists gls_inviata_at timestamptz;
+alter table pratiche add column if not exists rispedito_tracking text;
+alter table pratiche drop constraint if exists pratiche_fase_check;
+alter table pratiche add constraint pratiche_fase_check
+  check (fase is null or fase in ('verifica', 'modulo_inviato', 'modulo_firmato', 'inviato_gls', 'rispedito'));
+create unique index if not exists pratiche_token_idx on pratiche (token);
+update pratiche set fase = 'verifica' where tipo = 'non_ricevuto' and fase is null and stato <> 'chiusa';
+
+-- File caricati dai clienti (modulo firmato, documento): privati, li legge lo staff di Brand con link firmati
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('disconoscimenti', 'disconoscimenti', false, 15728640)
+on conflict (id) do update set public = false, file_size_limit = 15728640;
+drop policy if exists "Disconoscimenti si leggono" on storage.objects;
+create policy "Disconoscimenti si leggono" on storage.objects for select to authenticated
+  using (bucket_id = 'disconoscimenti' and app_vede_scheda('comunicazione'));
 create unique index if not exists pratiche_ordine_aperta_idx on pratiche (ordine_id) where stato <> 'chiusa' and ordine_id is not null;
 
 create table if not exists pratiche_note (
@@ -78,6 +103,7 @@ begin
 
   v_tipo := case
     when p_t.analisi->>'pratica' in ('reso', 'rimborso', 'non_ricevuto') then p_t.analisi->>'pratica'
+    when p_t.analisi->>'pratica' = 'disconoscimento' then 'non_ricevuto'
     when p_t.analisi->>'categoria' = 'problema_ordine'
      and coalesce(p_t.titolo, '') || ' ' || coalesce(p_t.descrizione, '') ~* '(mai|non|ancora non) (ha )?(ancora )?(ricevut|arrivat|recapitat)'
      and exists (select 1 from spedizioni_tracking s where s.ordine_id = v_ord.id and s.stato = 'consegnata') then 'non_ricevuto'
@@ -103,10 +129,11 @@ begin
   select coalesce(t.numero, v_ord.tracking->0->>'numero') into v_track
     from (select 1) x left join spedizioni_tracking t on t.ordine_id = v_ord.id;
 
-  insert into pratiche (tipo, negozio, ordine_id, numero, cliente, email, telefono, tracking, situazione, fonte, task_id, creata_da, created_at)
+  insert into pratiche (tipo, negozio, ordine_id, numero, cliente, email, telefono, tracking, situazione, fonte, task_id, creata_da, created_at, fase)
   values (v_tipo, v_negozio, v_ord.id, v_ord.numero,
           coalesce(nullif(v_ord.cliente, ''), v_mail.da_nome), coalesce(nullif(v_ord.email, ''), v_mail.da_email),
-          nullif(v_ord.telefono, ''), v_track, coalesce(p_t.descrizione, p_t.titolo), 'mail', p_t.id, 'cervello', p_t.created_at)
+          nullif(v_ord.telefono, ''), v_track, coalesce(p_t.descrizione, p_t.titolo), 'mail', p_t.id, 'cervello', p_t.created_at,
+          case when v_tipo = 'non_ricevuto' then 'verifica' end)
   returning id into v_id;
   insert into pratiche_note (pratica_id, testo, created_at) values (v_id, 'Aperta dalla mail del cliente: ' || p_t.titolo, p_t.created_at);
   return v_id;
@@ -144,7 +171,7 @@ begin
   return jsonb_build_object('success', true, 'pratiche', coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', p.id, 'tipo', p.tipo, 'numero', p.numero, 'cliente', p.cliente, 'email', p.email, 'tracking', p.tracking,
-             'situazione', p.situazione, 'stato', p.stato, 'esito', p.esito, 'created_at', p.created_at,
+             'situazione', p.situazione, 'stato', p.stato, 'esito', p.esito, 'created_at', p.created_at, 'fase', p.fase,
              'updated_at', p.updated_at, 'chiusa_at', p.chiusa_at,
              'pagamento', o.stato_pagamento, 'spedizione', s.stato,
              'nuove_mail', (select count(*) from mail_messaggi m join mail_caselle c on c.id = m.casella_id
@@ -306,10 +333,10 @@ begin
   select id into v_id from pratiche where ordine_id = v_ord.id and stato <> 'chiusa';
   if v_id is not null then return jsonb_build_object('success', true, 'id', v_id, 'esisteva', true); end if;
 
-  insert into pratiche (tipo, negozio, ordine_id, numero, cliente, email, telefono, tracking, situazione, fonte, creata_da)
+  insert into pratiche (tipo, negozio, ordine_id, numero, cliente, email, telefono, tracking, situazione, fonte, creata_da, fase)
   values (p_tipo, p_negozio, v_ord.id, v_ord.numero, v_ord.cliente, nullif(v_ord.email, ''), nullif(v_ord.telefono, ''),
           coalesce((select numero from spedizioni_tracking where ordine_id = v_ord.id), v_ord.tracking->0->>'numero'),
-          nullif(trim(p_situazione), ''), 'mano', app_nickname())
+          nullif(trim(p_situazione), ''), 'mano', app_nickname(), case when p_tipo = 'non_ricevuto' then 'verifica' end)
   returning id into v_id;
   insert into pratiche_note (pratica_id, testo, autore) values (v_id, 'Aperta a mano', app_nickname());
   return jsonb_build_object('success', true, 'id', v_id);
@@ -339,3 +366,36 @@ revoke execute on function _tc_pratica_rimborsata() from public, anon, authentic
 drop trigger if exists shopify_orders_pratica_rimborsata on shopify_orders;
 create trigger shopify_orders_pratica_rimborsata after update of stato_pagamento on shopify_orders
   for each row execute function _tc_pratica_rimborsata();
+
+-- ── Passaggi del disconoscimento segnati a mano dalla scheda ──
+-- modulo_inviato: link mandato al cliente da qui; rispedito: nuovo pacco partito (p_tracking)
+create or replace function tc_pratica_fase(p_id uuid, p_fase text, p_tracking text default null)
+returns jsonb security definer set search_path = public language plpgsql as $$
+declare
+  p pratiche%rowtype;
+  v_track text := nullif(upper(trim(coalesce(p_tracking, ''))), '');
+begin
+  if not app_vede_scheda('comunicazione') then return jsonb_build_object('success', false, 'error', 'Non hai accesso a Brand'); end if;
+  select * into p from pratiche where id = p_id for update;
+  if p.id is null then return jsonb_build_object('success', false, 'error', 'Pratica non trovata'); end if;
+  if p.tipo <> 'non_ricevuto' then return jsonb_build_object('success', false, 'error', 'Solo per i pacchi non ricevuti'); end if;
+  if p_fase not in ('verifica', 'modulo_inviato', 'rispedito') then return jsonb_build_object('success', false, 'error', 'Passaggio non valido'); end if;
+  if p_fase = 'rispedito' and v_track is null then return jsonb_build_object('success', false, 'error', 'Scrivi il tracking del nuovo pacco'); end if;
+  if p_fase = 'modulo_inviato' and p.fase in ('modulo_inviato', 'modulo_firmato', 'inviato_gls', 'rispedito') then
+    return jsonb_build_object('success', true);
+  end if;
+
+  update pratiche set fase = p_fase,
+    rispedito_tracking = case when p_fase = 'rispedito' then v_track else rispedito_tracking end,
+    stato = case when p_fase = 'modulo_inviato' then 'attesa_cliente' when p_fase = 'rispedito' then 'attesa_gls' else stato end,
+    updated_at = now()
+  where id = p_id;
+  insert into pratiche_note (pratica_id, testo, autore) values (p_id, case p_fase
+    when 'modulo_inviato' then 'Mandato al cliente il link del modulo di disconoscimento firma'
+    when 'rispedito' then 'Rispedito con ' || v_track
+    else 'Si torna alla verifica con vicini e portineria' end, app_nickname());
+  return jsonb_build_object('success', true);
+end;
+$$;
+revoke execute on function tc_pratica_fase(uuid, text, text) from public, anon;
+grant execute on function tc_pratica_fase(uuid, text, text) to authenticated;

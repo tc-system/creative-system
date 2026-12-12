@@ -1376,6 +1376,12 @@ li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem
 .pr-task-link:hover { text-decoration: underline; }
 .pr-nota { display: flex; gap: 8px; }
 .pr-nota .form-input { flex: 1 1 auto; min-width: 0; }
+.pr-fasi { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-fasi li { padding: 5px 11px; border-radius: 999px; background: var(--bg-card, #fff); color: var(--text-secondary); font-size: 0.78rem; font-weight: 650; }
+.pr-fasi li.is-fatta { color: #16A34A; }
+.pr-fasi li.is-ora { background: var(--t); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--t) 35%, transparent); }
+.pr-file, .pr-disc-azioni { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pr-avviso { flex-basis: 100%; font-weight: 700; color: var(--t); }
 @media (max-width: 900px) {
   .pr-page.has-open .pr-split { grid-template-columns: minmax(0, 1fr); }
   .pr-page.has-open .pr-lista { display: none; }
