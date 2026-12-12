@@ -17,6 +17,7 @@ import { inviaNuova, inviaRisposta } from '../_shared/mail.ts';
 import { ripartitaDopo, storicoGiacenza, svincoliFatti } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { SNC } from '../_shared/ordini-dati.ts';
+import { chiediNuovoNumero, daChiedere, forseRietichettata } from '../_shared/gls-rietichettate.ts';
 
 const PER_GIRO = 120;
 const PAUSA_MS = 300;              // una richiesta alla volta, per non pesare sul sito GLS
@@ -190,8 +191,12 @@ async function leggiPagina(numero: string): Promise<Evento[] | null> {
   return eventi;
 }
 
-function classifica(eventi: Evento[] | null, giorni: number, testoGiorni: string) {
+function classifica(eventi: Evento[] | null, giorni: number, testoGiorni: string, numero = '') {
   if (!eventi?.length) {
+    // LU86: GLS spesso rietichetta il pacco con un numero nuovo; il numero l'abbiamo già chiesto a GLS Lucca
+    if (giorni >= GIORNI_RITARDO && forseRietichettata(numero, eventi)) {
+      return { stato: 'ritardo', problema: 'Tracking non attivo (LU86, forse rietichettata)', priorita: 'alta', fare: 'GLS rietichetta spesso le LU86: abbiamo chiesto a GLS Lucca se il pacco è stato ritirato e il nuovo numero. Quando risponde aggiorna il tracking e avvisa il cliente.' };
+    }
     return giorni >= GIORNI_RITARDO
       ? { stato: 'ritardo', problema: 'Tracking non attivo', priorita: 'alta', fare: 'Il pacco non risulta preso in carico da GLS: controlla che sia partito davvero.' }
       : { stato: 'senza_dati', problema: null, priorita: null, fare: '' };
@@ -582,7 +587,7 @@ Deno.serve(async (req) => {
     try { ({ eventi, cli, dest } = await leggiStorico(s.tracking)); }
     catch (e) { console.error('Tracking', s.tracking, e); continue; }
 
-    const esito = classifica(eventi, s.giorni_lav || 0, s.giorni_testo || '');
+    const esito = classifica(eventi, s.giorni_lav || 0, s.giorni_testo || '', s.tracking);
     const ultimo = eventi?.[0];
     await db.from('spedizioni_tracking').upsert({
       ordine_id: s.ordine_id, store_id: s.store_id, numero: s.tracking, spedito_at: s.spedito_at,
@@ -591,6 +596,10 @@ Deno.serve(async (req) => {
       controllata_at: new Date().toISOString(), ...(cli ? { cliente_gls: cli } : {}),
       ...(dest?.sede ? { deposito: deposito(dest, eventi) } : {}),
     });
+    // LU86 senza scansioni da 2 giorni lavorativi: si chiede a GLS Lucca il nuovo numero (una volta sola)
+    if (daChiedere(s.giorni_lav || 0) && forseRietichettata(s.tracking, eventi)) {
+      await chiediNuovoNumero(db, { ordine_id: s.ordine_id, numero: s.tracking, numero_ordine: s.numero_ordine, cliente: s.cliente, spedito_at: s.spedito_at });
+    }
     const avvisata = await avvisaCliente(db, s, esito, dest);
     if (avvisata) avvisi.push(avvisata);
     const { data: avviso } = await db.from('spedizioni_tracking').select('avviso_cliente_at, avviso_cliente_esito, svincolata_at, svincolo_tipo').eq('ordine_id', s.ordine_id).maybeSingle();
