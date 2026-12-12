@@ -2853,8 +2853,8 @@ function renderTaskShipment(t) {
     </section>`;
 }
 
-// Svincolo di un pacco in giacenza, proposto dal cervello dalla risposta del cliente (gls-svincolo).
-// Riconsegna, altro indirizzo e reso al mittente passano da Qapla'; il ritiro in sede va diretto a GLS.
+// Istruzioni a GLS per un pacco in giacenza, proposte dal cervello dalla risposta del cliente.
+// Partono solo con il clic (gls-svincolo): fase di prova fino a venerdì 13/11/2026.
 const SVINCOLO_SCELTE = [
   ['riconsegna_preavviso', 'Riconsegna con telefonata del corriere'],
   ['riconsegna', 'Riconsegna allo stesso indirizzo'],
@@ -2881,16 +2881,15 @@ function renderTaskSvincolo(t, can) {
   if (!sv?.tracking) return '';
   if (sv.stato === 'inviato') return `
     <section class="td-sec td-box">
-      <div class="td-box-head"><h3>Svincolo giacenza</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
-      <p class="td-todo">${escapeHtml(sv.tipo_label || '')} · mandato ${sv.via === 'qapla' ? 'via Qapla\'' : 'via GLS'} ${ctrlFmtQuando(sv.inviato_at)}${sv.inviato_da ? ` da ${escapeHtml(sv.inviato_da)}` : ''}${sv.data ? ` · riconsegna dal ${escapeHtml(sv.data)}` : ''}</p>
-      ${sv.ripiego ? `<p class="td-small">Qapla' non era disponibile (${escapeHtml(sv.ripiego)}): mandato diretto a GLS.</p>` : ''}
+      <div class="td-box-head"><h3>Istruzioni a GLS</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
+      <p class="td-todo">${escapeHtml(sv.tipo_label || '')} · mandate ${ctrlFmtQuando(sv.inviato_at)}${sv.inviato_da ? ` da ${escapeHtml(sv.inviato_da)}` : ''}${sv.data ? ` · riconsegna dal ${escapeHtml(sv.data)}` : ''}</p>
     </section>`;
   const v = (k) => escapeHtml(sv[k] || '');
   const campo = (id, label, k, max, extra = '') => `<label class="td-sv-f ${extra}"><span>${label}</span><input id="sv-${id}" class="form-input" maxlength="${max}" value="${v(k)}" ${can ? '' : 'disabled'}></label>`;
   return `
     <section class="td-sec td-box td-svincolo" data-scelta="${v('scelta')}">
-      <div class="td-box-head"><h3>Svincolo giacenza</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
-      <p class="td-small">Il cliente ha risposto all'avviso di ${escapeHtml((sv.problema || 'giacenza').toLowerCase())}. Controlla e manda: lo svincolo parte da Qapla' (il ritiro in sede diretto a GLS) e il cliente riceve la risposta qui accanto. La telefonata del corriere va in testa alle note.</p>
+      <div class="td-box-head"><h3>Istruzioni a GLS</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
+      <p class="td-small">Il cliente ha risposto all'avviso di ${escapeHtml((sv.problema || 'giacenza').toLowerCase())}. Controlla e manda: GLS riceve le istruzioni e il cliente la risposta qui accanto.</p>
       <div class="td-sv-grid">
         <label class="td-sv-f is-wide"><span>Cosa fare</span>
           <select id="sv-scelta" class="form-input" ${can ? '' : 'disabled'} onchange="document.querySelector('.td-svincolo').dataset.scelta=this.value">
@@ -2909,7 +2908,7 @@ function renderTaskSvincolo(t, can) {
       ${renderSvDeposito(sv.deposito)}
       ${!sv.telefono ? `<p class="td-todo is-advice"><strong>Telefono mancante:</strong> non lo troviamo nell'ordine né nelle mail. Se lo hai, scrivilo qui sopra.</p>` : ''}
       ${sv.errore ? `<p class="td-todo is-advice"><strong>Ultimo tentativo:</strong> ${escapeHtml(sv.errore)}</p>` : ''}
-      ${can ? `<div class="td-reply-actions"><button type="button" class="btn btn-primary btn-sm" id="sv-send" onclick="sendTaskSvincolo('${t.id}')">Manda lo svincolo e rispondi</button></div>` : ''}
+      ${can ? `<div class="td-reply-actions"><button type="button" class="btn btn-primary btn-sm" id="sv-send" onclick="sendTaskSvincolo('${t.id}')">Manda a GLS e rispondi</button></div>` : ''}
     </section>`;
 }
 
@@ -2919,10 +2918,9 @@ async function sendTaskSvincolo(id) {
   const body = { task_id: id, preavviso: !!document.getElementById('sv-preavviso')?.checked, scelta: val('scelta'), telefono: val('telefono'), note: val('note'), nome: val('nome'), via: val('via'), cap: val('cap'), citta: val('citta'), provincia: val('provincia') };
   const testo = t?.risposta_inviata_at ? '' : (_taskBozza || '').trim();
   const label = SVINCOLO_SCELTE.find(([k]) => k === body.scelta)?.[1] || body.scelta;
-  const dove = body.scelta === 'ritiro_sede' ? 'a GLS' : 'con Qapla\'';
-  if (!(await uiConfirm(`Mandare lo svincolo ${dove}: ${label}?${testo ? ' Poi parte la risposta al cliente e il task viene completato.' : ' Il task verrà completato.'}`, { ok: 'Manda lo svincolo' }))) return;
+  if (!(await uiConfirm(`Mandare a GLS: ${label}?${testo ? ' Poi parte la risposta al cliente e il task viene completato.' : ' Il task verrà completato.'}`, { ok: 'Manda a GLS' }))) return;
   const btn = document.getElementById('sv-send');
-  if (btn) { btn.disabled = true; btn.textContent = 'Invio dello svincolo…'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Invio a GLS…'; }
   try {
     const { data, error } = await supabaseClient.functions.invoke('gls-svincolo', { body: { ...body, testo } });
     if (error) {
@@ -2931,13 +2929,13 @@ async function sendTaskSvincolo(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     closeModal(CTRL_MODAL);
-    showToast(data.conferma?.startsWith('non inviata') ? `Svincolo ok, ma la risposta al cliente ${data.conferma}` : 'Svincolo mandato', data.conferma?.startsWith('non inviata') ? 'error' : undefined);
+    showToast(data.conferma?.startsWith('non inviata') ? `GLS ok, ma la risposta al cliente ${data.conferma}` : 'Istruzioni mandate a GLS', data.conferma?.startsWith('non inviata') ? 'error' : undefined);
     await Ctrl.load();
     refreshControlPage();
     Ctrl.loadBadge();
   } catch (e) {
     showToast(e.message, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = 'Manda lo svincolo e rispondi'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Manda a GLS e rispondi'; }
     await Ctrl.load();
   }
 }

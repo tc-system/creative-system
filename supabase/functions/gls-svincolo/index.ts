@@ -1,11 +1,5 @@
 // T&C Factory — Svincolo di un pacco fermo da GLS, con il clic di una persona (Centro di controllo)
 //
-// Dal 2026-12-12 lo svincolo passa da Qapla' (API v2, POST /v2/shipments/{id}/stock-release):
-// riconsegna, altro indirizzo e reso al mittente. Il ritiro in sede l'API Qapla' non lo ha e resta
-// diretto a GLS; la telefonata del corriere non ha un campo nell'API e va in testa alle note. Se
-// Qapla' non risponde o non è configurato per lo svincolo (422 di configurazione), si riprova diretto
-// a GLS. Lo svincolo giacenze va attivato in Qapla' su ogni canale (Corrieri → GLS → Tracking).
-//
 // Il cervello legge la risposta del cliente all'avviso di giacenza e propone le istruzioni nel task
 // (analisi.svincolo). Una persona le controlla e preme il bottone: questa funzione le manda a GLS
 // (labelservice ReleaseShipmentStock) e, se GLS risponde OK, manda al cliente la conferma e
@@ -26,10 +20,6 @@ import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 const CONTI: Record<string, string> = { '2067': 'GLS_TCFACTORY', '5456': 'GLS_BIENJUGADO' };
 const CONTO_NEGOZIO: Record<string, string> = { bienjugado: '5456' };
 const URL_GLS = 'https://labelservice.gls-italy.com/ilswebservice.asmx/ReleaseShipmentStock';
-const QAPLA_V2 = 'https://api.qapla.it/v2';
-const QAPLA_CHIAVI: Record<string, string> = { ciucciamilcalzino: 'CIC', bienjugado: 'BJ', boxfactorylab: 'BFL', asteroidi: 'AS' };
-// TipoSvincolo GLS → azione Qapla' (il 7, ritiro in sede, Qapla' non lo ha)
-const AZIONI_QAPLA: Record<number, string> = { 1: 'redeliver', 2: 'redeliver_new_address', 3: 'return_to_sender' };
 
 // Scelta del cliente → TipoSvincolo GLS
 const TIPI: Record<string, { tipo: number; label: string }> = {
@@ -163,33 +153,6 @@ async function chiamaGls(cli: string, dati: Row) {
   return { esito: 'errore', testo: svincolo || errore || `Risposta GLS non riconosciuta (HTTP ${res.status})` };
 }
 
-// Svincolo via Qapla'. esito: ok | errore (GLS ha risposto di no) | ripiego (Qapla' non disponibile: si prova diretto a GLS)
-async function chiamaQapla(negozio: string, dati: Row) {
-  const k = QAPLA_CHIAVI[negozio], key = k ? Deno.env.get(`QAPLA_KEY_${k}`) : '';
-  const azione = AZIONI_QAPLA[dati.tipo];
-  if (!key || !azione) return { esito: 'ripiego', testo: !azione ? 'opzione non disponibile su Qapla\'' : 'chiave Qapla\' mancante' };
-  const t = await fetch(`${QAPLA_V2}/auth/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: key }), signal: AbortSignal.timeout(20_000) });
-  const token = (await t.json().catch(() => ({})))?.token;
-  if (!token) return { esito: 'ripiego', testo: `token Qapla' non ottenuto (HTTP ${t.status})` };
-  const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-  const l = await fetch(`${QAPLA_V2}/shipments?trackingNumber=${encodeURIComponent(dati.tracking)}&courier=GLS-ITA`, { headers: h, signal: AbortSignal.timeout(20_000) });
-  const id = (await l.json().catch(() => ({})))?.items?.[0]?.id;
-  if (!id) return { esito: 'ripiego', testo: `spedizione non trovata su Qapla' (HTTP ${l.status})` };
-  // La telefonata del corriere non ha un campo nell'API: va in testa alle note
-  const note = taglia(dati.preavviso ? `Telefonare prima al ${dati.telefono}. ${dati.note.replace(`Tel ${dati.telefono}. `, '')}` : dati.note, 65);
-  const [g, m, a] = String(dati.data || '').split('/');
-  const corpo: Row = { action: azione, ...(note ? { notes: note } : {}), ...(dati.data && dati.tipo <= 2 ? { redeliveryDate: `20${a}-${m}-${g}` } : {}) };
-  if (dati.tipo === 2) corpo.address = { name: dati.nome, street: dati.via, city: dati.citta, zip: dati.cap, province: dati.provincia, ...(dati.telefono ? { phone: dati.telefono } : {}) };
-  const r = await fetch(`${QAPLA_V2}/shipments/${id}/stock-release`, { method: 'POST', headers: h, body: JSON.stringify(corpo), signal: AbortSignal.timeout(60_000) });
-  const j: Row = await r.json().catch(() => ({}));
-  const msg = String(j.message || j.error || j.detail || '').slice(0, 300);
-  if (r.ok && j.courierOutcome === 'ok') return { esito: 'ok', testo: msg || 'OK', note };
-  if (r.ok) return { esito: 'errore', testo: msg || `esito ${j.courierOutcome || 'sconosciuto'}`, note };
-  if (r.status === 409) return { esito: 'errore', testo: msg || 'Qapla\': niente da svincolare o svincolo già richiesto' };
-  if (r.status === 422 && !/configur/i.test(msg)) return { esito: 'errore', testo: msg || 'Qapla\': dati non validi' };
-  return { esito: 'ripiego', testo: `Qapla' HTTP ${r.status}${msg ? `: ${msg}` : ''}` };
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return fail('Metodo non consentito', 405);
@@ -244,19 +207,9 @@ Deno.serve(async (req) => {
   if (!prenotato?.length) return fail('Le istruzioni sono già in invio');
 
   const date = tipo <= 2 ? await prossimiLavorativi(db) : [''];
-  let r: Row = { esito: 'ripiego', testo: '' }, conto = '', via = 'qapla';
-  if (AZIONI_QAPLA[tipo]) {
-    for (const data of date) {
-      dati.data = data;
-      try { r = await chiamaQapla(sv.negozio, dati); } catch (e) { r = { esito: 'ripiego', testo: e instanceof Error ? e.message : String(e) }; }
-      if (!(r.esito === 'errore' && /prima data utile|data/i.test(r.testo))) break;
-    }
-    if (r.note !== undefined) dati.note = r.note;
-  }
-  const ripiego = r.esito === 'ripiego' ? r.testo : '';
-  if (r.esito === 'ripiego') { via = 'gls'; r = { esito: 'errore', testo: 'Nessun conto GLS' }; }
   const conti = [...new Set([sv.cliente_gls, CONTO_NEGOZIO[sv.negozio] || '2067', ...Object.keys(CONTI)].filter(c => c && CONTI[c]))];
-  for (const cli of (via === 'gls' ? conti : [])) {
+  let r: Row = { esito: 'errore', testo: 'Nessun conto GLS' }, conto = '';
+  for (const cli of conti) {
     for (const data of date) {
       dati.data = data;
       try { r = await chiamaGls(cli, dati); } catch (e) { r = { esito: 'errore', testo: e instanceof Error ? e.message : String(e) }; }
@@ -268,17 +221,17 @@ Deno.serve(async (req) => {
   const registro = (stato: string, output: string) => db.from('automazione_esecuzioni').insert({
     nome: 'svincolo-gls', stato, fine: new Date().toISOString(),
     riepilogo: { ordine: sv.ordine, tracking: sv.tracking, tipo: label, da: me!.nickname },
-    output: `${sv.ordine} · ${sv.tracking} · ${label} · ${via === 'qapla' ? 'via Qapla\'' : `via GLS, conto ${conto}${ripiego ? ` (Qapla' non disponibile: ${ripiego})` : ''}`} · ${output}`.slice(0, 2000),
+    output: `${sv.ordine} · ${sv.tracking} · ${label} · conto ${conto} · ${output}`.slice(0, 2000),
   });
 
   if (r.esito !== 'ok') {
-    await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato: 'da_approvare', errore: `${via === 'qapla' ? 'Qapla\'' : 'GLS'}: ${r.testo}` } } }).eq('id', task.id);
+    await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato: 'da_approvare', errore: r.testo } } }).eq('id', task.id);
     await registro('errore', r.testo);
-    return fail(`${via === 'qapla' ? 'Qapla\'/GLS' : 'GLS'} non ha accettato le istruzioni: ${r.testo}`, 502);
+    return fail(`GLS non ha accettato le istruzioni: ${r.testo}`, 502);
   }
 
   const inviato = {
-    ...sv, ...dati, scelta, stato: 'inviato', ...(conto ? { cliente_gls: conto } : {}), tipo_label: label, via, ...(ripiego ? { ripiego } : {}),
+    ...sv, ...dati, scelta, stato: 'inviato', cliente_gls: conto, tipo_label: label,
     inviato_at: new Date().toISOString(), inviato_da: me!.nickname, errore: null,
   };
   await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: inviato } }).eq('id', task.id);
