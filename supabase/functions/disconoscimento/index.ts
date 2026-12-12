@@ -34,6 +34,16 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Il tipo del file si decide dai primi byte, non da nome ed etichetta mandati dal browser
+function tipoVero(b: Uint8Array): { tipo: string; est: string } | null {
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.slice(i, i + n));
+  if (ascii(0, 5) === '%PDF-') return { tipo: 'application/pdf', est: 'pdf' };
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { tipo: 'image/jpeg', est: 'jpg' };
+  if (b[0] === 0x89 && ascii(1, 3) === 'PNG') return { tipo: 'image/png', est: 'png' };
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return { tipo: 'image/webp', est: 'webp' };
+  if (ascii(4, 4) === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(ascii(8, 4))) return { tipo: 'image/heic', est: 'heic' };
+  return null;
+}
 const pulito = (x: unknown, max = 80) => String(x ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const maiuscole = (s: string) => s.replace(/\b\p{L}/gu, c => c.toUpperCase());
 const giorno = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -46,7 +56,8 @@ async function pratica(db: SupabaseClient, token: string) {
   if (!p) return null;
   const [{ data: o }, { data: s }, { data: casella }] = await Promise.all([
     p.ordine_id ? db.from('shopify_orders').select('numero, cliente, indirizzo, store_id').eq('id', p.ordine_id).maybeSingle() : { data: null },
-    p.ordine_id ? db.from('spedizioni_tracking').select('numero, stato, consegnata_at, eventi').eq('ordine_id', p.ordine_id).maybeSingle() : { data: null },
+    p.ordine_id ? db.from('spedizioni_tracking').select('numero, stato, consegnata_at, eventi').eq('ordine_id', p.ordine_id).maybeSingle()
+      : p.tracking ? db.from('spedizioni_tracking').select('numero, stato, consegnata_at, eventi').eq('numero', p.tracking).limit(1).maybeSingle() : { data: null },
     db.from('mail_caselle').select('*').eq('brand', p.negozio).order('id').limit(1).maybeSingle(),
   ]);
   // Firma registrata da GLS: la nota dell'evento di consegna (codice 906)
@@ -155,9 +166,14 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   if (!documenti.length) return json({ success: false, error: 'Carica il documento d\'identità' }, 400);
   const tutti = [...moduli.map(f => ['modulo', f] as const), ...documenti.map(f => ['documento', f] as const)];
   if (tutti.length > MAX_FILES) return json({ success: false, error: `Al massimo ${MAX_FILES} file` }, 400);
-  for (const [, f] of tutti) {
-    if (f.size > MAX_FILE) return json({ success: false, error: `${f.name}: il file supera 15 MB` }, 400);
-    if (!TIPI_OK.includes(f.type)) return json({ success: false, error: `${f.name}: carica un PDF o una foto (JPG, PNG, HEIC)` }, 400);
+  const letti: { cosa: string; contenuto: Uint8Array; tipo: string; est: string; dimensione: number }[] = [];
+  for (const [cosa, f] of tutti) {
+    const nomeFile = pulito(f.name, 60) || 'file';
+    if (f.size > MAX_FILE) return json({ success: false, error: `${nomeFile}: il file supera 15 MB` }, 400);
+    const contenuto = new Uint8Array(await f.arrayBuffer());
+    const vero = tipoVero(contenuto);
+    if (!vero || !TIPI_OK.includes(vero.tipo)) return json({ success: false, error: `${nomeFile}: carica un PDF o una foto (JPG, PNG, HEIC)` }, 400);
+    letti.push({ cosa, contenuto, ...vero, dimensione: f.size });
   }
   // Prenota il caricamento: due invii insieme (doppio clic) non mandano il modulo due volte a GLS
   const { data: preso } = await db.from('pratiche').update({ fase: 'modulo_firmato', updated_at: new Date().toISOString() })
@@ -171,15 +187,13 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
 
   const file: Row[] = [], allegati: Allegato[] = [];
   const stamp = Date.now();
-  for (const [i, [cosa, f]] of tutti.entries()) {
-    const est = (f.name.match(/\.([a-z0-9]{2,5})$/i)?.[1] || f.type.split('/')[1] || 'bin').toLowerCase();
-    const nome = `${cosa === 'modulo' ? 'Disconoscimento firma' : 'Documento identità'} ${x.tracking}${tutti.filter(t => t[0] === cosa).length > 1 ? ` ${i + 1}` : ''}.${est}`;
+  for (const [i, { cosa, contenuto, tipo, est, dimensione }] of letti.entries()) {
+    const nome = `${cosa === 'modulo' ? 'Disconoscimento firma' : 'Documento identità'} ${x.tracking}${letti.filter(t => t.cosa === cosa).length > 1 ? ` ${i + 1}` : ''}.${est}`;
     const percorso = `${p.id}/${stamp}-${i + 1}-${cosa}.${est}`;
-    const contenuto = new Uint8Array(await f.arrayBuffer());
-    const { error } = await db.storage.from('disconoscimenti').upload(percorso, contenuto, { contentType: f.type, upsert: false });
+    const { error } = await db.storage.from('disconoscimenti').upload(percorso, contenuto, { contentType: tipo, upsert: false });
     if (error) { await annulla(); return json({ success: false, error: 'Caricamento non riuscito, riprova' }, 500); }
-    file.push({ percorso, nome, tipo: f.type, dimensione: f.size, cosa });
-    allegati.push({ nome, tipo: f.type, contenuto });
+    file.push({ percorso, nome, tipo, dimensione, cosa });
+    allegati.push({ nome, tipo, contenuto });
   }
   const caricato_at = new Date().toISOString();
   await db.from('pratiche').update({ modulo: { dati: d, file, caricato_at }, fase: 'modulo_firmato', stato: 'aperta', updated_at: caricato_at }).eq('id', p.id);
@@ -204,7 +218,8 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   let inviataGls = false, erroreGls = '';
   try {
     if (!casellaGls) throw new Error('casella riccardo@tcfactory.it non trovata');
-    await inviaNuova(db, casellaGls, GLS_MAIL, 'GLS', oggetto, testoGls, 'negozio', allegati);
+    // Pratica di prova: la mail "per GLS" arriva a noi
+    await inviaNuova(db, casellaGls, p.prova ? casellaGls.indirizzo : GLS_MAIL, 'GLS', p.prova ? `[PROVA] ${oggetto}` : oggetto, testoGls, 'negozio', allegati);
     inviataGls = true;
   } catch (e) {
     erroreGls = (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -213,13 +228,13 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   const ora_ = new Date().toISOString();
   if (inviataGls) {
     await db.from('pratiche').update({ fase: 'inviato_gls', gls_inviata_at: ora_, stato: 'aperta', updated_at: ora_ }).eq('id', p.id);
-    await db.from('pratiche_note').insert({ pratica_id: p.id, testo: `Disconoscimento mandato a GLS (${GLS_MAIL}) con il modulo e il documento: ora va rispedito l'ordine` });
+    await db.from('pratiche_note').insert({ pratica_id: p.id, testo: p.prova ? 'PROVA: mail "per GLS" e conferma al cliente mandate a riccardo@tcfactory.it' : `Disconoscimento mandato a GLS (${GLS_MAIL}) con il modulo e il documento: ora va rispedito l'ordine` });
   } else {
     await db.from('pratiche_note').insert({ pratica_id: p.id, testo: `Invio a GLS NON riuscito (${erroreGls}): manda tu il modulo a ${GLS_MAIL} dalla scheda` });
   }
 
   // Conferma al cliente dal negozio: abbiamo il modulo, è partito a GLS, prepariamo la nuova spedizione
-  if (x.casella && p.email && inviataGls) {
+  if (x.casella && (p.email || p.prova) && inviataGls) {
     const nome = maiuscole(String(cliente).split(' ')[0] || '');
     const conferma = [
       `Ciao${nome ? ` ${nome}` : ''},`,
@@ -230,7 +245,8 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
       negozioNome(x) || x.casella.nome,
     ].join('\n');
     try {
-      await inviaNuova(db, x.casella, p.email, p.cliente || null, `Il tuo ordine ${p.numero || ''}`.trim(), conferma);
+      const { data: noi } = p.prova ? await db.from('mail_caselle').select('indirizzo').eq('id', GLS_CASELLA).maybeSingle() : { data: null };
+      await inviaNuova(db, x.casella, p.prova ? noi?.indirizzo : p.email, p.cliente || null, `${p.prova ? '[PROVA] ' : ''}Il tuo ordine ${p.numero || ''}`.trim(), conferma);
     } catch (e) {
       console.error('Disconoscimento → conferma cliente', p.id, e instanceof Error ? e.message : e);
     }
@@ -257,11 +273,13 @@ Deno.serve(async (req) => {
     if (!x) return json({ success: false, error: 'Link non valido' }, 404);
 
     if (body.azione === 'pdf') {
+      if (x.p.stato === 'chiusa') return json({ success: false, error: 'Pratica chiusa' }, 400);
       const bytes = await modulo(x, dati(x, body.dati || {}));
       return new Response(bytes, { headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="Disconoscimento firma ${x.tracking}.pdf"` } });
     }
 
-    // leggi
+    // leggi. Pratica chiusa: nessun dato personale, solo l'avviso
+    if (x.p.stato === 'chiusa') return json({ success: true, chiusa: true, negozio: negozioNome(x) });
     const d = dati(x);
     return json({
       success: true,

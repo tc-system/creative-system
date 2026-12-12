@@ -40,8 +40,8 @@ async function avvia() {
     if (!d.success) return messaggio('Link non valido', d.error || 'Apri il link che ti abbiamo mandato per mail.');
     DC.info = d;
     if (d.negozio) document.title = `${d.negozio} · Spedizione non ricevuta`;
-    if (d.caricato) return fatto(true);
     if (d.chiusa) return messaggio('Pratica chiusa', 'Per qualsiasi cosa rispondi alla nostra mail.');
+    if (d.caricato) return fatto(true);
     disegna();
   } catch {
     messaggio('Pagina non disponibile', 'Riprova tra qualche minuto.');

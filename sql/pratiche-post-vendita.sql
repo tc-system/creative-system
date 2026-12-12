@@ -44,6 +44,7 @@ alter table pratiche add column if not exists token uuid not null default gen_ra
 alter table pratiche add column if not exists modulo jsonb;                 -- { dati, file: [{percorso, nome, tipo, dimensione}], caricato_at }
 alter table pratiche add column if not exists gls_inviata_at timestamptz;
 alter table pratiche add column if not exists rispedito_tracking text;
+alter table pratiche add column if not exists prova boolean not null default false;   -- prova: le mail a GLS e al cliente vanno a riccardo@tcfactory.it
 alter table pratiche drop constraint if exists pratiche_fase_check;
 alter table pratiche add constraint pratiche_fase_check
   check (fase is null or fase in ('verifica', 'modulo_inviato', 'modulo_firmato', 'inviato_gls', 'rispedito'));
