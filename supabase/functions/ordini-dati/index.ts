@@ -26,6 +26,7 @@
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
+import { testiMail } from '../_shared/testi-mail.ts';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
 import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, haCivico, righeIndirizzo, separaExtra, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
 import { rigaConVia, verificaIndirizzo } from '../_shared/verifica-indirizzo.ts';
@@ -411,6 +412,7 @@ Deno.serve(async (req) => {
 
   if (modo === 'spenta') return reply({ success: true, modo });
 
+  const testi = await testiMail(db);   // testi delle mail (Centro di controllo → Mail)
   // Telefoni che il cliente ci ha già dato per mail
   const emails = [...new Set((ordini || []).map((o: Row) => String(o.email || '').toLowerCase()).filter(Boolean))];
   const memoria = new Map<string, string>();
@@ -475,9 +477,9 @@ Deno.serve(async (req) => {
       }, { onConflict: 'ordine_id', ignoreDuplicates: true }).select('ordine_id');
       if (!prenotata?.length) continue;
       const verifica = await leggiVerifica(o.id);
-      const { oggetto, corpo } = testoRichiesta(o, probs, verifica);
+      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, false, testi, casella.nome);
       try {
-        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, `${corpo}\n\n${casella.nome}`);
+        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, corpo);
         await db.from('ordini_richieste_dati').update({ esito: 'inviata' }).eq('ordine_id', o.id);
         inviate++;
         registro.push(`${o.numero} (${o.store_id}) · ${probs.map(p => p[1]).join(', ')} · ${o.email} · inviata`);
@@ -512,9 +514,9 @@ Deno.serve(async (req) => {
         .eq('ordine_id', r.ordine_id).is('sollecito_at', null).select('ordine_id');
       if (!prenotato?.length) continue;
       const verifica = await leggiVerifica(o.id);
-      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, true);
+      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, true, testi, casella.nome);
       try {
-        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, `${corpo}\n\n${casella.nome}`);
+        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, corpo);
         inviate++;
         registro.push(`${o.numero} (${o.store_id}) · nessuna risposta in 24 ore: seconda mail inviata a ${o.email}`);
       } catch (e) {

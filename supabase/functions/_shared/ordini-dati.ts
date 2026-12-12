@@ -1,6 +1,8 @@
 // T&C Factory — Dati che mancano a un ordine per essere spedito, e la mail che li chiede al cliente.
 // Stesse regole di ordProblemi e ordineRichiediDati in js/controllo.js: se ne cambi una, cambia anche l'altra.
 
+import { mailOriginale } from './testi-mail.ts';
+
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
 
@@ -177,7 +179,8 @@ export function righeIndirizzo(riga1: unknown, riga2: unknown) {
 
 // Oggetto e testo, senza firma (la aggiunge chi invia). Corta: un punto per ogni cosa da sistemare
 // sollecito: la seconda mail, 24 ore dopo la prima senza risposta
-export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row | null, sollecito = false) {
+export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row | null, sollecito = false,
+  testi: Map<string, Row> = new Map(), negozio = '') {
   const tel = probs.find(p => p[0] === 'tel')?.[1];
   const ind = probs.filter(p => p[0] === 'ind').map(p => p[1]);
   const senza = ind.includes(MANCA_INDIRIZZO);
@@ -192,12 +195,12 @@ export function testoRichiesta(o: Row, probs: [string, string][], verifica?: Row
   else if (tel) punti.push(`il numero di telefono (${o.telefono}) ${tel === 'Telefono incompleto' ? 'è incompleto' : 'non sembra valido'}`);
   const chiedi = [senza ? 'via, numero civico, CAP e città' : ind.length ? 'l\'indirizzo completo' : dubbio ? 'l\'indirizzo giusto' : '',
     tel ? 'un numero di telefono' : ''].filter(Boolean);
-  // Subito il motivo: «ti scriviamo per l'ordine X perché all'indirizzo di spedizione manca il numero civico»
-  const apertura = `ti ${sollecito ? 'ri' : ''}scriviamo per l'ordine ${o.numero} perché`;
-  const righe = [`${nome ? `Ciao ${nome}` : 'Ciao'},`, '',
-    punti.length > 1 ? `${apertura}:\n${punti.map(p => `- ${p}`).join('\n')}` : `${apertura} ${punti[0]}${punti[0].endsWith('?') ? '' : '.'}`];
-  if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${indirizzoTesto(o.indirizzo)}`);
-  righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
-  righe.push('', NOTA_SISTEMA);
-  return { oggetto: `${sollecito ? 'Promemoria · ' : ''}Ordine ${o.numero}: ci servono dei dati per spedirlo`, corpo: righe.join('\n') };
+  // Il testo è in Centro di controllo → Mail (mail_testi 'richiesta-dati' e 'richiesta-dati-promemoria')
+  const motivo = punti.length > 1 ? `ci sono alcune cose da sistemare:\n${punti.map(p => `- ${p}`).join('\n')}`
+    : `${punti[0]}${punti[0].endsWith('?') ? '' : '.'}`;
+  const m = mailOriginale(testi, sollecito ? 'richiesta-dati-promemoria' : 'richiesta-dati', {
+    nome, ordine: o.numero, motivo, cosa_chiediamo: elenco(chiedi), negozio,
+    indirizzo: !senza && (ind.length || dubbio) ? indirizzoTesto(o.indirizzo) : '',
+  });
+  return { oggetto: m.oggetto, corpo: m.testo };
 }

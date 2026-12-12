@@ -17,6 +17,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
+import { testiMail } from '../_shared/testi-mail.ts';
 import { applicaIndirizzi, indirizzoDaMail } from './indirizzi.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
@@ -190,6 +191,46 @@ Regole della bozza:
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
+
+// ── Istruzioni modificabili da Centro di controllo → Mail (mail_testi di tipo 'istruzioni', sql/mail-testi.sql) ──
+// Ogni voce è una regola del prompt riconosciuta dal suo inizio: va dall'inizio alla regola dopo ("\n- ") o a una
+// riga vuota. «tono» è tutto il blocco "Tono della bozza". Nel database la regola sta senza il "- " davanti.
+export const ISTRUZIONI: Record<string, string> = {
+  'risposta-in-viaggio': "Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio",
+  'risposta-in-preparazione': 'Per un ordine pagato, non spedito ed entro i tempi',
+  'risposta-ritardo': 'Ordine in ritardo (pagato, non spedito',
+  'risposta-tempi-consegna': 'Tempi di consegna per provincia:',
+  'frase-festivita': 'Ogni volta che dai i tempi di preparazione',
+  'risposta-taglie': 'Taglie dei calzini:',
+  'risposta-express': 'Spedizione "Express":',
+  'risposta-non-ricevuto': 'Pacco consegnato per GLS ma non ricevuto dal cliente, prima volta',
+  'risposta-disconoscimento': 'Pacco consegnato ma non ricevuto, seconda volta:',
+  'risposta-svincolo': 'Se compili "svincolo", la bozza è la conferma',
+  'risposta-rietichettata': 'Se la spedizione ha "forse_rietichettata"',
+};
+export function regolaNelPrompt(sistema: string, id: string): [number, number] | null {
+  if (id === 'tono') {
+    const a = sistema.indexOf('Tono della bozza:\n'), b = sistema.indexOf('\n\nRegole della bozza:');
+    return a >= 0 && b > a ? [a + 'Tono della bozza:\n'.length, b] : null;
+  }
+  const inizio = sistema.indexOf(`\n- ${ISTRUZIONI[id]}`);
+  if (inizio < 0) return null;
+  const da = inizio + 3;
+  const fine = [sistema.indexOf('\n- ', da), sistema.indexOf('\n\n', da)].filter(x => x >= 0);
+  return [da, fine.length ? Math.min(...fine) : sistema.length];
+}
+// Il prompt con le istruzioni cambiate dal team; se una regola non si trova, resta quella del codice
+function sistemaCon(testi: Map<string, Row>) {
+  let out = SYSTEM;
+  for (const id of ['tono', ...Object.keys(ISTRUZIONI)]) {
+    const nuovo = String(testi.get(id)?.testo || '').trim();
+    const pos = regolaNelPrompt(out, id);
+    if (!nuovo || !pos || out.slice(pos[0], pos[1]).trim() === nuovo) continue;
+    out = out.slice(0, pos[0]) + nuovo + out.slice(pos[1]);
+  }
+  return out;
+}
+let SISTEMA = '';
 
 // Link pubblico del tracking: quello di Shopify, altrimenti la pagina GLS costruita dal numero (sede + spedizione)
 function linkTracking(t: Row): string | null {
@@ -398,7 +439,7 @@ async function analizza(client: Anthropic, contesto: string, modello = MODELLO) 
     ...fallback,
     thinking: { type: 'adaptive' },
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-    system: SYSTEM,
+    system: SISTEMA || SYSTEM,
     messages: [{ role: 'user', content: contesto }],
   } as Anthropic.Beta.MessageCreateParamsNonStreaming);
 
@@ -907,6 +948,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  SISTEMA = sistemaCon(await testiMail(db));   // istruzioni cambiate da Centro di controllo → Mail
 
   const syncKey = Deno.env.get('SHOPIFY_SYNC_KEY');
   const fromCron = !!syncKey && req.headers.get('x-sync-key') === syncKey;

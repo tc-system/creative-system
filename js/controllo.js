@@ -621,6 +621,7 @@ function loadControlExtras() {
   if (Ctrl.view === 'cervello' && CtrlBrain.sez === 'tempi') loadTempiLavorazione();
   if (Ctrl.view === 'report') loadControlReport();
   if (Ctrl.view === 'automazioni') loadControlAutomations();
+  if (Ctrl.view === 'mail') loadMailAutomatiche();
   if (Ctrl.view === 'attivazioni') loadControlAttivazioni();
   if (Ctrl.view === 'uso') loadUsoMac();
   if (Ctrl.view === 'costi') loadControlCosti();
@@ -650,13 +651,14 @@ function renderControlPage() {
     return;
   }
 
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
     : Ctrl.view === 'cervello' ? renderControlBrain()
     : Ctrl.view === 'collegamenti' ? renderControlLinks()
     : Ctrl.view === 'automazioni' ? renderControlAutomations()
+    : Ctrl.view === 'mail' ? renderMailAutomatiche()
     : Ctrl.view === 'competenze' ? renderControlSkills()
     : Ctrl.view === 'report' ? renderControlReport()
     : Ctrl.view === 'spedizioni' ? renderSpedStat()
@@ -3929,7 +3931,7 @@ function ordDubbioVia(v) {
   if (v.esito === 'non_trovata') return 'la via non la troviamo sulle mappe: puoi controllarla?';
   return null;
 }
-function ordineRichiediDati(id) {
+async function ordineRichiediDati(id) {
   const o = ctrlOrdiniVisti.get(id);
   if (!o) return;
   const probs = ordProblemi(o);
@@ -3948,12 +3950,17 @@ function ordineRichiediDati(id) {
   if (!punti.length) return;
   const chiedi = [senza ? 'via, numero civico, CAP e città' : ind.length ? 'l\'indirizzo completo' : dubbio ? 'l\'indirizzo giusto' : '',
     tel ? 'un numero di telefono' : ''].filter(Boolean);
-  const righe = [`${nome ? `Ciao ${nome}` : 'Ciao'},`, '',
-    punti.length > 1 ? `ti scriviamo per l'ordine ${o.numero} perché:\n${punti.map(p => `- ${p}`).join('\n')}` : `ti scriviamo per l'ordine ${o.numero} perché ${punti[0]}${punti[0].endsWith('?') ? '' : '.'}`];
-  if (!senza && (ind.length || dubbio)) righe.push('', `Indirizzo che ci hai lasciato: ${ctrlIndirizzo(o.indirizzo)}`);
-  righe.push('', `Ci scrivi ${elenco(chiedi)}? Appena ci rispondi spediamo. Grazie!`);
-  righe.push('', 'Questa è una mail di sistema generata automaticamente, ma puoi rispondere direttamente qui: la leggiamo noi.');
-  ordineScriviMail(id, { oggetto: `Ordine ${o.numero}: ci servono dei dati per spedirlo`, corpo: righe.join('\n') });
+  // Stesso testo della mail automatica (Centro di controllo → Mail, 'richiesta-dati'); la firma la mette la persona
+  const m = await mailAutoModello('richiesta-dati');
+  const valori = {
+    nome, ordine: o.numero, cosa_chiediamo: elenco(chiedi), negozio: '',
+    motivo: punti.length > 1 ? `ci sono alcune cose da sistemare:\n${punti.map(p => `- ${p}`).join('\n')}` : `${punti[0]}${punti[0].endsWith('?') ? '' : '.'}`,
+    indirizzo: !senza && (ind.length || dubbio) ? ctrlIndirizzo(o.indirizzo) : '',
+  };
+  ordineScriviMail(id, {
+    oggetto: componiMailAuto(m?.oggetto || 'Ordine {ordine}: ci servono dei dati per spedirlo', valori).split('\n')[0],
+    corpo: componiMailAuto(m?.testo || "Ciao {nome},\n\nti scriviamo per l'ordine {ordine} perché {motivo}\n\nIndirizzo che ci hai lasciato: {indirizzo}\n\nCi scrivi {cosa_chiediamo}? Appena ci rispondi spediamo. Grazie!\n\nQuesta è una mail di sistema generata automaticamente, ma puoi rispondere direttamente qui: la leggiamo noi.", valori),
+  });
 }
 
 // Storico ordini del cliente: stessa email, oppure stesso telefono se l'email manca

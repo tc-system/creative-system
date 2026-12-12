@@ -14,6 +14,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage } from 'npm:pdf-lib@1.17.1';
 import { inviaNuova, type Allegato } from '../_shared/mail.ts';
+import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -246,16 +247,13 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   const ind = x.ordine?.indirizzo || {};
   const indirizzo = [maiuscole(String(ind.via || '')), [ind.cap, maiuscole(String(ind.citta || ''))].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const consegna = [x.consegnata_at ? `il ${giorno(x.consegnata_at)} alle ${ora(x.consegnata_at)}` : '', x.firma ? `con firma «${x.firma}»` : ''].filter(Boolean).join(' ');
-  const oggetto = `Disconoscimento firma - Spedizione ${x.tracking}${p.numero ? ` - rif. ${p.numero}` : ''} - ${cliente}`;
-  const testoGls = [
-    'Buongiorno,',
-    `il destinatario della spedizione ${x.tracking}${p.numero ? ` (rif. ${p.numero})` : ''}, ${cliente}${indirizzo ? `, ${indirizzo}` : ''}, risulta consegnata${consegna ? ` ${consegna}` : ''}, ma dichiara di non aver ricevuto la merce e disconosce la firma.`,
-    '',
-    'In allegato la dichiarazione autografa di disconoscimento firma e il documento d\'identità del destinatario.',
-    'Vi chiediamo di aprire la pratica e di farci sapere l\'esito.',
-    '',
-    'Grazie,',
-  ].join('\n');
+  // Testi in Centro di controllo → Mail (mail_testi 'gls-disconoscimento' e 'disconoscimento-conferma')
+  const testi = await testiMail(db);
+  const mGls = mailOriginale(testi, 'gls-disconoscimento', {
+    tracking: x.tracking, ordine: p.numero || '', cliente,
+    dettagli: `${p.numero ? ` (rif. ${p.numero})` : ''}, ${cliente}${indirizzo ? `, ${indirizzo}` : ''}`, consegna: consegna ? ` ${consegna}` : '',
+  });
+  const oggetto = mGls.oggetto, testoGls = mGls.testo;
   const { data: casellaGls } = await db.from('mail_caselle').select('*').eq('id', GLS_CASELLA).maybeSingle();
   let inviataGls = false, erroreGls = '';
   try {
@@ -278,17 +276,11 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   // Conferma al cliente dal negozio: abbiamo il modulo, è partito a GLS, prepariamo la nuova spedizione
   if (x.casella && (p.email || p.prova) && inviataGls) {
     const nome = maiuscole(String(cliente).split(' ')[0] || '');
-    const conferma = [
-      `Ciao${nome ? ` ${nome}` : ''},`,
-      `abbiamo ricevuto il modulo firmato per la spedizione ${x.tracking} e l'abbiamo inviato a GLS per aprire la verifica sulla consegna.`,
-      `Intanto prepariamo di nuovo il tuo ordine${p.numero ? ` ${p.numero}` : ''}: ti scriviamo il nuovo tracking appena parte.`,
-      '',
-      'A presto,',
-      negozioNome(x) || x.casella.nome,
-    ].join('\n');
+    const mConf = mailOriginale(testi, 'disconoscimento-conferma', { nome, tracking: x.tracking, ordine: p.numero || '', negozio: negozioNome(x) || x.casella.nome });
+    const conferma = mConf.testo;
     try {
       const { data: noi } = p.prova ? await db.from('mail_caselle').select('indirizzo').eq('id', GLS_CASELLA).maybeSingle() : { data: null };
-      await inviaNuova(db, x.casella, p.prova ? noi?.indirizzo : p.email, p.cliente || null, `${p.prova ? '[PROVA] ' : ''}Il tuo ordine ${p.numero || ''}`.trim(), conferma);
+      await inviaNuova(db, x.casella, p.prova ? noi?.indirizzo : p.email, p.cliente || null, `${p.prova ? '[PROVA] ' : ''}${mConf.oggetto}`.trim(), conferma);
     } catch (e) {
       console.error('Disconoscimento → conferma cliente', p.id, e instanceof Error ? e.message : e);
     }
