@@ -164,6 +164,10 @@ async function confermaDaSola(db: SupabaseClient, taskId: string) {
   const { data: mail } = await db.from('mail_messaggi').select('*').eq('id', c.mail_id).maybeSingle();
   const { data: casella } = mail ? await db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle() : { data: null };
   if (!mail || !casella) return;
+  // Prenotazione atomica: se due giri arrivano insieme, solo chi segna l'invio per primo manda la mail
+  const { data: presa } = await db.from('tasks').update({ risposta_inviata_at: new Date().toISOString() })
+    .eq('id', c.id).is('risposta_inviata_at', null).select('id');
+  if (!presa?.length) return;
   try {
     await inviaRisposta(db, casella, mail, c.bozza_risposta.trim());
     await db.from('tasks').update({
@@ -173,6 +177,6 @@ async function confermaDaSola(db: SupabaseClient, taskId: string) {
   } catch (e) {
     const msg = `Conferma automatica non inviata: ${e instanceof Error ? e.message : e}`;
     console.error('Conferma indirizzo', c.id, msg);
-    await db.from('tasks').update({ analisi: { ...c.analisi, dubbi: msg.slice(0, 300) } }).eq('id', c.id);
+    await db.from('tasks').update({ risposta_inviata_at: null, analisi: { ...c.analisi, dubbi: msg.slice(0, 300) } }).eq('id', c.id);
   }
 }
