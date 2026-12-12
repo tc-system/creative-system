@@ -61,12 +61,13 @@ async function giacenzaRipetuta(db: SupabaseClient, tracking: string) {
 
 // Cosa dice lo storico GLS: giacenza aperta, in attesa che GLS la apra, ripartita o consegnata
 const IN_GIACENZA = /giacenza|attesa di istruzioni/i;
-async function statoPacco(db: SupabaseClient, tracking: string): Promise<'giacenza' | 'attesa' | 'ripartita' | 'consegnata' | 'sconosciuto'> {
+async function statoPacco(db: SupabaseClient, tracking: string): Promise<'giacenza' | 'attesa' | 'ripartita' | 'consegnata' | 'rientro' | 'sconosciuto'> {
   const { data: sp } = await db.from('spedizioni_tracking').select('eventi, stato').eq('numero', tracking).maybeSingle();
   const e = (sp?.eventi || [])[0];
   if (!e) return 'sconosciuto';
   const cod = String(e.codice || '');
   if (sp?.stato === 'consegnata' || cod === '906') return 'consegnata';
+  if (cod === '29' || /restituito la spedizione al mittente|rientro al mittente|returned the shipment/i.test(e.stato || '')) return 'rientro';
   if (cod === '66' || IN_GIACENZA.test(e.stato || '')) return 'giacenza';
   if (['1', '7', '68'].includes(cod) || /indirizzo errato|consegna non|tentativo/i.test(e.stato || '')) return 'attesa';
   if (['902', '903', '904', '905'].includes(cod)) return 'ripartita';
@@ -250,9 +251,14 @@ Deno.serve(async (req) => {
   };
   const pacco = await statoPacco(db, sv.tracking);
   if (pacco === 'attesa' && !body.dalla_coda) return await inCoda('giacenza non ancora aperta');
-  if (pacco === 'consegnata' || pacco === 'ripartita') {
-    await metti('da_approvare', { errore: pacco === 'consegnata' ? 'Il pacco risulta già consegnato: lo svincolo non serve' : 'GLS ha già rimesso in consegna il pacco: lo svincolo non serve' });
-    return fail(pacco === 'consegnata' ? 'Il pacco risulta già consegnato: lo svincolo non serve.' : 'GLS ha già rimesso in consegna il pacco: lo svincolo non serve. Se il cliente aveva chiesto altro, scrivigli.', 409);
+  const inutile: Record<string, string> = {
+    consegnata: 'Il pacco risulta già consegnato: lo svincolo non serve.',
+    ripartita: 'GLS ha già rimesso in consegna il pacco: lo svincolo non serve. Se il cliente aveva chiesto altro, scrivigli.',
+    rientro: 'GLS ha già rimandato il pacco indietro (rientro al mittente): lo svincolo non è più possibile. Quando rientra, rispediscilo all\'indirizzo che ha dato il cliente.',
+  };
+  if (inutile[pacco]) {
+    await metti('da_approvare', { errore: inutile[pacco] });
+    return fail(inutile[pacco], 409);
   }
 
   // Fino a 6 giorni lavorativi; se GLS li rifiuta tutti, senza data (la sceglie GLS)
