@@ -650,7 +650,7 @@ function renderControlPage() {
     return;
   }
 
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
@@ -659,6 +659,7 @@ function renderControlPage() {
     : Ctrl.view === 'automazioni' ? renderControlAutomations()
     : Ctrl.view === 'competenze' ? renderControlSkills()
     : Ctrl.view === 'report' ? renderControlReport()
+    : Ctrl.view === 'spedizioni' ? renderSpedStat()
     : Ctrl.view === 'attivazioni' ? renderControlAttivazioni()
     : Ctrl.view === 'uso' ? renderUsoMac()
     : Ctrl.view === 'costi' ? renderControlCosti()
@@ -2294,6 +2295,82 @@ const margPct = (p) => p == null ? '' : `<span class="marg-pct ${p < 0 ? 'is-neg
 function margApri(id) {
   if (!TCFactory.getOrderById?.(id)) { showToast('Ordine non caricato', 'error'); return; }
   openOrderDetail(id);
+}
+
+// ── Statistiche delle spedizioni GLS (sql/statistiche-spedizioni.sql) ──
+// Giorni lavorativi dalla spedizione alla consegna, per negozio e per provincia; giacenze, consegne
+// fallite, rientri e LU86 senza scansioni, dallo storico GLS delle spedizioni partite nel periodo.
+const CtrlSped = { periodo: '30', chiave: null, dati: null, errore: null, tutte: false };
+function spedPeriodo() {
+  const oggi = ctrlOggi(), p = CtrlSped.periodo;
+  if (p === 'mese') return { dal: `${oggi.slice(0, 8)}01`, al: oggi };
+  if (p === 'scorso') {
+    const primo = `${oggi.slice(0, 8)}01`, fine = ctrlAddDays(primo, -1);
+    return { dal: `${fine.slice(0, 8)}01`, al: fine };
+  }
+  return { dal: ctrlAddDays(oggi, p === '90' ? -89 : -29), al: oggi };
+}
+async function loadSpedStat() {
+  const { dal, al } = spedPeriodo(), chiave = `${dal}|${al}`;
+  CtrlSped.chiave = chiave;
+  try {
+    const r = await Ctrl._rpc('tc_statistiche_spedizioni', { p_dal: dal, p_al: al });
+    if (CtrlSped.chiave !== chiave) return;
+    CtrlSped.dati = r; CtrlSped.errore = null;
+  } catch (e) { CtrlSped.errore = e; }
+  refreshControlPage();
+}
+function setSpedPeriodo(p) { CtrlSped.periodo = p; CtrlSped.dati = null; CtrlSped.chiave = null; refreshControlPage(); }
+function spedTutte() { CtrlSped.tutte = !CtrlSped.tutte; refreshControlPage(); }
+
+function renderSpedStat() {
+  const { dal, al } = spedPeriodo();
+  if (CtrlSped.chiave !== `${dal}|${al}`) { CtrlSped.dati = null; loadSpedStat(); }
+  const d = CtrlSped.dati, per = CtrlSped.periodo;
+  const chip = (id, label) => `<button type="button" class="ctrl-btn ${per === id ? 'is-primary' : ''}" aria-pressed="${per === id}" onclick="setSpedPeriodo('${id}')">${label}</button>`;
+  const num = (v) => v == null ? '<span class="ctrl-cell-sub">—</span>' : String(v).replace('.', ',');
+  const pct = (n, tot) => tot ? `<div class="ctrl-cell-sub">${Math.round(n * 100 / tot)}%</div>` : '';
+  const gg = (v) => v == null ? '<span class="ctrl-cell-sub">—</span>' : `${num(v)} gg`;
+  let corpo;
+  if (CtrlSped.errore) corpo = `<div class="empty-list">${CtrlSped.errore.notInstalled ? 'Esegui lo script <strong>sql/statistiche-spedizioni.sql</strong> su Supabase.' : escapeHtml(CtrlSped.errore.message)}</div>`;
+  else if (!d) corpo = '<div class="empty-list">Calcolo…</div>';
+  else if (!d.totale?.spedite) corpo = '<div class="empty-list">Nessuna spedizione partita in questo periodo.</div>';
+  else {
+    const t = d.totale;
+    const province = d.province.filter(p => p.provincia !== '?');
+    const mostra = CtrlSped.tutte ? province : province.slice(0, 15);
+    const tempi = (r) => `<td>${num(r.entro1)}${pct(r.entro1, r.consegnate)}</td><td>${num(r.in2)}${pct(r.in2, r.consegnate)}</td><td>${num(r.in3)}${pct(r.in3, r.consegnate)}</td><td class="${r.oltre3 ? 'task-late' : ''}">${num(r.oltre3)}${pct(r.oltre3, r.consegnate)}</td>`;
+    corpo = `
+      <div class="tempi-totale">
+        <div><span>Spedizioni partite</span><strong>${t.spedite}</strong></div>
+        <div><span>Consegnate</span><strong>${t.consegnate}</strong></div>
+        <div><span>Consegna (media · metà entro)</span><strong>${gg(t.media_gg)} · ${gg(t.mediana_gg)}</strong></div>
+        <div><span>Giacenze</span><strong class="${t.giacenze ? 'task-late' : ''}">${t.giacenze}</strong></div>
+        <div><span>Consegne fallite</span><strong>${t.fallite}</strong></div>
+        <div><span>Rientri al mittente</span><strong class="${t.rientri ? 'task-late' : ''}">${t.rientri}</strong></div>
+        <div><span>LU86 senza scansioni</span><strong class="${t.lu86_ferme ? 'task-late' : ''}">${t.lu86_ferme}</strong></div>
+      </div>
+      <h3 class="tempi-h3">Per negozio <span class="ctrl-cell-sub">· giorni lavorativi dalla spedizione alla consegna</span></h3>
+      <div class="cv-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Negozio</th><th>Partite</th><th>Consegnate</th><th>Media</th><th>Entro 1 gg</th><th>2 gg</th><th>3 gg</th><th>Oltre 3 gg</th><th>Giacenze</th><th>Fallite</th><th>Rientri</th><th>LU86 ferme</th></tr></thead>
+        <tbody>${d.negozi.map(n => `<tr><td><strong>${escapeHtml(n.nome)}</strong></td><td>${n.spedite}</td><td>${n.consegnate}</td><td>${gg(n.media_gg)}</td>${tempi(n)}
+          <td>${num(n.giacenze)}${pct(n.giacenze, n.spedite)}</td><td>${num(n.fallite)}${pct(n.fallite, n.spedite)}</td><td>${num(n.rientri)}</td><td>${num(n.lu86_ferme)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <h3 class="tempi-h3">Per provincia <span class="ctrl-cell-sub">· «9 su 10 entro»: il tempo che serve per 9 consegne su 10</span></h3>
+      <div class="cv-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Provincia</th><th>Partite</th><th>Consegnate</th><th>Media</th><th>Metà entro</th><th>9 su 10 entro</th><th>Giacenze</th><th>Fallite</th></tr></thead>
+        <tbody>${mostra.map(p => `<tr><td><strong>${escapeHtml(p.provincia)}</strong></td><td>${p.spedite}</td><td>${p.consegnate}</td><td>${gg(p.media_gg)}</td><td>${gg(p.mediana_gg)}</td>
+          <td class="${p.p90_gg > 3 ? 'task-late' : ''}">${gg(p.p90_gg)}</td><td>${num(p.giacenze)}${pct(p.giacenze, p.spedite)}</td><td>${num(p.fallite)}${pct(p.fallite, p.spedite)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      ${province.length > 15 ? `<button type="button" class="ctrl-btn" onclick="spedTutte()">${CtrlSped.tutte ? 'Mostra le prime 15' : `Mostra tutte le ${province.length} province`}</button>` : ''}`;
+  }
+  return `
+    <section class="glass-card page-card ctrl-group cv-card">
+      <div class="page-card-head"><h2>Spedizioni GLS</h2>
+        <span class="ctrl-group-hint">Spedizioni partite nel periodo, dallo storico GLS · giorni lavorativi (sabato, domenica e festivi esclusi)</span></div>
+      <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('30', '30 giorni')}${chip('mese', 'Questo mese')}${chip('scorso', 'Mese scorso')}${chip('90', '90 giorni')}</div>
+      ${corpo}
+    </section>`;
 }
 
 function renderMargini() {
