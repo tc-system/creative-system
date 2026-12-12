@@ -3511,15 +3511,17 @@ const SHOP_ORDINE_CAMPI = 'id, store_id, numero, creato_at, annullato_at, client
 
 // Richieste dei dati mancanti ancora aperte (ordini-dati, o mandate a mano): ordine → richiesta
 async function loadRichiesteDati(render = true) {
-  const [{ data, error }, ver, mailc] = await Promise.all([
+  const [{ data, error }, ver, mailc, mappe] = await Promise.all([
     supabaseClient.from('ordini_richieste_dati').select('ordine_id, inviata_at, inviata_da, esito, task_id').is('risolta_at', null),
     // Solo gli esiti da mostrare; gli ordini spediti non contano
     supabaseClient.from('ordini_verifiche').select('ordine_id, esito, nota, suggerimento, prima, dopo, corretta_at')
       .in('esito', ['corretta', 'simile', 'ambigua', 'non_trovata']).gte('verificata_at', new Date(Date.now() - 30 * 86400e3).toISOString()),
     supabaseClient.from('ordini_mail_corrette').select('ordine_id, prima, dopo').gte('corretta_at', new Date(Date.now() - 30 * 86400e3).toISOString()),
+    supabaseClient.from('automazioni_impostazioni').select('modo').eq('nome', 'verifica-indirizzi').maybeSingle(),
   ]);
   ShopLinks.richieste = new Map(error ? [] : (data || []).map(r => [r.ordine_id, r]));
-  ShopLinks.verifiche = new Map(ver.error ? [] : (ver.data || []).map(r => [r.ordine_id, r]));
+  // Riscontro sulle mappe spento: i vecchi esiti non si mostrano più
+  ShopLinks.verifiche = new Map(ver.error || mappe.data?.modo === 'spenta' ? [] : (ver.data || []).map(r => [r.ordine_id, r]));
   ShopLinks.mailCorrette = new Map(mailc.error ? [] : (mailc.data || []).map(r => [r.ordine_id, r]));
   if (render) refreshControlPage();
 }
@@ -5247,8 +5249,11 @@ const AUTOMAZIONI = {
   'avviso-consegna-terzi': { nome: 'Avviso «è arrivato?»', quando: 'Il giorno dopo la consegna, dalle 9 alle 20: solo se ha firmato un altro nome o è al punto di ritiro', modo: true, modi: AVVISO_MODI },
   'verifica-indirizzi': { nome: 'Riscontro degli indirizzi', quando: 'Ogni 5 minuti, sugli ordini nuovi', modo: true, modi: [
     ['prova', 'Prova', 'Segnala soltanto, nella scheda Shop: non cambia niente su Shopify'],
-    ['automatica', 'Automatica', 'Se manca solo "Via" o "Piazza", o la via ha un errore di battitura sicuro (es. "valter tobagi" → "Walter Tobagi"), la corregge su Shopify; corregge le mail col dominio scritto male; il resto lo segnala'],
-    ['spenta', 'Spenta', 'Nessun riscontro']] },
+    ['automatica', 'Automatica', 'Se manca solo "Via" o "Piazza", o la via ha un errore di battitura sicuro (es. "valter tobagi" → "Walter Tobagi"), la corregge su Shopify; il resto lo segnala'],
+    ['spenta', 'Spenta', 'Nessun riscontro sulle mappe']] },
+  'correggi-mail': { nome: 'Mail col dominio sbagliato', quando: 'Ogni 5 minuti, ordini degli ultimi 45 giorni', modo: true, modi: [
+    ['automatica', 'Automatica', 'Corregge su Shopify le mail col dominio scritto male (es. iclou.com → icloud.com)'],
+    ['spenta', 'Spenta', 'Nessuna correzione']] },
 };
 const AUTOMAZIONE_MODI = [['prova', 'Prova', 'La mail la manda una persona, col clic sull\'etichetta rossa nella scheda Shop'],
   ['automatica', 'Automatica', 'La mail parte da sola'], ['spenta', 'Spenta', 'Niente mail, niente task']];

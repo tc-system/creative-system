@@ -261,6 +261,9 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 }
 .mail-tag button:hover { opacity: 1; }
 .mail-tag-more { background: var(--fill-hover); }
+.mail-tag-risolta { color: #15803d; }
+.mail-tag-risolta svg { flex: none; }
+.mail-row-risolta { display: inline-flex; color: #16a34a; flex: none; }
 .mail-read-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; align-items: center; }
 .mail-tag-add {
   display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 1px 9px; border-radius: 999px;
