@@ -12,6 +12,15 @@ on conflict (id) do update set nome = excluded.nome, tipo = 'auto', attivo = tru
 update mail_tag set attivo = false where id in ('arg_problema_ordine', 'arg_pagamenti');
 update mail_tag set nome = 'Contabile', ordine = 5 where id = 'contabile';
 
+-- La nostra mail chiede qualcosa al cliente? Solo il nostro testo, senza la parte citata; il «?» dei link non conta
+create or replace function _tc_mail_chiede(p_testo text)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(
+    (regexp_split_to_array(coalesce(p_testo, ''), E'\n(>|Il giorno [^\n]*ha scritto|On [^\n]*wrote|-----)'))[1]
+      ~* '(\?(\s|$)|mandarci|mandaci|inviarci|inviaci|ci serve|ci servono|attendiamo|confermarci|ci confermi|ci indichi|indicarci|comunicarci|ci comunichi|scegli|preferisci)',
+    false);
+$$;
+
 create or replace function _tc_mail_tag_auto(p_casella text, p_filo text)
 returns text[] language plpgsql stable security definer set search_path = public as $$
 declare
@@ -98,7 +107,10 @@ begin
      and tc_giorni_lavorativi((v_ultima.ricevuto_at at time zone 'Europe/Rome')::date, v_oggi) >= 1 then
     v_out := v_out || 'senza_risposta'::text;
   end if;
+  -- Aspetta il cliente solo se nella nostra ultima mail gli chiediamo qualcosa (domanda o richiesta di dati,
+  -- foto, conferme): le risposte che non chiedono niente non aspettano nessuno (Riccardo 2026-12-12: erano 111, 12 vere)
   if not v_risolta and v_ultima.direzione = 'out'
+     and _tc_mail_chiede((select m.testo from mail_messaggi m where m.id = v_ultima.id))
      and not exists (select 1 from mail_messaggi m where m.casella_id = p_casella and m.filo = p_filo and m.direzione = 'in'
                        and coalesce(m.cartella_voluta, m.cartella) = 'cestino')
      and tc_giorni_lavorativi((v_ultima.ricevuto_at at time zone 'Europe/Rome')::date, v_oggi) >= 3 then
