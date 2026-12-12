@@ -26,7 +26,7 @@ export default defineRailway(() => {
     build: {
       builder: "DOCKERFILE",
       dockerfilePath: "sito/Dockerfile",
-      watchPatterns: ["index.html", "dashboard.html", "privacy.html", "cliente-dtf.html", "css/**", "js/**", "img/**", "sito/**"],
+      watchPatterns: ["index.html", "dashboard.html", "privacy.html", "cliente-dtf.html", "disconoscimento.html", "css/**", "js/**", "img/**", "sito/**"],
     },
     deploy: { restartPolicyType: "ON_FAILURE" },
     replicas: { ams: 1 },
