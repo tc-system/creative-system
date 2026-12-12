@@ -29,10 +29,8 @@ const PRATICA_FASI = [
   { id: 'rispedito',      label: 'Rispedito' },
 ];
 const praticaFase = (f) => PRATICA_FASI.find(x => x.id === f)?.label || '';
-// Il modulo sta sul sito del negozio (pagina «modulo-spedizione»): il cliente non vede da dove arriva
-const PRATICA_SITI = { ciucciamilcalzino: 'ciucciamilcalzino.it', bienjugado: 'www.bienjugado.it', boxfactorylab: 'www.boxfactorylab.it', asteroidi: 'asteroidistore.it' };
-const praticaLinkModulo = (p) => PRATICA_SITI[p.negozio]
-  ? `https://${PRATICA_SITI[p.negozio]}/pages/modulo-spedizione?t=${p.token}` : `https://cs.pngs.it/disconoscimento.html?t=${p.token}`;
+// Modulo di disconoscimento firma per negozio: cs.pngs.it/<negozio>/modulodisconoscimento (sito/Caddyfile)
+const praticaLinkModulo = (p) => `https://cs.pngs.it/${p.negozio}/modulodisconoscimento?t=${p.token}`;
 const PRATICA_PAGAMENTO = { PAID: 'Pagato', REFUNDED: 'Rimborsato', PARTIALLY_REFUNDED: 'Rimborsato in parte', PENDING: 'Da pagare', VOIDED: 'Annullato' };
 // Sede GLS a cui si scrive per le spedizioni (le mail con GLS sono passate da qui)
 const PRATICA_GLS_MAIL = 'lucca@gls-italy.com';

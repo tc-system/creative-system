@@ -7,6 +7,10 @@
 :{$PORT:8080} {
 	root * /srv
 	encode zstd gzip
+	# Modulo di disconoscimento firma per negozio: /ciucciamilcalzino/modulodisconoscimento?t=… apre disconoscimento.html
+	@modulo path_regexp ^/(ciucciamilcalzino|bienjugado|boxfactorylab|asteroidi)/modulodisconoscimento/?$
+	rewrite @modulo /disconoscimento.html
+
 	# Come GitHub Pages: /dashboard apre dashboard.html
 	try_files {path} {path}.html
 	file_server

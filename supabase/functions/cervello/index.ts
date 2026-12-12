@@ -196,13 +196,9 @@ function linkTracking(t: Row): string | null {
   return `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${n.slice(2)}&locpartenza=${n.slice(0, 2)}`;
 }
 
-// Pagina pubblica del modulo di disconoscimento firma: sul sito del negozio (pagina «modulo-spedizione» del tema,
-// shopify/tema/sections/modulo-spedizione.liquid), così il cliente vede solo il negozio. Parla con supabase/functions/disconoscimento.
-export const SITI_NEGOZI: Record<string, string> = {
-  ciucciamilcalzino: 'ciucciamilcalzino.it', bienjugado: 'www.bienjugado.it', boxfactorylab: 'www.boxfactorylab.it', asteroidi: 'asteroidistore.it',
-};
-export const linkModulo = (token: string, negozio: string) =>
-  SITI_NEGOZI[negozio] ? `https://${SITI_NEGOZI[negozio]}/pages/modulo-spedizione?t=${token}` : `https://cs.pngs.it/disconoscimento.html?t=${token}`;
+// Pagina pubblica del modulo di disconoscimento firma, per negozio: cs.pngs.it/<negozio>/modulodisconoscimento
+// (disconoscimento.html, sito/Caddyfile, supabase/functions/disconoscimento)
+export const linkModulo = (token: string, negozio: string) => `https://cs.pngs.it/${negozio}/modulodisconoscimento?t=${token}`;
 
 // Chi ha firmato la consegna per GLS: la nota dell'evento "Consegnata" (codice 906). Negozi, armadietti e punti
 // di ritiro (es. "CLICK EN GO LUCI20A") vogliono dire che il pacco aspetta lì, non che l'ha preso un vicino.
