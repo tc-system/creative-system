@@ -338,7 +338,7 @@ function praticaMandaModulo() {
     `Ciao${nome ? ` ${nome.charAt(0).toUpperCase()}${nome.slice(1).toLowerCase()}` : ''},`,
     `ci dispiace che il pacco${tracking ? ` della spedizione ${tracking}` : ''} non si trovi. Per aprire la verifica con GLS ci serve una tua dichiarazione firmata:`,
     praticaLinkModulo(p),
-    'Dalla pagina scarichi il modulo già compilato, lo stampi, lo firmi a penna e lo carichi insieme a una foto del documento d\'identità. Appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo il tuo ordine.',
+    'Dalla pagina scrivi i tuoi dati e firmi direttamente dal telefono, col dito (se preferisci puoi anche stamparlo e firmarlo a penna), poi aggiungi una foto del documento d\'identità. Appena lo riceviamo lo mandiamo a GLS e prepariamo di nuovo il tuo ordine.',
     '',
     'A presto,',
   ].join('\n');

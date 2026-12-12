@@ -45,3 +45,12 @@ html, body { margin: 0; background: var(--bg); color: var(--testo); font-family:
 .dc-zona li button { font: inherit; font-size: .85rem; font-weight: 700; color: var(--accento); background: none; border: 0; cursor: pointer; flex: none; }
 .dc-errore { color: var(--accento); font-weight: 700; min-height: 1.2em; margin: 10px 0 0 !important; }
 .dc-ok h1 { color: #1c7c3a; }
+
+.dc-modi { display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: #f0f0f4; margin: 6px 0 12px; }
+.dc-modi button { flex: 1; font: inherit; font-size: .9rem; font-weight: 750; color: var(--muto); background: none; border: 0; border-radius: 999px; padding: 10px 12px; cursor: pointer; }
+.dc-modi button.is-on { background: #fff; color: var(--testo); box-shadow: 0 2px 8px rgba(20,20,30,.1); }
+.dc-firma { position: relative; background: #f6f6f9; border-radius: 16px; overflow: hidden; }
+.dc-firma canvas { display: block; width: 100%; height: 190px; touch-action: none; cursor: crosshair; position: relative; z-index: 1; }
+.dc-firma-riga { position: absolute; left: 18px; right: 18px; bottom: 40px; border-top: 1px solid #c9c9d3; padding-top: 4px; font-size: .75rem; font-weight: 700; color: var(--muto); pointer-events: none; }
+.dc-link { font: inherit; font-size: .9rem; font-weight: 750; color: var(--accento); background: none; border: 0; padding: 8px 2px 0; cursor: pointer; }
+.dc-btn-2 { background: #fff; color: var(--accento); box-shadow: inset 0 0 0 2px var(--accento); margin-bottom: 4px; }

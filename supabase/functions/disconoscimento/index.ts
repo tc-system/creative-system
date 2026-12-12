@@ -90,7 +90,8 @@ function dati(x: Pratica, d: Row = {}) {
 }
 
 // ── Il modulo: "Dichiarazione autografa per disconoscimento firma" della sede GLS di Lucca, ricomposto pulito ──
-async function modulo(x: Pratica, d: ReturnType<typeof dati>): Promise<Uint8Array> {
+// Con firma (PNG disegnato col dito sulla pagina): firma e data stampate nel modulo, più la riga che dice come è stato firmato
+async function modulo(x: Pratica, d: ReturnType<typeof dati>, firma?: { png: Uint8Array; at: Date }): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Disconoscimento firma ${x.tracking}`);
   const page = pdf.addPage([595.28, 841.89]);
@@ -149,8 +150,15 @@ async function modulo(x: Pratica, d: ReturnType<typeof dati>): Promise<Uint8Arra
   y = paragrafo('A seguito di opportune verifiche con riscontro del vicinato e/o familiari sono a confermare che la spedizione non è stata ricevuta e non è stata recapitata presso l\'indirizzo indicato per la consegna.', y);
 
   y -= 60;
-  campi(page, y, [['FIRMA', '', 300]]); y -= 46;
-  campi(page, y, [['DATA', '', 180]]);
+  campi(page, y, [['FIRMA', '', 300]]);
+  if (firma) {
+    const img = await pdf.embedPng(firma.png);
+    const h = 52, w = Math.min(260, img.width * h / img.height);
+    page.drawImage(img, { x: L + 52, y: y - 4, width: w, height: h });
+  }
+  y -= 46;
+  campi(page, y, [['DATA', firma ? giorno(firma.at.toISOString()) : '', 180]]);
+  if (firma) testo(`Compilata e firmata a mano sul touchscreen dal destinatario il ${giorno(firma.at.toISOString())} alle ${ora(firma.at.toISOString())}.`, L, y - 30, font, 9, grigio);
 
   testo('Allegare copia di un documento d\'identità valido.', L, 90, font, 9.5, grigio);
   return await pdf.save();
@@ -160,9 +168,28 @@ async function modulo(x: Pratica, d: ReturnType<typeof dati>): Promise<Uint8Arra
 async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   const p = x.p;
 
-  const moduli = form.getAll('modulo').filter((f): f is File => f instanceof File && f.size > 0);
+  let moduli = form.getAll('modulo').filter((f): f is File => f instanceof File && f.size > 0);
   const documenti = form.getAll('documento').filter((f): f is File => f instanceof File && f.size > 0);
-  if (!moduli.length) return json({ success: false, error: 'Carica il modulo firmato' }, 400);
+  const firmaFile = form.get('firma');
+  let campiPagina: Row = {};
+  try { campiPagina = JSON.parse(String(form.get('dati') || '{}')); } catch { /* campi facoltativi */ }
+  const d = dati(x, campiPagina);
+
+  // Firma dal telefono: il modulo lo componiamo noi con i dati scritti e la firma disegnata
+  let firmatoTelefono = false;
+  if (!moduli.length && firmaFile instanceof File && firmaFile.size > 0) {
+    if (firmaFile.size > 2 * 1024 * 1024) return json({ success: false, error: 'Firma non valida, rifalla' }, 400);
+    const png = new Uint8Array(await firmaFile.arrayBuffer());
+    if (tipoVero(png)?.tipo !== 'image/png') return json({ success: false, error: 'Firma non valida, rifalla' }, 400);
+    const manca = [['nome', 'nome e cognome'], ['cf', 'codice fiscale'], ['nato_a', 'luogo di nascita'], ['nato_il', 'data di nascita'],
+      ['via', 'indirizzo di residenza'], ['citta', 'città'], ['cap', 'CAP'], ['prov', 'provincia']].filter(([k]) => !String((d as Row)[k] || '').trim()).map(([, l]) => l);
+    if (manca.length) return json({ success: false, error: `Manca: ${manca.join(', ')}` }, 400);
+    if (!/^[A-Z0-9]{16}$/.test(d.cf)) return json({ success: false, error: 'Il codice fiscale deve avere 16 caratteri' }, 400);
+    const bytes = await modulo(x, d, { png, at: new Date() });
+    moduli = [new File([bytes], 'modulo.pdf', { type: 'application/pdf' })];
+    firmatoTelefono = true;
+  }
+  if (!moduli.length) return json({ success: false, error: 'Firma il modulo o carica il modulo firmato' }, 400);
   if (!documenti.length) return json({ success: false, error: 'Carica il documento d\'identità' }, 400);
   const tutti = [...moduli.map(f => ['modulo', f] as const), ...documenti.map(f => ['documento', f] as const)];
   if (tutti.length > MAX_FILES) return json({ success: false, error: `Al massimo ${MAX_FILES} file` }, 400);
@@ -181,10 +208,6 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   if (!preso?.length) return json({ success: true, gia: true });
   const annulla = () => db.from('pratiche').update({ fase: p.fase }).eq('id', p.id);
 
-  let campiPagina: Row = {};
-  try { campiPagina = JSON.parse(String(form.get('dati') || '{}')); } catch { /* campi facoltativi */ }
-  const d = dati(x, campiPagina);
-
   const file: Row[] = [], allegati: Allegato[] = [];
   const stamp = Date.now();
   for (const [i, { cosa, contenuto, tipo, est, dimensione }] of letti.entries()) {
@@ -196,8 +219,8 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
     allegati.push({ nome, tipo, contenuto });
   }
   const caricato_at = new Date().toISOString();
-  await db.from('pratiche').update({ modulo: { dati: d, file, caricato_at }, fase: 'modulo_firmato', stato: 'aperta', updated_at: caricato_at }).eq('id', p.id);
-  await db.from('pratiche_note').insert({ pratica_id: p.id, testo: `Il cliente ha caricato il modulo firmato e il documento (${file.length} file)` });
+  await db.from('pratiche').update({ modulo: { dati: d, file, caricato_at, firmato_telefono: firmatoTelefono }, fase: 'modulo_firmato', stato: 'aperta', updated_at: caricato_at }).eq('id', p.id);
+  await db.from('pratiche_note').insert({ pratica_id: p.id, testo: firmatoTelefono ? `Il cliente ha compilato e firmato il modulo dal telefono e caricato il documento (${file.length} file)` : `Il cliente ha caricato il modulo firmato e il documento (${file.length} file)` });
 
   // A GLS
   const cliente = d.nome || maiuscole(String(p.cliente || ''));

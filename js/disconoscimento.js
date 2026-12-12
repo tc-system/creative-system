@@ -1,13 +1,14 @@
 /**
  * Pagina pubblica del disconoscimento firma GLS (disconoscimento.html?t=<token della pratica>).
- * Il cliente scarica il modulo già compilato, lo firma a mano e lo carica con il documento d'identità.
+ * Il cliente scrive i suoi dati e firma col dito sul telefono (oppure scarica il modulo, lo firma a penna e lo
+ * carica), poi carica il documento d'identità.
  * Tutto passa dalla funzione disconoscimento (supabase/functions/disconoscimento), che verifica il token.
  * Il cliente non vede mai il nome T&C Factory: solo il negozio.
  */
 
 const DC_URL = 'https://gdtlpyowpbwetnovxget.supabase.co/functions/v1/disconoscimento';
 const DC_KEY = 'sb_publishable_bKoXOKF4Pe6yLe1dDHEsRA_U4HUnfTW';
-const DC = { t: new URLSearchParams(location.search).get('t') || '', info: null, file: { modulo: [], documento: [] }, invio: false };
+const DC = { t: new URLSearchParams(location.search).get('t') || '', info: null, file: { modulo: [], documento: [] }, invio: false, modo: 'telefono', tratti: [] };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const box = () => document.getElementById('dc');
@@ -50,6 +51,7 @@ async function avvia() {
 
 function disegna() {
   const d = DC.info;
+  const tel = DC.modo === 'telefono';
   box().innerHTML = `
     ${d.negozio ? `<p class="dc-negozio">${esc(d.negozio)}</p>` : ''}
     <div class="dc-card">
@@ -64,29 +66,83 @@ function disegna() {
     </div>
 
     <section class="dc-card">
-      <h2><span class="dc-n">1</span> Scarica il modulo</h2>
-      <p class="dc-muto">Compila i tuoi dati: li troverai già scritti nel modulo. Se preferisci, lasciali vuoti e scrivili a mano.</p>
-      <form id="dc-dati" class="dc-campi" onsubmit="event.preventDefault(); scarica()">
+      <h2><span class="dc-n">1</span> I tuoi dati</h2>
+      <p class="dc-muto">Servono per la dichiarazione a GLS.</p>
+      <form id="dc-dati" class="dc-campi" onsubmit="event.preventDefault()">
         ${CAMPI.map(([id, label, ac, max]) => `
           <label class="dc-campo dc-campo-${id}"><span>${label}</span>
             <input name="${id}" value="${esc(d.dati[id] || '')}" maxlength="${max}" autocomplete="${ac}" ${id === 'cf' || id === 'prov' ? 'style="text-transform:uppercase"' : ''}></label>`).join('')}
-        <button type="submit" class="dc-btn" id="dc-scarica">Scarica il modulo compilato</button>
       </form>
     </section>
 
     <section class="dc-card">
-      <h2><span class="dc-n">2</span> Stampalo e firmalo a mano</h2>
-      <p class="dc-muto">Firma a penna e scrivi la data: è una dichiarazione autografa, la firma deve essere tua e scritta a mano.</p>
+      <h2><span class="dc-n">2</span> Firma la dichiarazione</h2>
+      <div class="dc-modi" role="radiogroup" aria-label="Come firmi">
+        <button type="button" role="radio" aria-checked="${tel}" class="${tel ? 'is-on' : ''}" onclick="cambiaModo('telefono')">Firmo qui col dito</button>
+        <button type="button" role="radio" aria-checked="${!tel}" class="${!tel ? 'is-on' : ''}" onclick="cambiaModo('carta')">Firmo su carta</button>
+      </div>
+      ${tel ? `
+        <p class="dc-muto">Firma nel riquadro con il dito, come sulla carta.</p>
+        <div class="dc-firma"><canvas id="dc-firma" aria-label="Riquadro per la firma"></canvas><span class="dc-firma-riga">Firma</span></div>
+        <button type="button" class="dc-link" onclick="cancellaFirma()">Cancella e rifai</button>`
+      : `
+        <p class="dc-muto">Scarica il modulo con i tuoi dati, stampalo, firmalo a penna con la data e caricalo qui: va bene una foto nitida o una scansione.</p>
+        <button type="button" class="dc-btn dc-btn-2" id="dc-scarica" onclick="scarica()">Scarica il modulo compilato</button>
+        <div id="dc-zona-modulo">${zona('modulo', 'Modulo firmato')}</div>`}
     </section>
 
     <section class="dc-card">
-      <h2><span class="dc-n">3</span> Caricalo qui</h2>
-      <p class="dc-muto">Va bene una foto nitida o una scansione (PDF, JPG, PNG).</p>
-      ${zona('modulo', 'Modulo firmato')}
-      ${zona('documento', 'Documento d\'identità (fronte e retro)')}
+      <h2><span class="dc-n">3</span> Documento d'identità</h2>
+      <p class="dc-muto">Una foto di fronte e retro della carta d'identità, della patente o del passaporto.</p>
+      <div id="dc-zona-documento">${zona('documento', 'Documento d\'identità')}</div>
       <p class="dc-errore" id="dc-errore" role="alert"></p>
-      <button type="button" class="dc-btn" id="dc-invia" onclick="invia()">Invia</button>
+      <button type="button" class="dc-btn" id="dc-invia" onclick="invia()">Invia la dichiarazione</button>
     </section>`;
+  if (tel) preparaFirma();
+}
+
+// ── Firma col dito: tratti sul canvas, ritagliati sull'inchiostro quando si invia ──
+function preparaFirma() {
+  const c = document.getElementById('dc-firma');
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 2.6; ctx.strokeStyle = '#0d1b4d';
+  const tratto = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (pts.length === 1) ctx.lineTo(pts[0][0] + .1, pts[0][1]); ctx.stroke(); };
+  DC.tratti.forEach(tratto);
+  let ora = null;
+  const pos = (e) => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  c.onpointerdown = (e) => { e.preventDefault(); c.setPointerCapture(e.pointerId); ora = [pos(e)]; DC.tratti.push(ora); tratto(ora); };
+  c.onpointermove = (e) => {
+    if (!ora) return;
+    const p = pos(e), q = ora[ora.length - 1];
+    ora.push(p);
+    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
+  };
+  c.onpointerup = c.onpointercancel = () => { ora = null; };
+}
+function cancellaFirma() { DC.tratti = []; preparaFirma(); }
+const firmaFatta = () => DC.tratti.reduce((n, t) => n + t.length, 0) > 8;
+
+// PNG della sola firma, con un piccolo margine, su fondo trasparente
+function firmaPng() {
+  const xs = DC.tratti.flat().map(p => p[0]), ys = DC.tratti.flat().map(p => p[1]);
+  const m = 8, x0 = Math.min(...xs) - m, y0 = Math.min(...ys) - m, w = Math.max(...xs) - x0 + m, h = Math.max(...ys) - y0 + m;
+  const k = 3, c = document.createElement('canvas');
+  c.width = Math.ceil(w * k); c.height = Math.ceil(h * k);
+  const ctx = c.getContext('2d');
+  ctx.scale(k, k); ctx.translate(-x0, -y0);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 2.6; ctx.strokeStyle = '#0d1b4d';
+  DC.tratti.forEach(pts => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (pts.length === 1) ctx.lineTo(pts[0][0] + .1, pts[0][1]); ctx.stroke(); });
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+
+function cambiaModo(m) {
+  if (DC.modo === m) return;
+  Object.assign(DC.info.dati, valori());
+  DC.modo = m;
+  disegna();
 }
 
 function zona(cosa, label) {
@@ -101,22 +157,21 @@ function zona(cosa, label) {
       ${f.length ? `<ul>${f.map((x, i) => `<li><span>${esc(x.name)}</span><button type="button" onclick="togli('${cosa}', ${i})" aria-label="Togli ${esc(x.name)}">Togli</button></li>`).join('')}</ul>` : ''}
     </div>`;
 }
+const ZONE = { modulo: 'Modulo firmato', documento: 'Documento d\'identità' };
+function aggiornaZona(cosa) {
+  const el = document.getElementById(`dc-zona-${cosa}`);
+  if (el) el.innerHTML = zona(cosa, ZONE[cosa]);
+}
 
 function valori() {
   const form = document.getElementById('dc-dati');
   return Object.fromEntries(CAMPI.map(([id]) => [id, form?.elements[id]?.value.trim() || '']));
 }
-function ridisegna() {
-  const v = valori();
-  Object.assign(DC.info.dati, v);
-  disegna();
-}
-
 function aggiungi(cosa, input) {
   DC.file[cosa].push(...Array.from(input.files || []));
-  ridisegna();
+  aggiornaZona(cosa);
 }
-function togli(cosa, i) { DC.file[cosa].splice(i, 1); ridisegna(); }
+function togli(cosa, i) { DC.file[cosa].splice(i, 1); aggiornaZona(cosa); }
 
 async function scarica() {
   const btn = document.getElementById('dc-scarica');
@@ -124,6 +179,7 @@ async function scarica() {
   try {
     const r = await chiama({ azione: 'pdf', t: DC.t, dati: valori() });
     if (!r.ok) throw new Error();
+    if (!(r.headers.get('content-type') || '').includes('pdf')) throw new Error();
     const url = URL.createObjectURL(await r.blob());
     const a = Object.assign(document.createElement('a'), { href: url, download: `Disconoscimento firma ${DC.info.tracking}.pdf` });
     document.body.appendChild(a); a.click(); a.remove();
@@ -137,7 +193,14 @@ async function scarica() {
 
 async function invia() {
   const err = document.getElementById('dc-errore');
-  if (!DC.file.modulo.length) { err.textContent = 'Carica il modulo firmato.'; return; }
+  const tel = DC.modo === 'telefono';
+  const v = valori();
+  if (tel) {
+    const manca = CAMPI.filter(([id]) => !v[id]).map(([, l]) => l.replace(/ \(.*\)$/, '').toLowerCase());
+    if (manca.length) { err.textContent = `Compila: ${manca.join(', ')}.`; return; }
+    if (!/^[A-Za-z0-9]{16}$/.test(v.cf)) { err.textContent = 'Il codice fiscale deve avere 16 caratteri.'; return; }
+    if (!firmaFatta()) { err.textContent = 'Firma nel riquadro.'; return; }
+  } else if (!DC.file.modulo.length) { err.textContent = 'Carica il modulo firmato.'; return; }
   if (!DC.file.documento.length) { err.textContent = 'Carica il documento d\'identità.'; return; }
   if (DC.invio) return;
   DC.invio = true;
@@ -145,8 +208,9 @@ async function invia() {
   btn.disabled = true; btn.textContent = 'Invio in corso…'; err.textContent = '';
   const fd = new FormData();
   fd.append('t', DC.t);
-  fd.append('dati', JSON.stringify(valori()));
-  DC.file.modulo.forEach(f => fd.append('modulo', f));
+  fd.append('dati', JSON.stringify(v));
+  if (tel) fd.append('firma', await firmaPng(), 'firma.png');
+  else DC.file.modulo.forEach(f => fd.append('modulo', f));
   DC.file.documento.forEach(f => fd.append('documento', f));
   try {
     const r = await chiama(fd, true);
@@ -155,7 +219,7 @@ async function invia() {
     fatto(false);
   } catch (e) {
     err.textContent = e?.message || 'Invio non riuscito: riprova.';
-    btn.disabled = false; btn.textContent = 'Invia';
+    btn.disabled = false; btn.textContent = 'Invia la dichiarazione';
   } finally {
     DC.invio = false;
   }
