@@ -26,7 +26,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
-import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, haCivico, righeIndirizzo, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
+import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, haCivico, righeIndirizzo, separaExtra, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
 import { rigaConVia, verificaIndirizzo } from '../_shared/verifica-indirizzo.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -373,6 +373,29 @@ Deno.serve(async (req) => {
       });
     }
   }
+  // Scala, interno, piano… scritti nella riga 1 dopo il civico: passano nella riga 2 su Shopify (righeIndirizzo)
+  const regRighe: string[] = [];
+  let erroriRighe = 0;
+  for (const o of ((ordini || []) as Row[]).filter(o => separaExtra(o.indirizzo?.via).extra).slice(0, 40)) {
+    try {
+      const { store, token } = await negozio(db, o.store_id);
+      const { order } = await shopify(store, token, LEGGI, { id: o.shopify_id });
+      const a = order?.shippingAddress;
+      if (!order || !a || order.cancelledAt || order.displayFulfillmentStatus !== 'UNFULFILLED' || !separaExtra(a.address1).extra) continue;
+      const scritta = await aggiornaSpedizione(store, token, o, a, {});
+      const dopo = (await shopify(store, token, LEGGI, { id: o.shopify_id })).order?.shippingAddress;
+      if (dopo?.address1 !== scritta) throw new Error(`Shopify non ha preso la riga 1: ora c'è "${dopo?.address1 || ''}"`);
+      regRighe.push(`${o.numero} (${o.store_id}) · "${a.address1}" → riga 1 "${dopo.address1}", riga 2 "${dopo.address2 || ''}"`);
+    } catch (e) {
+      erroriRighe++;
+      regRighe.push(`${o.numero} (${o.store_id}) · scala/interno non spostati: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  if (regRighe.length) {
+    await db.from('automazione_esecuzioni').insert({ nome: 'verifica-indirizzi', stato: erroriRighe ? 'errore' : 'ok', fine: new Date().toISOString(),
+      riepilogo: { scala_interno_spostati: regRighe.length - erroriRighe, errori: erroriRighe }, output: regRighe.join('\n') });
+  }
+
   if (modo === 'spenta') return reply({ success: true, modo });
 
   // Telefoni che il cliente ci ha già dato per mail
