@@ -19,6 +19,7 @@ import { testoTelefonata } from '../_shared/telefonata.ts';
 import { SNC } from '../_shared/ordini-dati.ts';
 import { chiediNuovoNumero, daChiedere, forseRietichettata } from '../_shared/gls-rietichettate.ts';
 import { leggiQapla, qaplaBreve, type Qapla } from '../_shared/qapla.ts';
+import { avvisiConsegnaTerzi, avvisoSpedizione, preparaAvvisi, registraAvvisi } from './avvisi.ts';
 
 const PER_GIRO = 120;
 const PAUSA_MS = 300;              // una richiesta alla volta, per non pesare sul sito GLS
@@ -607,6 +608,7 @@ Deno.serve(async (req) => {
   const fine = Date.now() + TIME_BUDGET_MS;
   const conteggio: Record<string, number> = {};
   const avvisi: Row[] = [];
+  const avvisiSped = await preparaAvvisi(db);
   let partiti = 0;
   for (const s of (lista || []) as Row[]) {
     if (Date.now() > fine) break;
@@ -656,6 +658,7 @@ Deno.serve(async (req) => {
     const avvisata = await avvisaCliente(db, s, esito, dest);
     if (avvisata) avvisi.push(avvisata);
     const { data: avviso } = await db.from('spedizioni_tracking').select('avviso_cliente_at, avviso_cliente_esito, svincolata_at, svincolo_tipo').eq('ordine_id', s.ordine_id).maybeSingle();
+    await avvisoSpedizione(db, avvisiSped, s, esito, eventi, avviso).catch(e => console.error('Avviso spedizione', s.numero_ordine, e));
     await aggiornaTask(db, s, esito, eventi, tipo?.id || null, avviso, dest);
     await chiudiTaskMail(db, s, esito, eventi).catch(e => console.error('Chiusura task mail', s.numero_ordine, e));
     await svincoliInCoda(db, s, esito, eventi).catch(e => console.error('Svincoli in coda', s.numero_ordine, e));
@@ -663,6 +666,10 @@ Deno.serve(async (req) => {
     conteggio[esito.stato] = (conteggio[esito.stato] || 0) + 1;
     await new Promise(r => setTimeout(r, PAUSA_MS));
   }
+
+  // Consegne firmate da altri: «è arrivato?» il giorno dopo; poi il registro degli avvisi
+  await avvisiConsegnaTerzi(db, avvisiSped).catch(e => console.error('Avvisi consegna a terzi', e));
+  await registraAvvisi(db, avvisiSped).catch(e => console.error('Registro avvisi', e));
 
   // Spedizioni del conto GLS senza ordine Shopify: elenco aggiornato, poi tracking col tempo che resta
   let esterne = 0, esterneControllate = 0;
