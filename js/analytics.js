@@ -181,11 +181,11 @@ function renderAnalytics(negozio) {
     <section class="an-kpis" aria-label="Numeri dell'anno">
       ${kpi('Vendite nette', anEuro(c.netto), dl('netto'), prec(`${anEuro(p.netto)} nel ${anno - 1}`), true)}
       ${kpi('Ordini', anNum(c.ordini), dl('ordini'), prec(`${anNum(p.ordini)} nel ${anno - 1}`), true)}
-      ${kpi('Scontrino medio', anEuro(c.scontrino, 2), dl('scontrino'), `${anNum(c.art_ordine || 0, 1)} articoli per ordine`)}
+      ${kpi('Ordine medio', anEuro(c.scontrino, 2), dl('scontrino'), `${anNum(c.art_ordine || 0, 1)} articoli per ordine`)}
       ${kpi('Articoli venduti', anNum(c.articoli), dl('articoli'))}
       ${kpi('Clienti', anNum(cli.totali), `<span class="an-delta is-pari">${anPct(cli.ritorno, cli.totali, 1)} tornati</span>`, `${anNum(cli.piu_ordini)} con più ordini`)}
       ${kpi('Rimborsi', anEuro(c.rimborsi), dl('rimborsi_pct', { meglioGiu: true, punti: true }), `${anNum(c.rimborsi_pct || 0, 1)}% del venduto`)}
-      ${kpi('Spediti entro 1 giorno', c.veloci == null ? '—' : `${anNum(c.veloci, 1)}%`, dl('veloci', { punti: true }), c.evasione == null ? '' : `media ${anNum(c.evasione, 2)} gg lavorativi`)}
+      ${kpi('Evasione media · giorni lavorativi', c.evasione == null ? '—' : `${anNum(c.evasione, 2)} gg`, dl('evasione', { meglioGiu: true }), c.veloci == null ? '' : `${anNum(c.veloci, 1)}% spediti entro 1 giorno`)}
       ${kpi('Consegna GLS', c.consegna == null ? '—' : `${anNum(c.consegna, 1)} gg`, dl('consegna', { meglioGiu: true }), `${anNum(c.consegnati)} consegnati · ${anNum(c.giacenze)} giacenze`)}
     </section>
 
@@ -212,7 +212,7 @@ function renderAnalytics(negozio) {
         <div class="an-chart" data-an="ordini" style="height:220px"></div>
       </section>
       <section class="glass-card an-card">
-        <header class="an-card-head"><div><h3>Scontrino medio</h3><p>Vendite nette diviso ordini, mese per mese</p></div>
+        <header class="an-card-head"><div><h3>Ordine medio</h3><p>Valore medio di un ordine (vendite nette diviso ordini), mese per mese</p></div>
           ${legAnni}</header>
         <div class="an-chart" data-an="scontrino" style="height:220px"></div>
       </section>
@@ -339,7 +339,7 @@ function anTabella(d, r) {
   totPrima.clienti = anSomma(r.mesiPrima, 'clienti');
   const mesi = r.mesi.filter(m => !(r.inCorso && m.mese > r.meseFine));
   return `<div class="an-tabella-wrap"><table class="an-tabella">
-    <thead><tr><th>Mese</th><th>Ordini</th><th>Vendite nette</th><th>${r.annoPrimaCompleto ? `vs ${d.anno - 1}` : 'vs mese prima'}</th><th>Scontrino</th><th>Articoli</th><th>Clienti</th><th>Nuovi</th><th>Rimborsi</th><th>Annullati</th><th>Spediti</th><th>Entro il giorno dopo</th><th>Evasione media</th><th>Metà entro</th><th>Consegna GLS</th><th>Giacenze</th></tr></thead>
+    <thead><tr><th>Mese</th><th>Ordini</th><th>Vendite nette</th><th>${r.annoPrimaCompleto ? `vs ${d.anno - 1}` : 'vs mese prima'}</th><th>Ordine medio</th><th>Articoli</th><th>Clienti</th><th>Nuovi</th><th>Rimborsi</th><th>Annullati</th><th>Spediti</th><th>Entro il giorno dopo</th><th>Evasione media (gg lav.)</th><th>Metà entro</th><th>Consegna GLS</th><th>Giacenze</th></tr></thead>
     <tbody>${mesi.map(m => riga(AN_MESI_LUNGHI[m.mese - 1], m, r.annoPrimaCompleto ? r.mesiPrima.find(x => x.mese === m.mese) : (m.mese > 1 ? r.mesi.find(x => x.mese === m.mese - 1) : r.mesiPrima.find(x => x.mese === 12)), m.ordini || m.netto ? '' : 'is-vuoto')).join('')}</tbody>
     <tfoot>
       ${riga(`Totale ${d.anno}`, tot, r.inCorso || !r.annoPrimaCompleto ? null : totPrima, 'is-tot')}
@@ -409,14 +409,14 @@ function anGrMesi(d, r, W, H, tipo) {
   out += cur.map((v, i) => {
     const mm = r.mesi[i], pp = r.mesiPrima[i];
     const diff = prima[i] ? `<br>${anDelta(v, prima[i])} sul ${d.anno - 1}` : '';
-    const extra = tipo === 'vendite' && mm.ordini ? `<br>${anNum(mm.ordini - mm.annullati)} ordini · scontrino ${anEuro(mm.netto / Math.max(1, mm.ordini - mm.annullati), 2)}${mm.rimborsi ? `<br>rimborsi ${anEuro(mm.rimborsi)}` : ''}` : '';
+    const extra = tipo === 'vendite' && mm.ordini ? `<br>${anNum(mm.ordini - mm.annullati)} ordini · ordine medio ${anEuro(mm.netto / Math.max(1, mm.ordini - mm.annullati), 2)}${mm.rimborsi ? `<br>rimborsi ${anEuro(mm.rimborsi)}` : ''}` : '';
     const tip = `<b>${AN_MESI_LUNGHI[i]} ${d.anno}</b><br>${fmt(v)}${extra}${r.annoPrimaCompleto ? `<br><span class="an-tip-sub">${AN_MESI_LUNGHI[i]} ${d.anno - 1}: ${fmt(prima[i] || 0)}</span>${diff}` : ''}`;
     return `<rect class="an-hit" x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${ih}" tabindex="0" data-tip="${escapeHtml(tip)}" aria-label="${AN_MESI_LUNGHI[i]}: ${fmt(v)}"/>`;
   }).join('');
   return `<svg width="${W}" height="${H}" role="img" aria-label="${tipo === 'vendite' ? 'Vendite' : 'Ordini'} per mese">${out}</svg>`;
 }
 
-// Linea mese per mese (scontrino medio), anno e anno prima
+// Linea mese per mese (ordine medio), anno e anno prima
 function anGrLinea(d, r, W, H) {
   const sc = m => (m.ordini - m.annullati) > 0 ? m.netto / (m.ordini - m.annullati) : null;
   const cur = r.mesi.map(sc), prima = r.annoPrimaCompleto ? r.mesiPrima.map(sc) : r.mesi.map(() => null);
@@ -442,7 +442,7 @@ function anGrLinea(d, r, W, H) {
   if (ultimo >= 0) out += `<text class="an-valore" x="${Math.min(x(ultimo), W - m.r - 24)}" y="${y(cur[ultimo]) - 10}" text-anchor="middle">${anEuro(cur[ultimo], 2)}</text>`;
   out += cur.map((v, i) => `<rect class="an-hit" x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${ih}" tabindex="0"
     data-tip="${escapeHtml(`<b>${AN_MESI_LUNGHI[i]}</b><br>${d.anno}: ${v == null ? '—' : anEuro(v, 2)}${r.annoPrimaCompleto ? `<br><span class="an-tip-sub">${d.anno - 1}: ${prima[i] == null ? '—' : anEuro(prima[i], 2)}</span>` : ''}${v != null && prima[i] ? `<br>${anDelta(v, prima[i])}` : ''}`)}"/>`).join('');
-  return `<svg width="${W}" height="${H}" role="img" aria-label="Scontrino medio per mese">${out}</svg>`;
+  return `<svg width="${W}" height="${H}" role="img" aria-label="Ordine medio per mese">${out}</svg>`;
 }
 
 // Vendite cumulate giorno per giorno, anno e anno prima, con linea che segue il mouse
