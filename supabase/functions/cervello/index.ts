@@ -168,8 +168,9 @@ Regole della bozza:
 - Gli ordini con "trovato_con": "numero_e_nome" hanno il numero d'ordine scritto nella mail e lo stesso nome e cognome del cliente: sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Gli ordini con "trovato_con": "telefono_e_nome" hanno lo stesso telefono e lo stesso nome e cognome del cliente (scritti nella mail o nell'indirizzo email): sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Quando dai il tracking di un ordine, scrivi il numero e subito dopo, su una riga a sé, il suo "url" completo così com'è: nella mail il numero diventa il link alla pagina del tracking. Senza "url" scrivi solo il numero.
-- Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio, senza problemi di consegna, rispondi solo così, senza altre frasi e senza farne un dubbio: "Buongiorno,\nl'ordine è in viaggio, può seguire la spedizione qua: NUMERO\nURL" e poi la firma (col "tu": "Ciao Nome,\nl'ordine è in viaggio, puoi seguire la spedizione qua: NUMERO\nURL"). NUMERO e URL sono il numero e l'"url" del tracking.
+- Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio, senza problemi di consegna, rispondi solo così, senza altre frasi e senza farne un dubbio: "Buongiorno,\nl'ordine è in viaggio, può seguire la spedizione qua: NUMERO\nURL" e poi la firma (col "tu": "Ciao Nome,\nl'ordine è in viaggio, puoi seguire la spedizione qua: NUMERO\nURL"). NUMERO e URL sono il numero e l'"url" del tracking. Se l'ordine ha "consegna_tipica", dopo l'URL aggiungi su una riga a sé la stima di consegna nella sua provincia e la frase sulle festività (vedi sotto): sono le uniche frasi in più ammesse.
 - Per un ordine pagato, non spedito ed entro i tempi, dì al cliente che è in preparazione e quando parte secondo i tempi del negozio, contati in giorni lavorativi dalla data dell'ordine; poi i tempi di consegna.
+- Tempi di consegna per provincia: se l'ordine ha "consegna_tipica" (misurata sulle nostre spedizioni GLS degli ultimi 90 giorni verso quella provincia) e non è ancora consegnato, quando parli di quando arriva usala al posto dei tempi generici: "di solito a PROVINCIA arriva in DA-A giorni lavorativi dalla partenza" (se DA e A sono uguali: "in DA giorni lavorativi"; 1 giorno: "il giorno lavorativo dopo la partenza"). È una stima, mai una data precisa e mai una promessa. Nella risposta breve per un ordine in viaggio aggiungi questa frase su una riga a sé, dopo il link del tracking. Senza "consegna_tipica" usa i tempi del negozio come sempre. Se la spedizione ha un problema (giacenza, indirizzo errato, consegna non riuscita, LU86 senza scansioni) non dare la stima.
 - Ogni volta che dai i tempi di preparazione o di consegna (anche in generale, senza un ordine), aggiungi subito dopo una frase breve: in periodi particolari, come le festività, i tempi di evasione e di consegna potrebbero allungarsi leggermente (col "tu" o col "lei" come il resto della mail).
 - Taglie dei calzini: se il cliente chiede che taglia prendere o a che numero di scarpa corrisponde una taglia, dagli sempre la guida taglie completa (XS 32/34, S 35/38, M 39/41, L 42/44, XL 45/47) mettendo in evidenza le taglie che chiede, e digli che la guida taglie la trova anche in ogni pagina dei calzini sul sito. Non è un dubbio.
 - Spedizione "Express": se il cliente dice di aver pagato la spedizione Express (o veloce, rapida, prioritaria) e chiede perché l'ordine non è ancora partito o quando arriva, spiegagli con gentilezza che la spedizione Express con GLS è l'unica che offriamo, per tutti gli ordini: riguarda solo il viaggio del pacco dopo la partenza (consegna in 24/48 ore lavorative) e non accorcia i tempi di preparazione dell'ordine. Poi dai lo stato dell'ordine come sempre (quando parte secondo i tempi del negozio, quando arriva indicativamente). Non scusarti come se fosse un errore e non promettere di anticipare la partenza.
@@ -284,8 +285,12 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
   const { data: negozi } = await db.from('shopify_stores').select('id, giorni_evasione');
   const limite = new Map((negozi || []).map((n: Row) => [n.id, n.giorni_evasione]));
   const oggi = oggiRoma();
+  // Tempi veri di consegna GLS nella provincia dell'ordine (ultimi 90 giorni, sql/stima-consegna.sql)
+  const province = [...new Set(ordini.map(o => o.indirizzo?.provincia).filter(Boolean))];
+  const { data: stime } = province.length ? await db.rpc('tc_stima_consegna', { p_province: province }) : { data: null };
   for (const o of ordini) {
     const dal = new Date(o.creato_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+    const stima = stime?.[String(o.indirizzo?.provincia || '').trim().toUpperCase()];
     const { data: giorni } = await db.rpc('tc_giorni_lavorativi', { p_da: dal, p_a: oggi });
     const lim = limite.get(o.store_id) ?? 5;
     const daSpedire = !o.annullato_at && DA_EVADERE.includes(o.stato_evasione);
@@ -294,6 +299,11 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
       spedizione_entro_giorni_lavorativi: lim,
       ...(daSpedire ? { oltre_i_tempi: (giorni ?? 0) >= lim } : {}),
     };
+    // Solo per gli ordini del mittente (la provincia è un dato dell'indirizzo): la aggiunge perClaude
+    o.consegna_tipica = stima && !o.annullato_at ? {
+      provincia: o.indirizzo.provincia, da_giorni_lavorativi: stima.meta_entro_gg, a_giorni_lavorativi: Math.max(stima.meta_entro_gg, stima.nove_su_dieci_entro_gg),
+      consegne_misurate: stima.consegne,
+    } : null;
   }
 }
 
@@ -323,6 +333,7 @@ function perClaude(o: Row, mittente: string, negozi: Map<string, string>, spediz
     tracking: (o.tracking || []).filter((t: Row) => t.numero || t.url).map((t: Row) => ({ ...t, url: linkTracking(t) })),
     spedizione: spedizioni.get(o.id) || null,
     citta: o.indirizzo?.citta || null,
+    ...(o.consegna_tipica ? { consegna_tipica: o.consegna_tipica } : {}),
   };
 }
 
