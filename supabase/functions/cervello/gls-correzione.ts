@@ -2,7 +2,7 @@
 //
 // Il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (nessuna giacenza: per quella
 // c'è lo svincolo). Shopify non serve più: il pacco lo devia GLS. Il cervello scrive da solo alla sede
-// di partenza (Lucca) dalla casella del negozio, col tracking nell'oggetto, se:
+// di partenza (Lucca) da riccardo@tcfactory.it, col tracking nell'oggetto, se:
 //   • la mail chiede solo il cambio d'indirizzo e cita un solo ordine, che è del mittente;
 //   • il mittente è autentico (Aruba) oppure scrive dal modulo contatti col telefono dell'ordine;
 //   • il pacco è in viaggio, senza problemi, e per quel tracking GLS non ha già avuto una correzione.
@@ -18,6 +18,7 @@ type Row = Record<string, any>;
 
 // Sede GLS di partenza dei nostri pacchi (la stessa delle pratiche di Resi e reclami)
 export const GLS_MAIL = 'lucca@gls-italy.com';
+export const GLS_CASELLA = 'tcfactory';   // a GLS si scrive sempre da riccardo@tcfactory.it, non dalla casella del negozio
 
 const senzaCancelletto = (n: unknown) => String(n ?? '').replace(/^#/, '').trim();
 const semplice = (s: unknown) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -90,12 +91,13 @@ export function testoGls(c: { ordine: Row; tracking: Row; indirizzo: Row; telefo
 }
 
 // Manda la correzione, una volta sola per tracking. Ritorna i campi da mettere nell'analisi del task.
-export async function mandaCorrezioneGls(db: SupabaseClient, casella: Row | null, c: Row): Promise<Row> {
+export async function mandaCorrezioneGls(db: SupabaseClient, c: Row): Promise<Row> {
   const tracking = c.tracking.numero;
   const { data: gia } = await db.from('tasks').select('id').eq('analisi->gls_correzione->>tracking', tracking)
     .not('analisi->gls_correzione->>inviata_at', 'is', null).limit(1);
   if (gia?.length) return { gls_correzione: { tracking, gia_mandata: true } };
-  if (!casella) return { gls_correzione: { tracking, errore: 'casella del negozio non trovata' } };
+  const { data: casella } = await db.from('mail_caselle').select('*').eq('id', GLS_CASELLA).maybeSingle();
+  if (!casella) return { gls_correzione: { tracking, errore: 'casella riccardo@tcfactory.it non trovata' } };
   const oggetto = `Correzione indirizzo - Spedizione ${tracking} - ordine ${c.ordine.numero} - ${c.ordine.cliente || ''}`.replace(/ - $/, '');
   const testo = testoGls(c as { ordine: Row; tracking: Row; indirizzo: Row; telefono: string });
   try {

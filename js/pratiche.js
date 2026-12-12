@@ -23,6 +23,7 @@ const PRATICA_STATI = [
 const PRATICA_PAGAMENTO = { PAID: 'Pagato', REFUNDED: 'Rimborsato', PARTIALLY_REFUNDED: 'Rimborsato in parte', PENDING: 'Da pagare', VOIDED: 'Annullato' };
 // Sede GLS a cui si scrive per le spedizioni (le mail con GLS sono passate da qui)
 const PRATICA_GLS_MAIL = 'lucca@gls-italy.com';
+const PRATICA_GLS_CASELLA = 'tcfactory';   // a GLS si scrive sempre da riccardo@tcfactory.it
 
 const Pratiche = {
   aperte: {},       // negozio → numero di pratiche aperte (bollino del canale)
@@ -245,13 +246,13 @@ async function praticaNota() {
   await praticaRicarica();
 }
 
-// Nuova mail già compilata dalla casella del negozio: al cliente, o a GLS col tracking nell'oggetto
+// Nuova mail già compilata: al cliente dalla casella del negozio, a GLS da riccardo@tcfactory.it col tracking nell'oggetto
 // (le risposte di GLS che lo citano finiscono da sole in questa scheda)
 function praticaScrivi(chi) {
   const p = Pratiche.scheda?.pratica;
   if (!p) return;
-  const casella = comCaselle(comNegozio(p.negozio))[0];
-  if (!casella) { showToast('Questo negozio non ha una casella mail collegata', 'error'); return; }
+  const casella = chi === 'gls' ? mailCasella(PRATICA_GLS_CASELLA) : comCaselle(comNegozio(p.negozio))[0];
+  if (!casella) { showToast(chi === 'gls' ? 'Casella riccardo@tcfactory.it non trovata' : 'Questo negozio non ha una casella mail collegata', 'error'); return; }
   const tracking = p.tracking || Pratiche.scheda.spedizione?.numero || '';
   const bozza = chi === 'gls'
     ? { casella_id: casella.id, a: PRATICA_GLS_MAIL, a_nome: 'GLS',

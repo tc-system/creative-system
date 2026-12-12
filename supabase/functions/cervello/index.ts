@@ -611,7 +611,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
     }
     // Pacco già in viaggio con l'indirizzo sbagliato: la correzione a GLS parte subito, la risposta resta a una persona
     const cg = correzioneGls(a, mail, mittente, ordini, tracciate || []);
-    const gls: Row = cg?.ok ? await mandaCorrezioneGls(db, casella, cg) : {};
+    const gls: Row = cg?.ok ? await mandaCorrezioneGls(db, cg) : {};
     if (gls.gls_correzione?.inviata_at || gls.gls_correzione?.gia_mandata) {
       const quando = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       a.note = `${gls.gls_correzione.gia_mandata ? `Correzione dell'indirizzo già mandata a GLS per ${gls.gls_correzione.tracking}.` : `Correzione dell'indirizzo mandata a GLS (${GLS_MAIL}) il ${quando}: la trovi nelle Inviate.`} ${a.note || ''}`.trim();
