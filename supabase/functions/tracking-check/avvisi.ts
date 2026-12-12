@@ -48,7 +48,7 @@ async function tipoDa(db: SupabaseClient, s: Row, esito: Row, eventi: Evento[] |
   if (c === '905' && giorno(ev.at) === oggi && h >= 7 && h < 17 && !gia.in_consegna) return { tipo: 'in-consegna', ev };
   if (h < 8 || h >= 20) return null;
   if (['1', '77', '8'].includes(c) && Date.now() - new Date(ev.at).getTime() < 36 * 3600e3 && !gia.mancata) return { tipo: 'mancata', ev };
-  if (c === '80' && ev.nota && !gia.gls_point) return { tipo: 'gls-point', ev };
+  if (c === '80' && ev.nota && Date.now() - new Date(ev.at).getTime() < 4 * 86400e3 && !gia.gls_point) return { tipo: 'gls-point', ev };
   if (['in_viaggio', 'ritardo'].includes(esito.stato) && !/LU86|non ancora ritirata/i.test(esito.problema || '') && !gia.fermo
       && !['909', '906', '80', '907'].includes(c) && Date.now() - new Date(ev.at).getTime() > 3 * 86400e3) {
     const { data: g } = await db.rpc('tc_giorni_lavorativi', { p_da: giorno(ev.at), p_a: oggi });
@@ -63,6 +63,20 @@ function firmaDiAltri(firma: string, cliente: string) {
   if (!f.trim()) return false;
   const parole = senzaAccenti(cliente).split(/[^a-z]+/).filter(p => p.length >= 3);
   return !parole.some(p => f.includes(p));
+}
+
+// Punto GLS come lo scrive GLS («Nome - Via x, 12/0 - 20024 - Città - (Mi)») → nome e indirizzo leggibili
+const maiuscole = (s: string) => s.toLowerCase().replace(/(^|[\s'(/-])([a-zà-ù])/g, (_, a, b) => a + b.toUpperCase())
+  .replace(/(?<=\S\s)(Dell'|Dall'|Sull'|Nell'|D'|Del|Della|Delle|Dei|Degli|Di|De|Da|Dal|Dalla|In|San) ?(?=\S)/g, (m) => /^San/.test(m) ? m : m.toLowerCase());
+function puntoGls(nota: string): string[] {
+  const p = nota.split(/\s+-\s+/).map(x => x.trim()).filter(Boolean);
+  if (p.length < 4) return [nota];
+  const pr = (p.find(x => /^\(\w{2}\)$/.test(x)) || '').replace(/[()]/g, '').toUpperCase();
+  const cap = p.find(x => /^\d{5}$/.test(x)) || '';
+  const iCap = p.indexOf(cap);
+  const via = maiuscole(p.slice(1, iCap > 1 ? iCap : 2).join(' ')).replace(/\/0\b/, '').replace(/,\s*/g, ' ');
+  const citta = iCap >= 0 ? maiuscole(p[iCap + 1] || '') : '';
+  return [p[0], `${via}, ${[cap, citta].filter(Boolean).join(' ')}${pr ? ` (${pr})` : ''}`];
 }
 
 function testo(tipo: Tipo, x: { nome: string; ordine: string; tracking: string; url: string | null; ev: Evento; firma: string; negozio: string }) {
@@ -90,7 +104,7 @@ function testo(tipo: Tipo, x: { nome: string; ordine: string; tracking: string; 
     }
     case 'gls-point': return {
       oggetto: `Il tuo ordine ${x.ordine} ti aspetta al GLS Point`,
-      testo: [saluto, `il tuo ordine ${x.ordine} è disponibile per il ritiro presso il GLS Point:`, x.ev.nota.replace(/\s+-\s+/g, ', ').replace(/\/0\b/, ''), '',
+      testo: [saluto, `il tuo ordine ${x.ordine} è disponibile per il ritiro presso il GLS Point:`, ...puntoGls(x.ev.nota), '',
         'Ritiralo appena puoi: dopo alcuni giorni il pacco non è più disponibile al punto e torna indietro.', '', 'Lo trovi anche qua:', ...link, ...chiusura].join('\n'),
     };
     case 'fermo': return {
