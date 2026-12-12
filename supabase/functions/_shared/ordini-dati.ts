@@ -149,10 +149,23 @@ export function civicoDaFatturazione(sped: Row | null | undefined, fatt: Row | n
 // Testo che è solo un civico: "15", "15/A", "n. 15", "nr 3 bis", "civico 7", "snc"
 export const soloCivico = (t: unknown) =>
   /^\s*(?:(?:n|nr|num|numero|civ|civico)\b\.?\s*)?(?:\d+\s*[a-z]?(?:\s*[\/-]\s*[a-z0-9]+)?(?:\s*(?:bis|ter))?|s\.?\s?n\.?\s?c\.?)\s*$/i.test(String(t ?? ''));
+// Scala, interno, piano… scritti dopo il civico nella riga 1: { via, extra } ("Via Roma 5 scala B" → "Via Roma 5" + "scala B")
+const DOPO_CIVICO = /^(.*?(?:\d+\s*[a-z]?(?:\s*[\/-]\s*[a-z0-9]+)?|\bs\.?\s?n\.?\s?c\.?))[\s,;-]+((?:scala|sc|interno|int|piano|palazzina|pal|edificio|ed|lotto|isolato|torre|appartamento|app|apt|citofono)\b\.?.*)$/i;
+export function separaExtra(riga1: unknown) {
+  const r1 = String(riga1 ?? '').trim();
+  const m = r1.match(DOPO_CIVICO);
+  return m ? { via: m[1].trim(), extra: m[2].trim().replace(/[\s,]+$/, '') } : { via: r1, extra: '' };
+}
 // Riga 1 e riga 2 da scrivere su Shopify a ogni cambio d'indirizzo: un civico nella riga 2 passa in fondo alla riga 1
-// (se non c'è già) e la riga 2 resta vuota. La riga 2 è solo per presso, scala, interno…
+// (se non c'è già) e la riga 2 resta vuota. La riga 2 è solo per presso, scala, interno… e scala/interno scritti
+// nella riga 1 dopo il civico passano nella riga 2.
 export function righeIndirizzo(riga1: unknown, riga2: unknown) {
   let r1 = String(riga1 ?? '').trim().replace(/[\s,]+$/, ''), r2 = String(riga2 ?? '').trim();
+  const sep = separaExtra(r1);
+  if (sep.extra) {
+    r1 = sep.via;
+    if (!r2.toLowerCase().includes(sep.extra.toLowerCase())) r2 = [sep.extra, r2].filter(Boolean).join(', ');
+  }
   if (soloCivico(r2)) {
     const civ = r2.replace(/\s+/g, ' ');
     if (!new RegExp(`(^|[\\s,])${civ.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`, 'i').test(r1)) r1 = `${r1} ${civ}`.trim();

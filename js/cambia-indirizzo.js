@@ -9,6 +9,16 @@ const CAMBIA_IND_CAMPI = [
 ];
 let cambiaIndOpzioni = null;
 
+// Scala, interno, piano… scritti dopo il civico nella via vanno nella riga «Presso, scala, interno»
+// (stessa regola di separaExtra in supabase/functions/_shared/ordini-dati.ts)
+const CAMBIA_IND_EXTRA = /^(.*?(?:\d+\s*[a-z]?(?:\s*[\/-]\s*[a-z0-9]+)?|\bs\.?\s?n\.?\s?c\.?))[\s,;-]+((?:scala|sc|interno|int|piano|palazzina|pal|edificio|ed|lotto|isolato|torre|appartamento|app|apt|citofono)\b\.?.*)$/i;
+function cambiaIndSepara(n) {
+  const m = String(n.via || '').trim().match(CAMBIA_IND_EXTRA);
+  if (!m) return n;
+  const extra = m[2].trim().replace(/[\s,]+$/, ''), presso = String(n.presso || '').trim();
+  return { ...n, via: m[1].trim(), presso: presso.toLowerCase().includes(extra.toLowerCase()) ? presso : [extra, presso].filter(Boolean).join(', ') };
+}
+
 function cambiaIndChiudi() {
   const el = document.getElementById('cambia-ind-dialog');
   if (!el) return;
@@ -57,7 +67,7 @@ async function apriCambiaIndirizzo(opz) {
     return;
   }
   if (!document.body.contains(el)) return;
-  const nuovo = { ...att, ...opz.nuovo(att) };
+  const nuovo = cambiaIndSepara({ ...att, ...opz.nuovo(att) });
   el.querySelector('.modal').innerHTML = `
     <div class="ui-dialog-body">
       <h2 id="cambia-ind-titolo" class="ui-dialog-title">Cambia indirizzo · ${escapeHtml(opz.numero)}</h2>
