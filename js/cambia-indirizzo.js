@@ -14,7 +14,7 @@ let cambiaIndOpzioni = null;
 const CAMBIA_IND_EXTRA = /^(.*?(?:\d+\s*[a-z]?(?:\s*[\/-]\s*[a-z0-9]+)?|\bs\.?\s?n\.?\s?c\.?))[\s,;-]+((?:scala|sc|interno|int|piano|palazzina|pal|edificio|ed|lotto|isolato|torre|appartamento|app|apt|citofono)\b\.?.*)$/i;
 function cambiaIndSepara(n) {
   const m = String(n.via || '').trim().match(CAMBIA_IND_EXTRA);
-  if (!m) return n;
+  if (!m || /^(scala|sc|interno|int|piano|palazzina|pal|edificio|ed|lotto|isolato|torre|appartamento|app|apt|citofono)\b/i.test(m[1])) return n;
   const extra = m[2].trim().replace(/[\s,]+$/, ''), presso = String(n.presso || '').trim();
   return { ...n, via: m[1].trim(), presso: presso.toLowerCase().includes(extra.toLowerCase()) ? presso : [extra, presso].filter(Boolean).join(', ') };
 }

@@ -154,7 +154,8 @@ const DOPO_CIVICO = /^(.*?(?:\d+\s*[a-z]?(?:\s*[\/-]\s*[a-z0-9]+)?|\bs\.?\s?n\.?
 export function separaExtra(riga1: unknown) {
   const r1 = String(riga1 ?? '').trim();
   const m = r1.match(DOPO_CIVICO);
-  return m ? { via: m[1].trim(), extra: m[2].trim().replace(/[\s,]+$/, '') } : { via: r1, extra: '' };
+  // Riga che comincia già con scala, interno… (manca la via): non si tocca
+  return m && !/^(scala|sc|interno|int|piano|palazzina|pal|edificio|ed|lotto|isolato|torre|appartamento|app|apt|citofono)\b/i.test(m[1]) ? { via: m[1].trim(), extra: m[2].trim().replace(/[\s,]+$/, '') } : { via: r1, extra: '' };
 }
 // Riga 1 e riga 2 da scrivere su Shopify a ogni cambio d'indirizzo: un civico nella riga 2 passa in fondo alla riga 1
 // (se non c'è già) e la riga 2 resta vuota. La riga 2 è solo per presso, scala, interno… e scala/interno scritti
