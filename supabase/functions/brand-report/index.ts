@@ -132,7 +132,7 @@ async function numeri(db: SupabaseClient, store: Row, giorno: string) {
   const mediaStesso = { ordini: tondo(stessoGiorno.reduce((s, v) => s + (v.ordini || 0), 0) / 4, 1), incasso: tondo(stessoGiorno.reduce((s, v) => s + (v.incasso || 0), 0) / 4) };
 
   // Catalogo
-  const catalogo = await tutte(() => db.from('shopify_prodotti').select('titolo, gruppo, tipo, handle, stato, creato_at, pubblicato_at, immagine, prezzo, scorte').eq('store_id', store.id));
+  const catalogo = await tutte(() => db.from('shopify_prodotti').select('shopify_id, titolo, gruppo, tipo, handle, stato, creato_at, pubblicato_at, immagine, prezzo, scorte').eq('store_id', store.id));
   const perTitolo = new Map(catalogo.map(p => [p.titolo, p]));
   // Ordini vecchi col titolo di prima del cambio nome («Stai serena…» → «Calzini - Stai serena…»): stesso prodotto
   for (const p of catalogo) {
@@ -167,7 +167,7 @@ async function numeri(db: SupabaseClient, store: Row, giorno: string) {
   const venduti28 = new Set(tuttiProd.filter(p => p.m28 > 0).map(p => p.titolo));
   const attivi = catalogo.filter(p => p.stato === 'ACTIVE');
   const fermiTutti = attivi.filter(p => !venduti28.has(p.titolo) && (!p.creato_at || giornoRoma(p.creato_at) < g28))
-    .map(p => ({ titolo: p.titolo, gruppo: p.gruppo, immagine: p.immagine, prezzo: p.prezzo, creato: p.creato_at ? giornoRoma(p.creato_at) : null,
+    .map(p => ({ id: p.shopify_id, titolo: p.titolo, gruppo: p.gruppo, immagine: p.immagine, prezzo: p.prezzo, creato: p.creato_at ? giornoRoma(p.creato_at) : null,
                  venduti_prima: prod.get(p.titolo).p28 || 0 }))
     .sort((a, b) => (b.venduti_prima - a.venduti_prima) || String(a.creato).localeCompare(String(b.creato)));
   const nuovi = attivi.filter(p => p.creato_at && giornoRoma(p.creato_at) >= g28)
@@ -261,7 +261,7 @@ async function numeri(db: SupabaseClient, store: Row, giorno: string) {
     kpi, media_giorno_28: { ordini: tondo(kpi.m28.ordini / 28, 1), incasso: tondo(kpi.m28.incasso / 28) }, stesso_giorno_4sett: mediaStesso,
     serie,
     prodotti: { top_giorno: tuttiProd.filter(p => p.g).sort((a, b) => b.g - a.g).slice(0, 10), top_28: tuttiProd.slice(0, 15),
-      crescita, calo, fermi: fermiTutti.slice(0, 40), fermi_tot: fermiTutti.length, nuovi: nuovi.slice(0, 15),
+      crescita, calo, fermi: fermiTutti.slice(0, 300), fermi_tot: fermiTutti.length, nuovi: nuovi.slice(0, 15),
       catalogo_attivi: attivi.length, venduti_28: venduti28.size },
     gruppi: gruppi.lista('m28', 15).map(x => ({ gruppo: x.k, g: x.g || 0, s7: x.s7 || 0, p7: x.p7 || 0, m28: x.m28 || 0, p28: x.p28 || 0, incasso28: tondo(x.incasso28 || 0) })),
     varianti: { taglie: taglie.lista('n', 12).map(x => [x.k, x.n]), altre: altre.lista('n', 15).map(x => [x.k, x.n]) },
@@ -311,8 +311,10 @@ Regole:
 - Italiano semplice, frasi brevi. Prezzi in euro. Mai citare "T&C Factory".`;
 
 // Numeri senza immagini e campi inutili per Claude (meno token)
+// A Claude bastano i primi 40 fermi (la lista intera serve alla pagina per la pulizia del catalogo)
 function perClaude(d: Row) {
-  return JSON.stringify(d, (k, v) => (k === 'immagine' ? undefined : v));
+  const corto = { ...d, prodotti: { ...d.prodotti, fermi: (d.prodotti?.fermi || []).slice(0, 40) } };
+  return JSON.stringify(corto, (k, v) => (k === 'immagine' || k === 'id' ? undefined : v));
 }
 
 async function consigli(db: SupabaseClient, client: Anthropic, store: Row, d: Row) {

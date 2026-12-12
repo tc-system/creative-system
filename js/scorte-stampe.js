@@ -17,6 +17,7 @@ const ScorteStampe = {
   caricatoAt: 0,
   inCarico: false,
   contate: null,    // { store_id, quantita, soglia } di tutte le scorte contate con la soglia (numero della coda)
+  prev: {},         // id → previsione dei prossimi 7 giorni (tc_stampe_previsione, sql/brand-crescita.sql)
 };
 
 // Negozi con le scorte delle stampe (le chip della coda SCORTE)
@@ -26,12 +27,16 @@ const SCORTE_NEGOZI = [{ id: 'bienjugado', label: 'Bienjugado' }, { id: 'ciuccia
 // Articoli (non stampe): calzini e polsini di Ciucciami, senza file. Le bandierine sono stampe "su richiesta".
 const scorteArticolo = (r) => r.regola === 'calzini' || r.regola === 'polsini';
 
-const SCORTE_FILTRI = { tutte: 'Tutte', contate: 'Da contare', nuove: 'Nuove' };
+const SCORTE_FILTRI = { tutte: 'Tutte', contate: 'Da contare', nuove: 'Nuove', stampare: 'Da stampare' };
+// Da stampare: la previsione dei prossimi 7 giorni porta i pezzi sotto la soglia
+const scorteDaStampare = (r) => r.conteggia && r.regola !== 'bandiere' && (ScorteStampe.prev[r.id]?.da_stampare || 0) > 0;
 
 async function scorteCarica(negozio) {
   ScorteStampe.negozio = negozio;
   ScorteStampe.inCarico = true;
-  const [{ data, error }] = await Promise.all([supabaseClient.rpc('tc_stampe_lista', { p_store: negozio }), scorteContaCarica()]);
+  const [{ data, error }, , prev] = await Promise.all([supabaseClient.rpc('tc_stampe_lista', { p_store: negozio }), scorteContaCarica(),
+    supabaseClient.rpc('tc_stampe_previsione', { p_store: negozio })]);
+  ScorteStampe.prev = prev?.data?.success ? prev.data.previsione : {};
   ScorteStampe.inCarico = false;
   ScorteStampe.caricatoAt = Date.now();
   if (ScorteStampe.negozio !== negozio) return;
@@ -138,7 +143,9 @@ function scorteHtml() {
   const tutte = scorteFamiglie();
   const q = ScorteStampe.cerca.trim().toLowerCase();
   const fam = tutte.filter(f => (!q || f.nome.toLowerCase().includes(q) || f.righe.some(r => r.colore.toLowerCase().includes(q)))
-    && (ScorteStampe.filtro !== 'contate' || f.conteggia) && (ScorteStampe.filtro !== 'nuove' || f.nuovo));
+    && (ScorteStampe.filtro !== 'contate' || f.conteggia) && (ScorteStampe.filtro !== 'nuove' || f.nuovo)
+    && (ScorteStampe.filtro !== 'stampare' || f.righe.some(scorteDaStampare)));
+  const daStampare = tutte.reduce((t, f) => t + f.righe.filter(scorteDaStampare).length, 0);
   const contate = tutte.filter(f => f.conteggia).length;
   const sotto = tutte.reduce((t, f) => t + f.sotto, 0);
   const articoli = tutte.some(f => f.articolo);
@@ -152,7 +159,7 @@ function scorteHtml() {
           class="chip-btn ${ScorteStampe.filtro === k ? 'is-on' : ''}" onclick="ScorteStampe.filtro = '${k}'; scorteRender()">${v}</button>`).join('')}
       </div>
     </div>
-    <p class="scorte-info">${contate} su ${tutte.length} da contare${sotto ? ` · <b class="scorte-rosso">${sotto} sotto soglia</b>` : ''}${dal ? ` · venduti dal ${dal}` : ''}.
+    <p class="scorte-info">${contate} su ${tutte.length} da contare${sotto ? ` · <b class="scorte-rosso">${sotto} sotto soglia</b>` : ''}${daStampare ? ` · <b>${daStampare} da ${articoli ? 'riordinare' : 'stampare'} per la prossima settimana</b>` : ''}${dal ? ` · venduti dal ${dal}` : ''}.
       ${articoli ? 'Spunta gli articoli da contare: da quel momento li scalano gli ordini pagati di tutti i siti e gli ordini del gestionale (anche da Kamon).'
                  : 'Spunta le stampe da contare: da quel momento ogni ordine pagato scala i pezzi.'}</p>
     <div class="scorte-tabella" role="table" aria-label="Scorte">
@@ -193,6 +200,14 @@ function scorteRigaHtml(r, prima, campi) {
   if (r.ristampa_at) stato = `<span class="scorte-stato is-giallo" title="Caricato in 1. Stampare/1 - Ordini sito">In Stampare dal ${new Date(r.ristampa_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</span>`;
   else if (scorteSotto(r)) stato = `<span class="scorte-stato is-rosso">${r.file || scorteArticolo(r) ? 'Sotto soglia' : 'Sotto soglia, manca il file'}</span>`;
   if (r.file && r.file_ok === false) stato += `<span class="scorte-stato is-rosso">File non trovato</span>`;
+  const pv = ScorteStampe.prev[r.id];
+  if (pv && r.regola !== 'bandiere' && (pv.v28 > 0 || pv.da_stampare > 0)) {
+    const tip = `Usati ${pv.v7} negli ultimi 7 giorni e ${pv.v28} negli ultimi 28: circa ${String(pv.ritmo).replace('.', ',')} al giorno.`
+      + ` Prossimi 7 giorni: ${pv.prossimi7} pezzi (con il 10% di margine).${pv.giorni != null ? (pv.giorni ? ` I pezzi bastano per circa ${pv.giorni} giorni.` : " I pezzi sono finiti.") : ''}`;
+    stato += pv.da_stampare > 0
+      ? `<span class="scorte-stato is-giallo" title="${escapeHtml(tip)}">Settimana: servono ${pv.prossimi7} · ${scorteArticolo(r) ? 'riordina' : 'stampa'} ${pv.file ? `${pv.file} ${pv.file === 1 ? 'file' : 'file'} (${pv.file * r.pezzi_file} pz)` : `${pv.da_stampare} pz`}</span>`
+      : `<span class="scorte-stato is-verde" title="${escapeHtml(tip)}">Bastano ${pv.giorni != null ? `${pv.giorni} gg` : ''}</span>`;
+  }
   return `
     <div class="scorte-tr ${scorteSotto(r) ? 'is-sotto' : ''}" role="row">
       ${prima}
