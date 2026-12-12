@@ -1,5 +1,6 @@
 /**
- * Pagina pubblica del disconoscimento firma GLS (disconoscimento.html?t=<token della pratica>).
+ * Pagina pubblica del disconoscimento firma GLS: cs.pngs.it/<negozio>/modulodisconoscimentofirma/<numero ordine>-<codice>
+ * (o disconoscimento.html?t=<token della pratica>, i link mandati prima).
  * Il cliente scrive i suoi dati e firma col dito sul telefono (oppure scarica il modulo, lo firma a penna e lo
  * carica), poi carica il documento d'identità.
  * Tutto passa dalla funzione disconoscimento (supabase/functions/disconoscimento), che verifica il token.
@@ -8,7 +9,9 @@
 
 const DC_URL = 'https://gdtlpyowpbwetnovxget.supabase.co/functions/v1/disconoscimento';
 const DC_KEY = 'sb_publishable_bKoXOKF4Pe6yLe1dDHEsRA_U4HUnfTW';
-const DC = { t: new URLSearchParams(location.search).get('t') || '', info: null, file: { modulo: [], documento: [] }, invio: false, modo: 'telefono', tratti: [] };
+// cs.pngs.it/<negozio>/modulodisconoscimentofirma/<numero ordine>-<codice> (sito/Caddyfile) o disconoscimento.html?t=<token>
+const DC_BREVE = location.pathname.match(/^\/([a-z]+)\/modulodisconoscimentofirma\/([A-Za-z0-9-]+-[0-9a-f]{6})\/?$/);
+const DC = { t: DC_BREVE ? `${DC_BREVE[1]}:${DC_BREVE[2]}` : (new URLSearchParams(location.search).get('t') || ''), info: null, file: { modulo: [], documento: [] }, invio: false, modo: 'telefono', tratti: [] };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const box = () => document.getElementById('dc');
@@ -34,11 +37,11 @@ function messaggio(titolo, testo) {
 }
 
 async function avvia() {
-  if (!DC.t) return messaggio('Link non valido', 'Apri il link che ti abbiamo mandato per mail.');
+  if (!DC.t) return messaggio('Link non valido', 'Controlla di aver aperto il link completo che ti abbiamo mandato per mail.');
   try {
     const r = await chiama({ azione: 'leggi', t: DC.t });
     const d = await r.json();
-    if (!d.success) return messaggio('Link non valido', d.error || 'Apri il link che ti abbiamo mandato per mail.');
+    if (!d.success) return messaggio('Link non valido', d.error && d.error !== 'Link non valido' ? d.error : 'Controlla di aver aperto il link completo che ti abbiamo mandato per mail.');
     DC.info = d;
     if (d.negozio) document.title = `${d.negozio} · Spedizione non ricevuta`;
     if (d.chiusa) return messaggio('Pratica chiusa', 'Per qualsiasi cosa rispondi alla nostra mail.');

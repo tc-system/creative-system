@@ -29,8 +29,15 @@ const PRATICA_FASI = [
   { id: 'rispedito',      label: 'Rispedito' },
 ];
 const praticaFase = (f) => PRATICA_FASI.find(x => x.id === f)?.label || '';
-// Modulo di disconoscimento firma per negozio: cs.pngs.it/<negozio>/modulodisconoscimento (sito/Caddyfile)
-const praticaLinkModulo = (p) => `https://cs.pngs.it/${p.negozio}/modulodisconoscimento?t=${p.token}`;
+// Modulo di disconoscimento firma: cs.pngs.it/<negozio>/modulodisconoscimentofirma/<numero ordine>-<codice> (sito/Caddyfile).
+// Il codice (primi 6 caratteri del token) impedisce di aprire le pratiche altrui cambiando il numero.
+// Senza ordine collegato resta il link col token intero.
+const praticaLinkModulo = (p) => {
+  const n = String(p.numero || '').split(/\s+/)[0].replace(/^#/, '');
+  return p.ordine_id && /^[A-Za-z0-9-]+$/.test(n)
+    ? `https://cs.pngs.it/${p.negozio}/modulodisconoscimentofirma/${n}-${String(p.token).slice(0, 6)}`
+    : `https://cs.pngs.it/disconoscimento.html?t=${p.token}`;
+};
 const PRATICA_PAGAMENTO = { PAID: 'Pagato', REFUNDED: 'Rimborsato', PARTIALLY_REFUNDED: 'Rimborsato in parte', PENDING: 'Da pagare', VOIDED: 'Annullato' };
 // Sede GLS a cui si scrive per le spedizioni (le mail con GLS sono passate da qui)
 const PRATICA_GLS_MAIL = 'lucca@gls-italy.com';

@@ -196,9 +196,14 @@ function linkTracking(t: Row): string | null {
   return `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${n.slice(2)}&locpartenza=${n.slice(0, 2)}`;
 }
 
-// Pagina pubblica del modulo di disconoscimento firma, per negozio: cs.pngs.it/<negozio>/modulodisconoscimento
-// (disconoscimento.html, sito/Caddyfile, supabase/functions/disconoscimento)
-export const linkModulo = (token: string, negozio: string) => `https://cs.pngs.it/${negozio}/modulodisconoscimento?t=${token}`;
+// Pagina pubblica del modulo di disconoscimento firma: cs.pngs.it/<negozio>/modulodisconoscimentofirma/<numero ordine>-<codice>
+// (disconoscimento.html, sito/Caddyfile, supabase/functions/disconoscimento). Uguale a praticaLinkModulo in js/pratiche.js.
+export const linkModulo = (p: { token: string; negozio: string; numero?: string | null; ordine_id?: string | null }) => {
+  const n = String(p.numero || '').split(/\s+/)[0].replace(/^#/, '');
+  return p.ordine_id && /^[A-Za-z0-9-]+$/.test(n)
+    ? `https://cs.pngs.it/${p.negozio}/modulodisconoscimentofirma/${n}-${String(p.token).slice(0, 6)}`
+    : `https://cs.pngs.it/disconoscimento.html?t=${p.token}`;
+};
 
 // Chi ha firmato la consegna per GLS: la nota dell'evento "Consegnata" (codice 906). Negozi, armadietti e punti
 // di ritiro (es. "CLICK EN GO LUCI20A") vogliono dire che il pacco aspetta lì, non che l'ha preso un vicino.
@@ -452,10 +457,10 @@ async function praticaDaSola(db: SupabaseClient, a: Row, ordini: Row[], tracciat
   const { count } = await db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true')
     .gte('created_at', new Date(Date.now() - 86_400_000).toISOString());
   if ((count ?? MAX_AUTOMATICHE_GIORNO) >= MAX_AUTOMATICHE_GIORNO) return false;
-  const { data: pr } = await db.from('pratiche').select('fase, token, negozio').eq('ordine_id', consegnati[0].id).eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').maybeSingle();
+  const { data: pr } = await db.from('pratiche').select('fase, token, negozio, numero, ordine_id').eq('ordine_id', consegnati[0].id).eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').maybeSingle();
   if (a.pratica === 'disconoscimento') {
     // Il link deve esserci davvero, ed essere quello della sua pratica
-    return !!pr && ['verifica', 'modulo_inviato'].includes(pr.fase) && a.bozza.includes(linkModulo(pr.token, pr.negozio));
+    return !!pr && ['verifica', 'modulo_inviato'].includes(pr.fase) && a.bozza.includes(linkModulo(pr));
   }
   // Prima risposta: una sola volta (pratica nuova o appena aperta) e nessuna nostra mail al cliente nelle ultime 24 ore
   if (pr && pr.fase !== 'verifica') return false;
@@ -558,10 +563,10 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
   }
   // Pacchi "consegnati ma non ricevuti" già in lavorazione: fase e link del modulo di disconoscimento firma
   const { data: aperte } = ordini.length
-    ? await db.from('pratiche').select('ordine_id, negozio, fase, token, rispedito_tracking, created_at').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('pratiche').select('ordine_id, negozio, numero, fase, token, rispedito_tracking, created_at').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
   const pratiche = new Map((aperte || []).filter((p: Row) => p.fase).map((p: Row) => [p.ordine_id, {
-    fase: p.fase, aperta_il: String(p.created_at).slice(0, 10), link_modulo: linkModulo(p.token, p.negozio),
+    fase: p.fase, aperta_il: String(p.created_at).slice(0, 10), link_modulo: linkModulo(p),
     ...(p.rispedito_tracking ? { nuovo_tracking: p.rispedito_tracking } : {}),
   }]));
   // Già svincolata: GLS ripete "in giacenza, attesa istruzioni" finché il deposito non rimette in
