@@ -191,7 +191,7 @@ const DtfFile = {
 
   // ── Scorte dei materiali DTF ──
   MATERIALI: [
-    { id: 'rotoli',       nome: 'Rotoli di supporto',     colore: '#94a3b8' },
+    { id: 'rotoli',       nome: 'Supporto',     colore: '#94a3b8' },
     { id: 'bianco',       nome: 'Inchiostro bianco',      colore: '#ffffff' },
     { id: 'ciano',        nome: 'Inchiostro ciano',       colore: '#06b6d4' },
     { id: 'giallo',       nome: 'Inchiostro giallo',      colore: '#facc15' },
@@ -257,7 +257,7 @@ const DtfFile = {
     const perGiorno = r.perGiorno * perMetro;
     const coda = this.metriCoda();
     const durata = perGiorno > 0 ? qty / perGiorno : Infinity;   // giorni lavorativi
-    return { imparato, perMetro, perGiorno, coda, perCoda: coda * perMetro, durata,
+    return { imparato, perMetro, perGiorno, metriGiorno: r.perGiorno, coda, perCoda: coda * perMetro, durata,
       fine: Number.isFinite(durata) ? this._piuLavorativi(Math.floor(durata)) : null,
       riordino: Number.isFinite(durata) ? this._piuLavorativi(Math.max(0, Math.floor(durata) - this.ATTESA_GIORNI)) : null,
       subito: qty <= coda * perMetro || durata <= this.ATTESA_GIORNI };
@@ -268,12 +268,13 @@ const DtfFile = {
     if (!p) return '<div class="dff-prev"><span>Calcolo…</span></div>';
     const data = (d) => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
     return `<div class="dff-prev ${p.subito ? 'is-subito' : ''}">
-        <span>Al giorno: <b>${this._num(p.perGiorno, 2)}</b></span>
-        <span>Coda: <b>${this._num(p.perCoda, 2)}</b></span>
+        <span>Si stampano <b>${this._num(p.metriGiorno)} m</b> al giorno</span>
+        <span>1 pz dura <b>${p.perGiorno > 0 ? `${this._num(1 / p.perGiorno)} giorni` : '—'}</b> lavorativi</span>
+        <span>Coda ${this._num(p.coda)} m = <b>${this._num(p.perCoda, 2)} pz</b></span>
         <span>${p.fine ? `Finisce: <b>${data(p.fine)}</b>` : 'Non si consuma'}</span>
         <strong class="dff-prev-riordino">${p.subito ? 'Riordina subito' : p.riordino ? `Riordina entro il ${data(p.riordino)}` : ''}</strong>
         <label class="dff-resa" title="${p.imparato ? 'Consumo imparato dai cali registrati' : 'Quanti metri si stampano con un pezzo: stima da correggere'}">
-          ${p.imparato ? `<span>imparato: 1 pz ≈ ${this._num(1 / p.perMetro, 0)} m</span>` : `<span>1 pz =</span><input type="number" min="1" step="1" inputmode="numeric" value="${this.resa(id)}"
+          ${p.imparato ? `<span>imparato: 1 pz ≈ ${this._num(1 / p.perMetro, 0)} m stampati</span>` : `<span>1 pz stampa</span><input type="number" min="1" step="1" inputmode="numeric" value="${this.resa(id)}"
             onchange="DtfFile.salvaResa('${id}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" aria-label="Metri per pezzo"><span>m</span>`}
         </label>
       </div>`;
@@ -290,7 +291,7 @@ const DtfFile = {
     const q = this.scorte();
     if (Date.now() - this.storicoAt > 5 * 60 * 1000) setTimeout(() => this.caricaStorico());
     const r = this.ritmo();
-    const nota = r ? `<p class="dff-nota">Ritmo: <b>${this._num(r.perGiorno)} m</b> per giorno lavorativo (${this._num(r.metri, 0)} m in ${r.lav} giorni lavorativi dal 9 ottobre 2026) · Coda: ${this._num(this.metriCoda())} m da stampare · Riordino ${this.ATTESA_GIORNI} giorni lavorativi prima della fine · «1 pz = m» è una stima da correggere; quando registrate i pezzi finiti il consumo si impara da solo.</p>` : '';
+    const nota = r ? `<p class="dff-nota">Stampati dal 9 ottobre 2026: <b>${this._num(r.metri, 0)} m</b> in ${r.lav} giorni lavorativi = <b>${this._num(r.perGiorno)} m al giorno</b> · Coda: ${this._num(this.metriCoda())} m da stampare · Riordino ${this.ATTESA_GIORNI} giorni lavorativi prima della fine · «1 pz stampa … m» = quanti metri fai con un rotolo o un flacone: stima da correggere, poi si impara dai pezzi finiti.</p>` : '';
     return `${nota}<div class="dff-scorte">${this.MATERIALI.map(m => {
       const n = Number(q[m.id]) || 0;
       return `
