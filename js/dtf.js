@@ -446,13 +446,13 @@ function renderDtfInterno() {
     </div>
     ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati</button>.</p>` : ''}
     <div class="dtf-cq-kpi">
-      <div class="dtf-cq-k"><span>Ordini</span><strong>${todo.length}</strong>${coda.length > todo.length ? `<small>+ ${coda.length - todo.length} ${coda.length - todo.length === 1 ? 'cartella' : 'cartelle'} senza ordine</small>` : ''}</div>
+      <div class="dtf-cq-k"><span>Ordini</span><strong>${todo.length}</strong></div>
       <div class="dtf-cq-k"><span>Metri</span><strong>${dtfMetri(tot.metri)} m</strong></div>
       <div class="dtf-cq-k"><span>Tempo</span><strong>${dtfFmtTime(tot.ore)}</strong></div>
       ${costoAttivo
         ? `<div class="dtf-cq-k"><span>Costo</span><strong>${euro(tot.costo)}</strong></div>`
-        : `<button type="button" class="dtf-cq-k dtf-cq-hint" onclick="Nav.go('impostazioni')"><span>Costo</span><strong>Imposta i costi</strong></button>`}
-      <div class="dtf-cq-k ${senzaFile ? 'is-rosso' : ''}"><span>Senza DTF</span><strong>${senzaFile}</strong><small>${senzaFile ? 'esclusi da metri e tempo' : 'tutti hanno i file'}</small></div>
+        : `<button type="button" class="dtf-cq-k dtf-cq-hint" onclick="Nav.go('impostazioni')"><span>Costo</span><strong>Imposta</strong></button>`}
+      <div class="dtf-cq-k ${senzaFile ? 'is-rosso' : ''}"><span>Senza DTF</span><strong>${senzaFile}</strong></div>
       <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="dtfOpenHistory()" title="Cartella 00-Stampato: file da ristampare">
         ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Stampati</span><span class="lav-box-archivio-n">${typeof DtfCartella !== 'undefined' && Array.isArray(DtfCartella.info()?.stampato) ? DtfCartella.info().stampato.length : printed.length}</span></span>
       </button>
