@@ -18,7 +18,10 @@ const DtfAcq = {
   eur(n) { return '€ ' + (Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
   mat(id) { return DtfFile.TUTTI.find(m => m.id === id); },
   nomeMat(id) { return this.mat(id)?.nome || 'Altro'; },
-  repRiga(r, a) { return this.mat(r.materiale)?.reparto || r.reparto || (['dtf', 'sub', 'gf'].includes(a?.reparto) ? a.reparto : 'dtf'); },
+  // Sezioni delle scorte + abbigliamento e altro (solo spese e fornitori, niente scorte)
+  EXTRA: { abb: 'Abbigliamento', altro: 'Altro' },
+  SOCIETA: ['ragione_sociale', 'piva', 'codice_fiscale', 'indirizzo', 'cap', 'citta', 'provincia', 'nazione', 'pec', 'sdi', 'iban'],
+  repRiga(r, a) { return this.mat(r.materiale)?.reparto || r.reparto || (['dtf', 'sub', 'gf', 'abb', 'altro'].includes(a?.reparto) ? a.reparto : 'dtf'); },
   confermati() { return (this.lista || []).filter(a => a.stato !== 'da_confermare'); },
   arrivi() { return (this.lista || []).filter(a => a.stato === 'da_confermare'); },
   // Righe della sezione aperta e DDT che ne hanno
@@ -37,17 +40,18 @@ const DtfAcq = {
 
   ridisegna() {
     if (typeof Nav !== 'undefined' && Nav.current === 'scorte' && typeof renderScortePage === 'function') renderScortePage();
+    if (typeof Nav !== 'undefined' && Nav.current === 'fornitori' && typeof renderFornitoriPage === 'function') renderFornitoriPage();
   },
   async carica() {
     this.at = Date.now();
     const { data, error } = await supabaseClient.from('dtf_acquisti').select('*')
-      .order('data', { ascending: false, nullsFirst: false }).order('creato', { ascending: false }).limit(500);
+      .order('data', { ascending: false, nullsFirst: false }).order('creato', { ascending: false }).limit(1000);
     if (error) { console.error('[dtf acquisti]', error); this.errore = error.message; this.at = 0; }
     else { this.lista = data || []; this.errore = null; }
     this.ridisegna();
   },
   async caricaFornitori() {
-    const { data } = await supabaseClient.from('suppliers').select('id, nome').order('nome');
+    const { data } = await supabaseClient.from('suppliers').select('*').order('nome');
     this.fornitori = data || [];
   },
   fornitore(nome) {
@@ -398,8 +402,11 @@ const DtfAcq = {
       return Object.entries(DtfFile.REPARTI).map(([rep, R]) => `<optgroup label="${R.nome}">${[
         ...DtfFile.TUTTI.filter(m => m.reparto === rep).map(m => [m.id, `${R.nome} · ${m.nome.replace('Inchiostro ', '')}`]),
         [`altro:${rep}`, `${R.nome} · Altro (non in scorta)`]]
-        .map(([id, n]) => `<option value="${id}" ${id === sel ? 'selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('');
+        .map(([id, n]) => `<option value="${id}" ${id === sel ? 'selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')
+        + `<optgroup label="Non in scorta">${Object.entries(this.EXTRA).map(([rep, n]) => `<option value="altro:${rep}" ${`altro:${rep}` === sel ? 'selected' : ''}>${n}</option>`).join('')}</optgroup>`;
     };
+    const soc = d.info || {};
+    const socTesto = [soc.ragione_sociale, soc.piva && `P.IVA ${soc.piva}`, [soc.indirizzo, soc.cap, soc.citta, soc.provincia && `(${soc.provincia})`].filter(Boolean).join(' '), soc.pec && `PEC ${soc.pec}`, soc.sdi && `SDI ${soc.sdi}`].filter(Boolean).join(' · ');
     const v = (x) => x == null ? '' : String(x).replace('.', ',');
     const file = this.bozza.allegati || [];
     return `
@@ -407,7 +414,8 @@ const DtfAcq = {
       <div class="dff-ddt-testa">
         <label><small>Fornitore <span id="ddt-forn-nuovo">${this._fornNuovo()}</span></small>
           <input class="form-input" list="ddt-fornitori" value="${escapeHtml(d.fornitore)}" oninput="DtfAcq.campo('fornitore', this.value)">
-          <datalist id="ddt-fornitori">${(this.fornitori || []).map(f => `<option value="${escapeHtml(f.nome)}">`).join('')}</datalist></label>
+          <datalist id="ddt-fornitori">${(this.fornitori || []).map(f => `<option value="${escapeHtml(f.nome)}">`).join('')}</datalist>
+          ${socTesto ? `<small class="ddt-societa">Letto sul DDT: ${escapeHtml(socTesto)}</small>` : ''}</label>
         <label><small>Numero DDT</small><input class="form-input" value="${escapeHtml(d.numero)}" oninput="DtfAcq.campo('numero', this.value)"></label>
         <label><small>Data</small><input class="form-input" type="date" value="${d.data}" oninput="DtfAcq.campo('data', this.value)"></label>
       </div>
@@ -496,13 +504,24 @@ const DtfAcq = {
     const btn = document.getElementById('ddt-conferma'); if (btn) { btn.disabled = true; btn.textContent = 'Carico…'; }
     try {
       // Fornitore nuovo: in anagrafica
+      // Fornitore: nuovo → in anagrafica coi dati societari letti; già presente → si completano i campi vuoti
       let forn = this.fornitore(d.fornitore);
-      if (!forn && d.fornitore.trim()) {
-        try {
-          forn = await TCFactory.saveSupplier(null, { nome: d.fornitore.trim(), email: d.info?.email || '', telefono: d.info?.telefono || '', sito: d.info?.sito || '', note: 'Aggiunto da un DDT (Scorte)' });
-          this.fornitori = [...(this.fornitori || []), { id: forn.id, nome: forn.nome }];
-        } catch (e) { console.error('[ddt fornitore]', e); forn = null; }
-      }
+      const info = d.info || {}, reps = new Set(d.righe.map(r => r.reparto));
+      const categoria = reps.has('abb') ? 'abbigliamento' : [...reps].some(x => ['dtf', 'sub', 'gf'].includes(x)) ? 'materiali' : 'altro';
+      const dati = Object.fromEntries(['email', 'telefono', 'sito', ...this.SOCIETA].map(k => [k, String(info[k] || '').trim()]).filter(([, v]) => v));
+      try {
+        if (!forn && d.fornitore.trim()) {
+          forn = await TCFactory.saveSupplier(null, { nome: d.fornitore.trim(), ...dati, categoria, note: 'Aggiunto da un DDT' });
+          this.fornitori = [...(this.fornitori || []), forn];
+        } else if (forn) {
+          const vuoti = Object.fromEntries(Object.entries({ ...dati, categoria }).filter(([k]) => !String(forn[k] || '').trim()));
+          if (Object.keys(vuoti).length) {
+            const agg = await TCFactory.saveSupplier(forn.id, vuoti);
+            this.fornitori = (this.fornitori || []).map(f => f.id === agg.id ? agg : f);
+            forn = agg;
+          }
+        }
+      } catch (e) { console.error('[ddt fornitore]', e); forn = forn?.id ? forn : null; }
       // Prezzi: aggiornati se il DDT non è più vecchio dell'ultimo prezzo; aumenti segnalati
       const sc = DtfFile.scorte(), prezzi = { ...(sc.prezzi || {}) }, aumenti = [], nuove = { ...sc };
       for (const r of righe) {

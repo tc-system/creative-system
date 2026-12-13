@@ -856,7 +856,8 @@ const TCFactory = {
   },
 
   // Fornitori dei prodotti (Prodotti → Fornitori)
-  SUPPLIER_FIELDS: ['nome','referente','email','telefono','sito','note'],
+  SUPPLIER_FIELDS: ['nome','referente','email','telefono','sito','note','categoria',
+    'ragione_sociale','piva','codice_fiscale','indirizzo','cap','citta','provincia','nazione','pec','sdi','iban'],
 
   getSuppliers() { return [...this._suppliers].sort((a, b) => a.nome.localeCompare(b.nome, 'it')); },
   getSupplier(id) { return this._suppliers.find(s => s.id === id) || null; },
