@@ -118,6 +118,7 @@ function renderScortePage() {
   const nRep = (rep) => typeof DtfFile !== 'undefined' ? DtfFile.daRiordinare(rep) : '';
   root.innerHTML = `
     <div class="glass-card list-shell">
+      <div class="scorte-testa">
       <div class="lav-boxes scorte-negozi" role="group" aria-label="Scorte">
         ${[['dtf', 'DTF'], ['ciucciamilcalzino', 'Calzini'], ['sub', 'Sublimazione'], ['bienjugado', 'Stampe'], ['gf', 'Grande formato']].map(([id, nome]) => {
           const rep = ['dtf', 'sub', 'gf'].includes(id);
@@ -128,6 +129,8 @@ function renderScortePage() {
             <span class="lav-box-nome">${nome}</span><span class="lav-box-n">${n}</span>
           </button>`;
         }).join('')}
+      </div>
+      ${typeof DtfAcq !== 'undefined' ? DtfAcq.barra() : ''}
       </div>
       ${corpo}
     </div>`;

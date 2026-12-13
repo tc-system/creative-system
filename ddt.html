@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#111111">
+  <title>Fotografa il DDT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400..900&display=swap">
+  <link rel="stylesheet" href="css/ddt-telefono.css?v=1">
+</head>
+<body>
+  <!-- Scorte → Carica DDT → QR: il telefono fotografa il DDT e lo manda alla funzione dtf-ddt (js/ddt-telefono.js) -->
+  <main class="tel" id="tel-root" aria-live="polite"></main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+  <script src="js/supabase-config.js?v=1"></script>
+  <script src="js/ddt-telefono.js?v=1"></script>
+</body>
+</html>
