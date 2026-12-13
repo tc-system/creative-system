@@ -238,7 +238,7 @@ le confermiamo che abbiamo aggiornato l''indirizzo di spedizione del suo ordine 
 
 Grazie e buona giornata,
 {negozio}', '[{"nome":"cliente","descrizione":"nome e cognome del cliente"},{"nome":"ordine","descrizione":"numero dell''ordine"},{"nome":"indirizzo","descrizione":"il nuovo indirizzo, come è ora su Shopify"},{"nome":"negozio","descrizione":"nome del negozio (firma)"}]'::jsonb),
-  ('ordine-non-trovato', 'risposte', 25, 'modello', 'Non troviamo il tuo ordine', 'Quando un cliente scrive di un suo ordine (stato, problema, modifica, reso) e il cervello non lo trova né con l''email né con nome, telefono, città o CAP: chiede numero d''ordine, nome e cognome nella stessa conversazione. Una volta ogni 7 giorni per cliente, solo in italiano. Quando il cliente risponde coi dati, la sua mail torna al cervello che trova l''ordine e risponde.', 'Al cliente, in risposta alla sua mail, firma del negozio', 'ordine-non-trovato', '', '{saluto}
+  ('ordine-non-trovato', 'risposte', 25, 'modello', 'Non troviamo il tuo ordine', 'Quando un cliente scrive di un suo ordine (stato, problema, modifica, reso) e il cervello non lo trova né con l''email né con nome, telefono, città o CAP: chiede numero d''ordine, nome e cognome nella stessa conversazione. Solo in italiano. Quando il cliente risponde coi dati, la sua mail torna al cervello che trova l''ordine e risponde; se riscrive senza dati parte «Non troviamo il tuo ordine: passa allo staff».', 'Al cliente, in risposta alla sua mail, firma del negozio', 'ordine-non-trovato', '', '{saluto}
 {se:tu}non troviamo l''ordine di cui ci scrivi: forse l''hai fatto con un''altra email o a un altro nome.
 {se:tu}Ci mandi il numero dell''ordine (lo trovi nella mail di conferma) e il nome e cognome con cui l''hai fatto? Appena ci rispondi lo controlliamo.
 {se:lei}non troviamo l''ordine di cui ci scrive: forse l''ha fatto con un''altra email o a un altro nome.
@@ -250,6 +250,21 @@ A presto,
 {se:tu}Ci mandi il numero dell''ordine (lo trovi nella mail di conferma) e il nome e cognome con cui l''hai fatto? Appena ci rispondi lo controlliamo.
 {se:lei}non troviamo l''ordine di cui ci scrive: forse l''ha fatto con un''altra email o a un altro nome.
 {se:lei}Ci può mandare il numero dell''ordine (lo trova nella mail di conferma) e il nome e cognome con cui l''ha fatto? Appena ci risponde lo controlliamo.
+
+A presto,
+{negozio}', '[{"nome":"saluto","descrizione":"«Ciao Nome,» se il cliente dà del tu, altrimenti «Buongiorno,»"},{"nome":"se:tu","descrizione":"riga col tu"},{"nome":"se:lei","descrizione":"riga col lei"},{"nome":"negozio","descrizione":"nome del negozio (firma)"}]'::jsonb),
+  ('ordine-non-trovato-staff', 'risposte', 26, 'modello', 'Non troviamo il tuo ordine: passa allo staff', 'Quando il cliente, dopo la mail «Non troviamo il tuo ordine», riscrive entro 7 giorni senza dare numero d''ordine o nome e cognome (l''ordine ancora non si trova): gli diciamo che senza quei dati non possiamo aiutarlo e che la mail passa a una persona dello staff. Il task resta aperto per lo staff; dopo questa non partono altre mail automatiche su quell''ordine.', 'Al cliente, in risposta alla sua mail, firma del negozio', 'ordine-non-trovato', '', '{saluto}
+{se:tu}senza il numero dell''ordine o il nome e cognome con cui l''hai fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarti da qui.
+{se:tu}La tua mail passa a una persona dello staff di {negozio}, che ti risponde appena possibile.
+{se:lei}senza il numero dell''ordine o il nome e cognome con cui l''ha fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarla da qui.
+{se:lei}La sua mail passa a una persona dello staff di {negozio}, che le risponde appena possibile.
+
+A presto,
+{negozio}', '', '{saluto}
+{se:tu}senza il numero dell''ordine o il nome e cognome con cui l''hai fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarti da qui.
+{se:tu}La tua mail passa a una persona dello staff di {negozio}, che ti risponde appena possibile.
+{se:lei}senza il numero dell''ordine o il nome e cognome con cui l''ha fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarla da qui.
+{se:lei}La sua mail passa a una persona dello staff di {negozio}, che le risponde appena possibile.
 
 A presto,
 {negozio}', '[{"nome":"saluto","descrizione":"«Ciao Nome,» se il cliente dà del tu, altrimenti «Buongiorno,»"},{"nome":"se:tu","descrizione":"riga col tu"},{"nome":"se:lei","descrizione":"riga col lei"},{"nome":"negozio","descrizione":"nome del negozio (firma)"}]'::jsonb),

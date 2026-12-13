@@ -571,9 +571,12 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
   return (recenti.count ?? 1) === 0 && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
 }
 
-// Ordine non trovato (nessun ordine suo): una sola mail per cliente ogni 7 giorni, solo in italiano, con la modalità
-// 'ordine-non-trovato' accesa. Il task si chiude: quando il cliente risponde coi dati, la sua mail diventa un task nuovo
-// e il cervello trova l'ordine.
+// Ordine non trovato (nessun ordine suo), solo in italiano, con la modalità 'ordine-non-trovato' accesa:
+//   • prima volta: gli chiediamo numero d'ordine, nome e cognome e il task si chiude (quando risponde coi dati la sua
+//     mail torna al cervello, che trova l'ordine);
+//   • se entro 7 giorni riscrive e l'ordine ancora non si trova (non ha dato i dati): gli diciamo che senza quei dati
+//     non possiamo aiutarlo e che la mail passa allo staff del negozio; il task resta aperto per una persona
+//     (Riccardo 2026-12-13). Dopo, niente altre mail automatiche: ci pensa la persona.
 async function chiediOrdine(db: SupabaseClient, casella: Row, mail: Row, a: Row, ordini: Row[], mittente: string, taskId: string) {
   if (!a.ordine_non_trovato || (a.lingua || 'it') !== 'it' || !mittente) return false;
   if (!['stato_ordine', 'problema_ordine', 'modifica_ordine', 'reso_cambio'].includes(a.categoria)) return false;
@@ -582,18 +585,31 @@ async function chiediOrdine(db: SupabaseClient, casella: Row, mail: Row, a: Row,
   if ((imp?.modo || 'prova') !== 'automatica') return false;
   const { data: sue } = await db.from('mail_messaggi').select('id').eq('direzione', 'in').ilike('da_email', mittente.replace(/([%_\\])/g, '\\$1'))
     .gte('ricevuto_at', new Date(Date.now() - 7 * 86_400_000).toISOString()).limit(50);
-  const { count } = (sue || []).length ? await db.from('tasks').select('id', { count: 'exact', head: true })
-    .eq('analisi->>richiesta_ordine', 'true').in('mail_id', (sue || []).map((m: Row) => m.id)) : { count: 0 };
-  if ((count ?? 1) > 0) return false;
+  const ids = (sue || []).map((m: Row) => m.id);
+  const [{ count }, { count: allo_staff }] = ids.length ? await Promise.all([
+    db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>richiesta_ordine', 'true').in('mail_id', ids),
+    db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>ordine_allo_staff', 'true').in('mail_id', ids),
+  ]) : [{ count: 0 }, { count: 0 }];
+  if ((allo_staff ?? 1) > 0) return false;
+  const seconda = (count ?? 0) > 0;
   const primaRiga = String(a.bozza || '').trim().split('\n')[0] || '';
   const lei = /^(buongiorno|buonasera|gentile|salve)\b/i.test(primaRiga);
   const nome = (primaRiga.match(/^(?:ciao|buongiorno|buonasera|gentile|salve)\s+([^,\n]{2,40}),/i) || [])[1] || '';
-  const testo = mailOriginale(await testiMail(db), 'ordine-non-trovato', {
+  const testo = mailOriginale(await testiMail(db), seconda ? 'ordine-non-trovato-staff' : 'ordine-non-trovato', {
     saluto: lei ? 'Buongiorno,' : nome ? `Ciao ${nome},` : 'Ciao,', tu: !lei, lei, negozio: casella.nome || '',
   }).testo;
   const { data: t } = await db.from('tasks').select('analisi').eq('id', taskId).maybeSingle();
   try {
     await inviaRisposta(db, casella, mail, testo);
+    if (seconda) {
+      // Resta aperto: lo prende una persona dello staff
+      await db.from('tasks').update({
+        risposta_inviata_at: new Date().toISOString(),
+        analisi: { ...(t?.analisi || {}), ordine_allo_staff: true, automatica: true,
+          note: `Ha riscritto senza numero d'ordine né nome dell'ordine: gli abbiamo detto che la mail passa allo staff. ${t?.analisi?.note || ''}`.trim() },
+      }).eq('id', taskId);
+      return false;   // il task resta aperto
+    }
     await db.from('tasks').update({
       stato: 'completato', motivo: 'Ordine non trovato: chiesti al cliente numero d\'ordine, nome e cognome',
       risposta_inviata_at: new Date().toISOString(), analisi: { ...(t?.analisi || {}), richiesta_ordine: true, automatica: true },

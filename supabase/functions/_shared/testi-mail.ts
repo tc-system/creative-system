@@ -198,6 +198,17 @@ Grazie,
 A presto,
 {negozio}`,
   },
+  'ordine-non-trovato-staff': {
+    oggetto: '',
+    testo: `{saluto}
+{se:tu}senza il numero dell'ordine o il nome e cognome con cui l'hai fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarti da qui.
+{se:tu}La tua mail passa a una persona dello staff di {negozio}, che ti risponde appena possibile.
+{se:lei}senza il numero dell'ordine o il nome e cognome con cui l'ha fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarla da qui.
+{se:lei}La sua mail passa a una persona dello staff di {negozio}, che le risponde appena possibile.
+
+A presto,
+{negozio}`,
+  },
   'disconoscimento-conferma': {
     oggetto: 'Il tuo ordine {ordine}',
     testo: `Ciao {nome},
