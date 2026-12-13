@@ -404,7 +404,8 @@ function renderDtfInterno() {
         </div>
       </div>`;
   };
-  const fisseHtml = !DtfState.tag && !q ? `<div class="dtf-fisse">${schedaFissa('negozio', 'Negozi')}${schedaFissa('ct', 'Conto terzi')}</div>` : '';
+  const apriBtn = (id, ico, nome, title) => `<button type="button" class="dtf-apri dtf-apri-${id}" onclick="DtfFile.scegli('${id}')" title="${title}">${ico}<span>${nome}</span></button>`;
+  const fisseHtml = !DtfState.tag && !q ? `<div class="dtf-fisse">${schedaFissa('negozio', 'Negozi')}${schedaFissa('ct', 'Conto terzi')}${apriBtn('report', Icons.grafico(20), 'Report', 'Metri stampati ogni mese')}${apriBtn('scorte', Icons.package(20), 'Scorte', 'Supporto, inchiostri e liquido di manutenzione')}</div>` : '';
   const cardOrdine = (o, i) => {
     const dl = TCFactory.getEffectiveDeadline(o);
     const prep = DtfPrep.get(o.id);
@@ -467,12 +468,6 @@ function renderDtfInterno() {
       <div class="dtf-cq-k ${senzaFile ? 'is-rosso' : ''}"><span>Senza DTF</span><strong>${senzaFile}</strong></div>
       <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="dtfOpenHistory()" title="Cartella 00-Stampato: file da ristampare">
         ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Stampati</span><span class="lav-box-archivio-n">${typeof DtfCartella !== 'undefined' && Array.isArray(DtfCartella.info()?.stampato) ? DtfCartella.info().stampato.length : printed.length}</span></span>
-      </button>
-      <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="DtfFile.scegli('report')" title="Metri stampati ogni mese">
-        ${Icons.grafico(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Report</span></span>
-      </button>
-      <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="DtfFile.scegli('scorte')" title="Supporto, inchiostri e liquido di manutenzione">
-        ${Icons.package(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Scorte</span></span>
       </button>
     </div>
     <div class="dtf-cq-stato">
