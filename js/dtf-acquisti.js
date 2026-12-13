@@ -112,19 +112,17 @@ const DtfAcq = {
 
   html() {
     if (!this.lista && Date.now() - this.at > 60000) setTimeout(() => this.carica());
-    const consigli = this.consigli();
     const s = this.lista ? this.spesa() : null;
     const righeSpesa = s ? [...DtfFile.MATERIALI.map(m => ({ id: m.id, nome: m.nome, colore: m.colore })), { id: '', nome: 'Altro (polvere, ricambi…)', colore: '#cbd5e1' }]
       .map(m => ({ ...m, ...(s.per[m.id] || { pezzi: 0, pezziAnno: 0, speso: 0, spesoAnno: 0 }) }))
       .filter(m => m.id || m.speso) : [];
     return `
       <section class="dff-acq-sez">
-        <div class="dff-acq-head"><h3>Consigli</h3>
-          <button type="button" class="btn btn-primary" onclick="DtfAcq.apri()">${Icons.paperclip(15)} Carica DDT</button></div>
-        <div class="dff-consigli">${consigli.map(c => `<p class="dff-consiglio is-${c.liv}">${c.testo}</p>`).join('')}</div>
-      </section>
-      <section class="dff-acq-sez">
-        <h3>Spese</h3>
+        <div class="dff-acq-head"><h3>Spese</h3>
+          <div class="dff-acq-tasti">
+            <button type="button" class="of-ai-btn dff-consigli-btn" onclick="DtfAcq.apriConsigli()" title="Cosa ordinare e quando, per risparmiare e non restare senza"><span class="of-ai-stella" aria-hidden="true">✦</span> Consigli</button>
+            <button type="button" class="btn btn-primary" onclick="DtfAcq.apri()">${Icons.paperclip(15)} Carica DDT</button>
+          </div></div>
         ${!s ? `<div class="empty-list">${this.errore ? `Spese non caricate: ${escapeHtml(this.errore)}` : 'Caricamento…'}</div>` : `
         <div class="dff-spesa-kpi">
           <div class="dtf-cq-k"><span>Speso nel ${s.anno}</span><strong>${this.eur(s.totAnno)}</strong></div>
@@ -164,6 +162,19 @@ const DtfAcq = {
       <div class="dff-acq-num"><small>Totale</small><b>${a.totale != null ? this.eur(a.totale) : '—'}</b></div>
       ${a.file_path ? `<button type="button" class="btn btn-secondary btn-sm" onclick="DtfAcq.apriFile('${a.id}')">Apri DDT</button>` : '<span></span>'}
     </article>`;
+  },
+
+  apriConsigli() {
+    const el = document.getElementById('dtf-ddt-modal');
+    if (!el) return;
+    el.innerHTML = `
+      <div class="modal" style="max-width:820px;" role="dialog" aria-modal="true" aria-labelledby="dtf-cons-title">
+        <div class="modal-header"><h2 id="dtf-cons-title"><span class="of-ai-stella" aria-hidden="true">✦</span> Consigli</h2>
+          <button class="btn-icon" onclick="closeModal('dtf-ddt-modal')" aria-label="Chiudi">${Icons.x()}</button></div>
+        <div class="modal-body"><div class="dff-consigli">${this.consigli().map(c => `<p class="dff-consiglio is-${c.liv}">${c.testo}</p>`).join('')}</div></div>
+      </div>`;
+    el.classList.add('active');
+    el.onclick = (e) => { if (e.target === el) closeModal('dtf-ddt-modal'); };
   },
 
   async apriFile(id) {

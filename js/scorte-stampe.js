@@ -22,7 +22,8 @@ const ScorteStampe = {
 
 // Negozi con le scorte delle stampe (le chip della coda SCORTE)
 // Ciucciami: articoli (calzini per taglia, polsini) scalati da tutti i siti e dagli ordini del gestionale/Kamon
-const SCORTE_NEGOZI = [{ id: 'bienjugado', label: 'Bienjugado' }, { id: 'ciucciamilcalzino', label: 'Ciucciami il Calzino' }];
+// Box in Scorte (2026-12-13): DTF (materiali), Calzini (Ciucciami il Calzino), Stampe (Bienjugado)
+const SCORTE_NEGOZI = [{ id: 'ciucciamilcalzino', label: 'Calzini' }, { id: 'bienjugado', label: 'Stampe' }];
 
 // Articoli (non stampe): calzini e polsini di Ciucciami, senza file. Le bandierine sono stampe "su richiesta".
 const scorteArticolo = (r) => r.regola === 'calzini' || r.regola === 'polsini';
@@ -101,9 +102,11 @@ function renderScorteStampe(negozio) {
 function renderScortePage() {
   const root = document.getElementById('scorte-page-root');
   if (!root) return;
-  if (!SCORTE_NEGOZI.some(x => x.id === ScorteStampe.negozio) && ScorteStampe.negozio !== 'dtf') ScorteStampe.negozio = null;
-  const neg = ScorteStampe.negozio || SCORTE_NEGOZI[0].id;
-  const dtfOn = neg === 'dtf' && typeof DtfFile !== 'undefined';
+  if (!SCORTE_NEGOZI.some(x => x.id === ScorteStampe.negozio)) ScorteStampe.negozio = null;
+  // Box aperto: 'dtf' (primo, si apre all'inizio) o un negozio; ScorteStampe.negozio resta il negozio caricato
+  if (ScorteStampe.vista == null) ScorteStampe.vista = typeof DtfFile !== 'undefined' ? 'dtf' : SCORTE_NEGOZI[0].id;
+  const dtfOn = ScorteStampe.vista === 'dtf' && typeof DtfFile !== 'undefined';
+  const neg = dtfOn ? 'dtf' : ScorteStampe.vista;
   if (dtfOn && document.activeElement?.closest?.('#scorte-dtf-root') && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
   // Il numero sul box sta tra le cifre che si stanno scrivendo: non si ridisegna sotto le mani
   if (document.activeElement?.closest?.('#scorte-root input[type="text"], #scorte-root input[type="number"]')) return;
@@ -113,26 +116,24 @@ function renderScortePage() {
   const nDtf = typeof DtfFile !== 'undefined' ? DtfFile.daRiordinare() : '';
   root.innerHTML = `
     <div class="glass-card list-shell">
-      <div class="lav-boxes scorte-negozi" role="group" aria-label="Negozio">
+      <div class="lav-boxes scorte-negozi" role="group" aria-label="Scorte">
+        ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box lav-box-riga ${dtfOn ? 'active' : ''}" aria-pressed="${dtfOn}" onclick="scorteScegliNegozio('dtf')" title="Materiali DTF da ordinare subito">
+            <span class="lav-box-nome">DTF</span><span class="lav-box-n">${nDtf}</span>
+          </button>` : ''}
         ${SCORTE_NEGOZI.map(x => {
           const on = x.id === neg, n = ScorteStampe.contate || ScorteStampe.stampe ? scorteSottoSoglia(x.id) : 0;
-          return `<button type="button" class="lav-box ${on ? 'active' : ''}" aria-pressed="${on}" onclick="scorteScegliNegozio('${x.id}')">
-            <span class="lav-box-sotto">Sotto soglia</span>
-            <span class="lav-box-nome">${escapeHtml(x.label)}</span>
-            <span class="lav-box-n">${n}</span>
+          return `<button type="button" class="lav-box lav-box-riga ${on ? 'active' : ''}" aria-pressed="${on}" onclick="scorteScegliNegozio('${x.id}')" title="Sotto soglia">
+            <span class="lav-box-nome">${escapeHtml(x.label)}</span><span class="lav-box-n">${n}</span>
           </button>`;
         }).join('')}
-        ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box ${dtfOn ? 'active' : ''}" aria-pressed="${dtfOn}" onclick="scorteScegliNegozio('dtf')">
-            <span class="lav-box-sotto">Da ordinare</span>
-            <span class="lav-box-nome">Materiali DTF</span>
-            <span class="lav-box-n">${nDtf}</span>
-          </button>` : ''}
       </div>
       ${corpo}
     </div>`;
 }
 function scorteScegliNegozio(id) {
-  if (ScorteStampe.negozio === id) return;
+  if (ScorteStampe.vista === id) return;
+  ScorteStampe.vista = id;
+  if (id === 'dtf' || ScorteStampe.negozio === id) { renderScortePage(); return; }
   ScorteStampe.negozio = id;
   ScorteStampe.stampe = null;
   ScorteStampe.cerca = '';
