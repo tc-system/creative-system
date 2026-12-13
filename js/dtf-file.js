@@ -201,16 +201,18 @@ const DtfFile = {
   ],
   scorte() { return TCFactory._settings?.dtf_materiali || {}; },
 
-  // ── Previsione: impara dallo storico quanto si consuma ogni metro stampato ──
-  // Consumo = cali registrati qui (scalare di 1 quando si finisce un rotolo o un flacone); i rialzi sono riordini.
-  // Unità per metro = consumi dal primo cambio registrato ÷ metri stampati nello stesso periodo (Report).
-  // Ritmo = metri stampati negli ultimi 30 giorni. Coda = metri dei DTF caricati da stampare.
-  // Riordino: quando restano i giorni dell'attesa del fornitore (7 di partenza).
+  // ── Previsione (2026-12-13) ──
+  // Ritmo = metri stampati dal 9 ottobre 2026 (Report) ÷ giorni lavorativi passati (sabato, domenica e festivi esclusi).
+  // Consumo per metro = 1 ÷ resa del prodotto (1 pezzo = N metri, da correggere nella scheda); quando ci sono
+  // abbastanza cali registrati (scalare di 1 a ogni pezzo finito) si usa quello imparato dallo storico.
+  // Riordino: 7 giorni lavorativi prima della fine (attesa del fornitore).
   ATTESA_GIORNI: 7,
+  DAL: '2026-10-09',
+  RESE: { rotoli: 100, bianco: 120, ciano: 250, giallo: 250, magenta: 250, nero: 250, manutenzione: 500 },   // stime di partenza
   storico: null, storicoAt: 0,
   async caricaStorico() {
     this.storicoAt = Date.now();
-    const dal = localISODate(new Date(Date.now() - 365 * 864e5));
+    const dal = this.DAL;
     const [log, giorni] = await Promise.all([
       supabaseClient.from('dtf_materiali_log').select('at, materiale, quantita, delta').gte('at', dal).order('at').limit(1000),
       supabaseClient.rpc('tc_dtf_metri_giorni', { p_dal: dal }),
@@ -219,52 +221,77 @@ const DtfFile = {
     this.storico = { log: log.data || [], giorni: giorni.data || [] };
     if (this.parte === 'scorte') this.ridisegna();
   },
+  _lav(iso) {
+    if (typeof ctrlLavorativo === 'function') return ctrlLavorativo(iso);
+    const dow = new Date(iso + 'T12:00:00Z').getUTCDay(); return dow !== 0 && dow !== 6;
+  },
+  _piuLavorativi(n) {   // data dopo n giorni lavorativi da oggi
+    const d = new Date(localISODate(new Date()) + 'T12:00:00Z');
+    let k = 0;
+    while (k < n && k < 2000) { d.setUTCDate(d.getUTCDate() + 1); if (this._lav(d.toISOString().slice(0, 10))) k++; }
+    return d;
+  },
+  ritmo() {   // metri per giorno lavorativo
+    if (!this.storico) return null;
+    const oggi = localISODate(new Date());
+    const metri = this.storico.giorni.reduce((t, g) => t + (g.giorno >= this.DAL && g.giorno <= oggi ? Number(g.metri) || 0 : 0), 0);
+    let lav = 0;
+    for (let d = new Date(this.DAL + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= oggi; d.setUTCDate(d.getUTCDate() + 1)) if (this._lav(d.toISOString().slice(0, 10))) lav++;
+    return { metri, lav, perGiorno: lav ? metri / lav : 0 };
+  },
   metriCoda() {
     if (typeof dtfCoda !== 'function') return 0;
     return dtfCoda().reduce((t, x) => t + (x.kind === 'order' ? dtfOrderStats(x.o).metri : Number(x.c?.metri) || 0), 0);
   },
+  resa(id) { return Number(this.scorte().rese?.[id]) || this.RESE[id] || 100; },
   previsione(id, qty) {
-    if (!this.storico) return null;
-    const oggi = localISODate(new Date());
-    const log = this.storico.log.filter(r => r.materiale === id);
-    const metriDal = (d) => this.storico.giorni.reduce((t, g) => t + (g.giorno >= d && g.giorno <= oggi ? Number(g.metri) || 0 : 0), 0);
-    const ritmo = metriDal(localISODate(new Date(Date.now() - 30 * 864e5))) / 30;   // metri al giorno
+    const r = this.ritmo();
+    if (!r) return null;
+    // Imparato: cali registrati ÷ metri stampati da quando si registra (almeno 15 giorni e 50 m)
+    const log = this.storico.log.filter(x => x.materiale === id);
+    const usati = log.reduce((t, x) => t + (x.delta < 0 ? -x.delta : 0), 0);
+    const primo = log[0]?.at && localISODate(new Date(log[0].at));
+    const metriDa = primo ? this.storico.giorni.reduce((t, g) => t + (g.giorno >= primo ? Number(g.metri) || 0 : 0), 0) : 0;
+    const imparato = usati > 0 && metriDa >= 50 && (Date.now() - new Date(log[0].at).getTime()) / 864e5 >= 15;
+    const perMetro = imparato ? usati / metriDa : 1 / this.resa(id);
+    const perGiorno = r.perGiorno * perMetro;
     const coda = this.metriCoda();
-    const usati = log.reduce((t, r) => t + (r.delta < 0 ? -r.delta : 0), 0);
-    const primo = log[0]?.at;
-    const giorni = primo ? (Date.now() - new Date(primo).getTime()) / 864e5 : 0;
-    const metri = primo ? metriDal(localISODate(new Date(primo))) : 0;
-    const base = { ritmo, coda };
-    if (!primo || !usati || giorni < 7 || metri < 10) {
-      return { ...base, impara: true, motivo: !primo ? 'nessun cambio registrato' : !usati ? 'nessun consumo registrato' : giorni < 7 ? `storico di ${Math.floor(giorni)} giorni su 7` : 'pochi metri stampati' };
-    }
-    const perMetro = usati / metri;
-    const perGiorno = ritmo * perMetro;
-    const durata = perGiorno > 0 ? qty / perGiorno : Infinity;
-    const fine = Number.isFinite(durata) ? new Date(Date.now() + durata * 864e5) : null;
-    const riordino = Number.isFinite(durata) ? new Date(Date.now() + Math.max(0, durata - this.ATTESA_GIORNI) * 864e5) : null;
-    return { ...base, perMetro, perCoda: coda * perMetro, durata, fine, riordino,
+    const durata = perGiorno > 0 ? qty / perGiorno : Infinity;   // giorni lavorativi
+    return { imparato, perMetro, perGiorno, coda, perCoda: coda * perMetro, durata,
+      fine: Number.isFinite(durata) ? this._piuLavorativi(Math.floor(durata)) : null,
+      riordino: Number.isFinite(durata) ? this._piuLavorativi(Math.max(0, Math.floor(durata) - this.ATTESA_GIORNI)) : null,
       subito: qty <= coda * perMetro || durata <= this.ATTESA_GIORNI };
   },
   _num(n, d = 1) { return (Number(n) || 0).toLocaleString('it-IT', { maximumFractionDigits: d }); },
   _prev(id, qty) {
     const p = this.previsione(id, qty);
-    if (!p) return '<div class="dff-prev"><span>Calcolo la previsione…</span></div>';
+    if (!p) return '<div class="dff-prev"><span>Calcolo…</span></div>';
     const data = (d) => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
-    if (p.impara) return `<div class="dff-prev is-impara">
-        <span><b>Sto imparando</b> (${p.motivo}): scala di 1 quando finisci un pezzo, aggiungi quando arriva il riordino.</span>
-        <span>Da stampare ora: ${this._num(p.coda)} m · ritmo ${this._num(p.ritmo)} m al giorno</span></div>`;
     return `<div class="dff-prev ${p.subito ? 'is-subito' : ''}">
-        <span>Consumo: <b>${this._num(p.perMetro * 100, 2)}</b> ogni 100 m</span>
-        <span>DTF da stampare (${this._num(p.coda)} m): <b>${this._num(p.perCoda, 2)}</b></span>
-        <span>${p.fine ? `Finisce verso il <b>${data(p.fine)}</b>` : 'Nessun consumo al ritmo attuale'}</span>
-        <strong class="dff-prev-riordino">${p.subito ? 'Riordina subito' : p.riordino ? `Riordina entro il ${data(p.riordino)}` : 'Riordino non necessario per ora'}</strong>
+        <span>Al giorno: <b>${this._num(p.perGiorno, 2)}</b></span>
+        <span>Coda: <b>${this._num(p.perCoda, 2)}</b></span>
+        <span>${p.fine ? `Finisce: <b>${data(p.fine)}</b>` : 'Non si consuma'}</span>
+        <strong class="dff-prev-riordino">${p.subito ? 'Riordina subito' : p.riordino ? `Riordina entro il ${data(p.riordino)}` : ''}</strong>
+        <label class="dff-resa" title="${p.imparato ? 'Consumo imparato dai cali registrati' : 'Quanti metri si stampano con un pezzo: stima da correggere'}">
+          ${p.imparato ? `<span>imparato: 1 pz ≈ ${this._num(1 / p.perMetro, 0)} m</span>` : `<span>1 pz =</span><input type="number" min="1" step="1" inputmode="numeric" value="${this.resa(id)}"
+            onchange="DtfFile.salvaResa('${id}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" aria-label="Metri per pezzo"><span>m</span>`}
+        </label>
       </div>`;
+  },
+  async salvaResa(id, v) {
+    const n = Math.round(Number(String(v).replace(',', '.')));
+    if (!(n > 0)) { showToast('Scrivi i metri per pezzo', 'error'); return; }
+    try { await TCFactory.setSetting('dtf_materiali', { ...this.scorte(), rese: { ...(this.scorte().rese || {}), [id]: n } }); }
+    catch (e) { console.error('[dtf scorte]', e); showToast('Non salvato: riprova', 'error'); }
+    if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur();
+    this.ridisegna();
   },
   _scorte() {
     const q = this.scorte();
     if (Date.now() - this.storicoAt > 5 * 60 * 1000) setTimeout(() => this.caricaStorico());
-    return `<div class="dff-scorte">${this.MATERIALI.map(m => {
+    const r = this.ritmo();
+    const nota = r ? `<p class="dff-nota">Ritmo: <b>${this._num(r.perGiorno)} m</b> per giorno lavorativo (${this._num(r.metri, 0)} m in ${r.lav} giorni lavorativi dal 9 ottobre 2026) · Coda: ${this._num(this.metriCoda())} m da stampare · Riordino ${this.ATTESA_GIORNI} giorni lavorativi prima della fine · «1 pz = m» è una stima da correggere; quando registrate i pezzi finiti il consumo si impara da solo.</p>` : '';
+    return `${nota}<div class="dff-scorte">${this.MATERIALI.map(m => {
       const n = Number(q[m.id]) || 0;
       return `
       <div class="dff-scorta" style="--mat:${m.colore}">
