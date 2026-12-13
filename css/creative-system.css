@@ -1032,7 +1032,7 @@ html.dark .evas-trk.has { color: #4ADE80; }
 .orc-payment { flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 10px !important; }
 .pay-tasti { display: flex; gap: 4px; }
 .pay-tasti .stage-pill { font-size: 0.85rem !important; padding: 5px 9px !important; }
-.pay-euro { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 40px; padding: 6px 12px; border: none; border-radius: 12px; corner-shape: squircle;
+.pay-euro { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; width: 132px; flex: 0 0 132px; padding: 6px 8px; border: none; border-radius: 12px; corner-shape: squircle;
   font-family: inherit; font-size: 1rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer;
   color: var(--text-muted); background: var(--bg-tertiary, #eef0f6); box-shadow: 0 2px 5px -2px rgba(15, 23, 42, 0.25); transition: transform .1s, filter .1s; }
 .pay-euro:hover { filter: brightness(0.96); }
@@ -1041,7 +1041,7 @@ html.dark .evas-trk.has { color: #4ADE80; }
 .pay-euro.pagato { color: #15803d; background: color-mix(in srgb, #22c55e 14%, var(--bg-card)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #22c55e 55%, transparent), 0 2px 5px -2px rgba(15, 23, 42, 0.2); }
 html.dark .pay-euro.da-pagare { color: #f87171; }
 html.dark .pay-euro.pagato { color: #4ade80; }
-.pay-euro.pay-manca { font-size: 1rem; padding: 6px 12px; border-radius: 12px; color: var(--text-muted); background: var(--bg-card); box-shadow: inset 0 0 0 2px #EF4444; }
+.pay-euro.pay-manca { font-size: 1rem; padding: 6px 8px; border-radius: 12px; color: var(--text-muted); background: var(--bg-card); box-shadow: inset 0 0 0 2px #EF4444; }
 .pay-importo { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
 .pay-cifra { font-size: 0.92rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pay-data { font-size: 0.68rem; font-weight: 700; color: #15803D; }
