@@ -142,44 +142,51 @@ const DtfFile = {
   },
   _m(n) { return `${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`; },
   mese: null,   // mese scelto nel Report ('AAAA-MM'), null = quello in corso
+  INIZIO: '2026-10',   // dal 9 ottobre 2026 il gestionale registra i DTF degli ordini stampati (sql/dtf-report-dal.sql)
   sceltaMese(m) { this.mese = m; this.ridisegna(); },
+  sceltaAnno(a) {
+    const oggi = localISODate(new Date()).slice(0, 7);
+    const m = `${a}-${(this.mese || oggi).slice(5)}`;
+    this.mese = m < this.INIZIO ? this.INIZIO : m > oggi ? oggi : m;
+    this.ridisegna();
+  },
   _report() {
     if (this.reportErr) return `<div class="empty-list">Report non disponibile: ${escapeHtml(this.reportErr)}</div>`;
     if (!this.report) return '<div class="empty-list">Caricamento…</div>';
     const voci = [['ordini', 'Ordini'], ['negozi', 'Negozi'], ['terzi', 'Conto terzi'], ['cartelle', 'Senza ordine'], ['ristampe', 'Ristampe']];
     const somma = (rows, k) => rows.reduce((t, r) => t + (Number(r[k]) || 0), 0);
     const oggi = localISODate(new Date()).slice(0, 7);
-    const primo = this.report.length ? this.report[this.report.length - 1].mese : oggi;
-    // Tutti i mesi dal primo con dati a oggi (anche quelli a zero)
-    const mesi = [];
-    for (let d = new Date(oggi + '-01T00:00:00'); localISODate(d).slice(0, 7) >= primo; d.setMonth(d.getMonth() - 1)) mesi.push(localISODate(d).slice(0, 7));
-    const sel = mesi.includes(this.mese) ? this.mese : oggi;
+    const sel = this.mese && this.mese >= this.INIZIO && this.mese <= oggi ? this.mese : oggi;
+    const anno = +sel.slice(0, 4), primoAnno = +this.INIZIO.slice(0, 4), ultimoAnno = +oggi.slice(0, 4);
     const dati = (m) => this.report.find(r => r.mese === m) || { mese: m };
-    const nomeMese = (m, anno = true) => { const s = new Date(m + '-01T00:00:00').toLocaleDateString('it-IT', anno ? { month: 'long', year: 'numeric' } : { month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
-    const i = mesi.indexOf(sel), r = dati(sel);
-    const anno = sel.slice(0, 4), righeAnno = this.report.filter(x => x.mese.startsWith(anno));
-    const anni = [...new Set(mesi.map(m => m.slice(0, 4)))];
+    const nomeMese = (m, lungo = true) => { const s = new Date(m + '-15T12:00:00').toLocaleDateString('it-IT', { month: lungo ? 'long' : 'short' }); return s[0].toUpperCase() + s.slice(1).replace('.', ''); };
+    const r = dati(sel), righeAnno = this.report.filter(x => x.mese.startsWith(String(anno)));
     const js = (x) => escapeHtml(JSON.stringify(x));
+    const mesi = Array.from({ length: 12 }, (_, k) => `${anno}-${String(k + 1).padStart(2, '0')}`);
     return `
-      <div class="dff-rep-nav">
-        <button type="button" class="dff-scorta-btn" ${i < mesi.length - 1 ? `onclick="DtfFile.sceltaMese(${js(mesi[i + 1])})"` : 'disabled'} aria-label="Mese prima">‹</button>
-        <h3>${nomeMese(sel)}</h3>
-        <button type="button" class="dff-scorta-btn" ${i > 0 ? `onclick="DtfFile.sceltaMese(${js(mesi[i - 1])})"` : 'disabled'} aria-label="Mese dopo">›</button>
-      </div>
-      <div class="dff-rep-mesi" role="group" aria-label="Scegli il mese">
-        ${anni.map(a => `<div class="dff-rep-anno-mesi"><b>${a}</b>${mesi.filter(m => m.startsWith(a)).reverse().map(m => `
-          <button type="button" class="dff-rep-mese-btn ${m === sel ? 'active' : ''}" aria-pressed="${m === sel}" onclick="DtfFile.sceltaMese(${js(m)})">
-            ${nomeMese(m, false).slice(0, 3)}<small>${Math.round(Number(dati(m).totale) || 0)} m</small></button>`).join('')}</div>`).join('')}
+      <div class="dff-rep-barra">
+        <div class="dff-rep-anno-btn" role="group" aria-label="Anno">
+          <button type="button" ${anno > primoAnno ? `onclick="DtfFile.sceltaAnno(${anno - 1})"` : 'disabled'} aria-label="Anno prima">‹</button>
+          <strong>${anno}</strong>
+          <button type="button" ${anno < ultimoAnno ? `onclick="DtfFile.sceltaAnno(${anno + 1})"` : 'disabled'} aria-label="Anno dopo">›</button>
+        </div>
+        <div class="dff-rep-mesi" role="group" aria-label="Mese">
+          ${mesi.map(m => {
+            const fuori = m < this.INIZIO || m > oggi;
+            return `<button type="button" class="dff-rep-mese-btn ${m === sel ? 'active' : ''}" aria-pressed="${m === sel}" ${fuori ? 'disabled' : `onclick="DtfFile.sceltaMese(${js(m)})"`}>
+              ${nomeMese(m, false)}<small>${fuori ? '—' : `${Math.round(Number(dati(m).totale) || 0)} m`}</small></button>`;
+          }).join('')}
+        </div>
       </div>
       <div class="dff-rep-kpi">
         ${voci.map(([k, n]) => `<div class="dtf-cq-k"><span>${n}</span><strong>${this._m(r[k])}</strong></div>`).join('')}
-        <div class="dtf-cq-k dff-rep-k-tot"><span>Totale ${nomeMese(sel, false).toLowerCase()}</span><strong>${this._m(r.totale)}</strong></div>
+        <div class="dtf-cq-k dff-rep-k-tot"><span>Totale ${nomeMese(sel).toLowerCase()} ${anno}</span><strong>${this._m(r.totale)}</strong></div>
       </div>
       <div class="dff-rep-kpi dff-rep-kpi-2">
         <div class="dtf-cq-k"><span>Totale ${anno}</span><strong>${this._m(somma(righeAnno, 'totale'))}</strong></div>
-        <div class="dtf-cq-k"><span>Totale stampato</span><strong>${this._m(somma(this.report, 'totale'))}</strong><small>da ${nomeMese(primo).toLowerCase()}</small></div>
+        <div class="dtf-cq-k"><span>Totale stampato</span><strong>${this._m(somma(this.report, 'totale'))}</strong><small>dal 9 ottobre 2026</small></div>
       </div>
-      <p class="dff-nota">Ordini: metri dei file DTF nel giorno in cui sono segnati stampati · Conto terzi: calendario del conto terzi · Negozi, cartelle senza ordine e ristampe: registrati dal 13 dicembre 2026 (le ristampe quando il file va in Ristampare).</p>`;
+      <p class="dff-nota">Si conta dal 9 ottobre 2026, quando il gestionale ha iniziato a registrare i file DTF degli ordini stampati (ottobre quindi è parziale). Ordini: metri dei file DTF nel giorno in cui sono segnati stampati · Conto terzi: calendario del conto terzi · Negozi, cartelle senza ordine e ristampe: dal 13 dicembre 2026.</p>`;
   },
 
   // ── Scorte dei materiali DTF ──
