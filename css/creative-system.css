@@ -783,16 +783,16 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
    Interne ed Esterne in due gruppi col bordo colorato e la scritta sopra, una sola per gruppo ── */
 .lav-boxes.ord-lav { align-items: stretch; flex-wrap: nowrap; }
 .ord-lav > .lav-box-tutti { flex: 0 0 auto; min-width: 118px; }
-.lav-gruppo { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border-radius: 22px; corner-shape: squircle;
+.lav-gruppo { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: row; align-items: stretch; gap: 6px; padding: 8px 8px 8px 4px; border-radius: 22px; corner-shape: squircle;
   background: color-mix(in srgb, var(--g) 7%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--g) 45%, transparent); }
 .lav-gruppo-interne { --g: #3b82f6; }
 .lav-gruppo-esterne { --g: #f59e0b; }
-.lav-gruppo-nome { padding: 0 6px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 80%, #000); }
+.lav-gruppo-nome { flex: none; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; padding: 0 2px; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 80%, #000); }
 html.dark .lav-gruppo-nome { color: color-mix(in srgb, var(--g) 70%, #fff); }
 .lav-gruppo-boxes { flex: 1; display: flex; gap: 8px; min-width: 0; }
 .lav-gruppo-boxes > .lav-box { flex: 1 1 auto; min-width: min-content; }
 @media (max-width: 1500px) {
-  .lav-gruppo-boxes { gap: 6px; } .lav-gruppo { padding: 5px 6px 6px; }
+  .lav-gruppo-boxes { gap: 6px; } .lav-gruppo { padding: 6px 6px 6px 3px; }
   .lav-box.lav-box-riga { padding: 8px 10px; gap: 6px; } .lav-box-riga .lav-box-n { font-size: 1.4rem; }
 }
 .lav-box.lav-box-riga { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 10px 14px; }
