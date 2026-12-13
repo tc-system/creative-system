@@ -839,8 +839,7 @@ function renderDtfTerzi() {
   if (!root) return;
 
   if (DtfState.error) {
-    root.innerHTML = `<div class="dtf-box-head"><div><h2>DTF Conto terzi</h2></div></div>
-      <div class="empty-list">Impossibile caricare i dati DTF: ${escapeHtml(DtfState.error)}</div>`;
+    root.innerHTML = `<div class="empty-list">Impossibile caricare i dati DTF: ${escapeHtml(DtfState.error)}</div>`;
     return;
   }
 
@@ -848,7 +847,6 @@ function renderDtfTerzi() {
   const searching = DtfState.qTerzi.trim().length > 0;
   const head = `
     <div class="dtf-box-head">
-      <div><h2>DTF Conto terzi</h2><p id="dtf-save-status">${dtfSaveStatus()}</p></div>
       ${dtfSearchBox('dtf-q-terzi', DtfState.qTerzi, 'Cerca file o cliente, in tutti i mesi…', 'dtfSearchTerzi(this.value)')}
       ${c && !searching ? `<div class="dtf-client-actions">
         <button type="button" class="btn btn-secondary btn-sm" onclick="dtfCopyLink('${c.id}')" title="Copia il link di sola lettura per il cliente">${Icons.link(14)} Link cliente</button>
@@ -1584,7 +1582,7 @@ async function openDtfPage() {
   renderDtfInterno();
   if (section === 'interno' && typeof DtfCartella !== 'undefined' && !DtfCartella._avviata) DtfCartella.avvia();
   if (!DtfState.loaded) document.getElementById('dtf-terzi-root').innerHTML =
-    '<div class="dtf-box-head"><div><h2>DTF Conto terzi</h2></div></div><div class="empty-list">Caricamento…</div>';
+    '<div class="empty-list">Caricamento…</div>';
 
   try {
     await dtfLoadClients();
