@@ -4508,6 +4508,7 @@ const REGOLE_SEZIONI = [
   { id: 'cambi', label: 'Cambi', voci: [['possibile', 'Si può cambiare?'], ['come', 'Come funziona']] },
   { id: 'rimborsi', label: 'Rimborsi', voci: [['tempi', 'Tempi'], ['metodo', 'Metodo'], ['trattenute', 'Trattenute']] },
   { id: 'ordini', label: 'Ordini', voci: [['modifiche', 'Modifiche e annullamenti'], ['danni', 'Prodotto danneggiato o sbagliato'], ['minimo', 'Quantità minima'], ['personalizzati', 'Prodotti personalizzati']] },
+  { id: 'prodotti', label: 'Prodotti e domande frequenti', voci: [['taglie_calzini', 'Taglie dei calzini'], ['taglie_tshirt', 'Taglie delle t-shirt'], ['personalizzazione', 'Come funziona la personalizzazione'], ['regalo', 'Confezione regalo e pacco senza prezzi'], ['pagamenti', 'Metodi di pagamento'], ['cura', 'Lavaggio e cura'], ['aziende', 'Aziende, squadre ed eventi'], ['rivenditori', 'Negozi che vogliono rivendere']] },
   { id: 'assistenza', label: 'Assistenza', voci: [['orari', 'Orari'], ['firma', 'Firma delle mail'], ['tono', 'Tono delle risposte']] },
 ];
 
@@ -5261,6 +5262,14 @@ const AUTOMAZIONI = {
   'correggi-mail': { nome: 'Mail col dominio sbagliato', quando: 'Ogni 5 minuti, ordini degli ultimi 45 giorni', modo: true, modi: [
     ['automatica', 'Automatica', 'Corregge su Shopify le mail col dominio scritto male (es. iclou.com → icloud.com)'],
     ['spenta', 'Spenta', 'Nessuna correzione']] },
+  'ordine-non-trovato': { nome: 'Mail «non troviamo il tuo ordine»', quando: 'Quando arriva la mail, se il cervello non trova l\'ordine del cliente', modo: true, modi: [
+    ['prova', 'Prova', 'La mail non parte: resta il task con la bozza di Claude'],
+    ['automatica', 'Automatica', 'Chiede da sola numero d\'ordine, nome e cognome (una volta ogni 7 giorni per cliente, solo in italiano)'],
+    ['spenta', 'Spenta', 'Niente mail']] },
+  'cambio-articolo': { nome: 'Cambio di taglia o colore', quando: 'Ogni giro del cervello (5 minuti), quando un cliente lo chiede per mail', modo: true, modi: [
+    ['prova', 'Prova', 'Non cambia niente: scrive nel task cosa avrebbe fatto'],
+    ['automatica', 'Automatica', 'Cambia la variante su Shopify (ordine non stampato, articolo non personalizzato, stesso prezzo, disponibile) e manda la risposta'],
+    ['spenta', 'Spenta', 'Il cambio lo fa sempre una persona']] },
 };
 const AUTOMAZIONE_MODI = [['prova', 'Prova', 'La mail la manda una persona, col clic sull\'etichetta rossa nella scheda Shop'],
   ['automatica', 'Automatica', 'La mail parte da sola'], ['spenta', 'Spenta', 'Niente mail, niente task']];

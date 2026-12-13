@@ -189,6 +189,17 @@ Grazie,
 {se:lei}l'ordine è in viaggio, può seguire la spedizione qua: {tracking}
 {link}`,
   },
+  'ordine-non-trovato': {
+    oggetto: '',
+    testo: `{saluto}
+{se:tu}non troviamo l'ordine di cui ci scrivi: forse l'hai fatto con un'altra email o a un altro nome.
+{se:tu}Ci mandi il numero dell'ordine (lo trovi nella mail di conferma) e il nome e cognome con cui l'hai fatto? Appena ci rispondi lo controlliamo.
+{se:lei}non troviamo l'ordine di cui ci scrive: forse l'ha fatto con un'altra email o a un altro nome.
+{se:lei}Ci può mandare il numero dell'ordine (lo trova nella mail di conferma) e il nome e cognome con cui l'ha fatto? Appena ci risponde lo controlliamo.
+
+A presto,
+{negozio}`,
+  },
   'disconoscimento-conferma': {
     oggetto: 'Il tuo ordine {ordine}',
     testo: `Ciao {nome},

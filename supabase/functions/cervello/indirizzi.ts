@@ -37,18 +37,26 @@ export function indirizzoCompleto(n: Row, paeseOrdine: string) {
   const paese = (n.paese || '').toUpperCase();
   if (!haCivico(n.via) || !(n.citta || '').trim() || !(n.cap || '').trim()) return false;
   if (!paese || paese !== (paeseOrdine || '').toUpperCase()) return false;
-  return paese !== 'IT' || (/^\d{5}$/.test(n.cap.trim()) && /^[A-Za-z]{2}$/.test((n.provincia || '').trim()));
+  return paese !== 'IT' || (/^\d{5}$/.test(n.cap.trim()) && (/^[A-Za-z]{2}$/.test((n.provincia || '').trim()) || !!n.provincia_ordine));
 }
+
+const normCitta = (c: unknown) => String(c ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+// Stesso paese: CAP e città uguali a quelli dell'ordine (si completa o corregge la via, la destinazione non cambia)
+const stessaZona = (n: Row, o: Row) => !!n.dal_ordine
+  || (String(n.cap || '').trim() === String(o.cap || '').trim() && normCitta(n.citta) === normCitta(o.citta) && !!normCitta(o.citta));
 
 // Campi da aggiungere all'analisi se il cambio può partire da solo; null se resta a una persona
 export function indirizzoDaMail(a: Row, mail: Row, mittente: string, ordini: Row[]): Row | null {
   if (a.categoria !== 'modifica_ordine' || a.modifica !== 'indirizzo' || (a.dubbi || '').trim()) return null;
-  if (daModuloContatti(mail) || !mittenteVerificato(mail.autenticazione, mittente)) return null;
+  if (daModuloContatti(mail)) return null;
   const cercato = senzaCancelletto(a.ordine_modifica);
   const trovati = ordini.filter(o => senzaCancelletto(o.numero) === cercato);
   if (!cercato || trovati.length !== 1 || (trovati[0].email || '').toLowerCase() !== mittente) return null;
   const n = completaDaOrdine(a.nuovo_indirizzo || {}, trovati[0].indirizzo || {});
   if (!n) return null;
+  // Senza la verifica del server (Aruba a volte non la scrive) si accetta solo il cambio nello stesso paese:
+  // mandare il pacco altrove resta a una persona
+  if (!mittenteVerificato(mail.autenticazione, mittente) && !stessaZona(n, trovati[0].indirizzo || {})) return null;
   const tel = String(a.memoria?.telefono || '').replace(/[^\d+]/g, '');
   return {
     indirizzo_stato: 'da_applicare',
@@ -61,6 +69,13 @@ export function indirizzoDaMail(a: Row, mail: Row, mittente: string, ordini: Row
 // CAP, città, provincia e paese restano quelli dell'ordine, presi da Shopify al momento del cambio.
 // Con CAP o città scritti, l'indirizzo dev'essere completo come sempre.
 export function completaDaOrdine(dato: Row, ordine: Row): Row | null {
+  // Città dell'ordine senza CAP: il CAP è quello dell'ordine. Paese e provincia mancanti, con lo stesso CAP: quelli dell'ordine
+  const stessaCitta = !!normCitta(dato.citta) && normCitta(dato.citta) === normCitta(ordine.citta);
+  dato = { ...dato };
+  if (!(dato.cap || '').trim() && stessaCitta && (ordine.cap || '').trim()) dato.cap = ordine.cap;
+  const stessoCap = !!(dato.cap || '').trim() && String(dato.cap).trim() === String(ordine.cap || '').trim();
+  if (!(dato.paese || '').trim() && (stessoCap || stessaCitta)) dato.paese = ordine.paese;
+  if (!(dato.provincia || '').trim() && stessoCap) dato.provincia_ordine = true;
   const soloVia = haCivico(dato.via) && !(dato.cap || '').trim() && !(dato.citta || '').trim();
   if (!soloVia) return indirizzoCompleto(dato, ordine.paese) ? dato : null;
   if (!(ordine.cap || '').trim() || !(ordine.citta || '').trim() || !ordine.paese) return null;
@@ -124,7 +139,7 @@ async function applica(db: SupabaseClient, t: Row) {
       ...(n.dal_ordine
         ? { city: ora.city, zip: ora.zip, provinceCode: ora.provinceCode, countryCode: ora.countryCodeV2 }
         : { city: n.citta.trim(), zip: n.cap.trim(),
-            provinceCode: (n.provincia || '').trim().toUpperCase() || null, countryCode: n.paese.toUpperCase() }),
+            provinceCode: (n.provincia || '').trim().toUpperCase() || (n.provincia_ordine ? ora.provinceCode : null), countryCode: n.paese.toUpperCase() }),
     },
   } });
   if (orderUpdate.userErrors?.length) throw new Error(`Shopify: ${orderUpdate.userErrors.map((e: Row) => e.message).join('; ').slice(0, 300)}`);
