@@ -6,7 +6,7 @@
 // Istruzioni: le regole che guidano le risposte scritte da Claude (prompt del cervello).
 // ─────────────────────────────────────────────
 
-const MailAuto = { righe: null, modi: {}, error: null, aperta: null, bozza: null, salvando: false, errore: '' };
+const MailAuto = { righe: null, modi: {}, error: null, aperta: null, bozza: null, salvando: false, errore: '', campo: 'testo' };
 
 const MAIL_AUTO_GRUPPI = [
   ['clienti', 'Partono da sole verso i clienti'],
@@ -106,7 +106,11 @@ function renderMailAutoScheda() {
   const [stato, colore] = mailAutoStato(r);
   const cambiato = b.testo !== r.testo || b.oggetto !== (r.oggetto || '');
   const originale = b.testo === r.testo_originale && b.oggetto === (r.oggetto_originale || '');
-  const vars = (r.variabili || []).map(v => `<li><code>{${escapeHtml(v.nome)}}</code> ${escapeHtml(v.descrizione)}</li>`).join('');
+  // Pulsanti per inserire i dati dove c'è il cursore: nome leggibile, il codice tra graffe lo scrive la pagina
+  const dati = (r.variabili || []).filter(v => !v.nome.startsWith('se:'));
+  const casi = (r.variabili || []).filter(v => v.nome.startsWith('se:'));
+  const chip = (v) => `<button type="button" class="mauto-chip ${v.nome.startsWith('se:') ? 'is-se' : ''}" title="${escapeHtml(`{${v.nome}} · ${v.descrizione}`)}"
+    onmousedown="event.preventDefault()" onclick="inserisciMailAuto('${escapeHtml(v.nome)}')">${escapeHtml(mailAutoEtichetta(v))}</button>`;
   return `
     <header class="mauto-testa">
       <h2>${escapeHtml(r.nome)}</h2>
@@ -119,12 +123,14 @@ function renderMailAutoScheda() {
     </dl>
     ${istr ? '<p class="mauto-aiuto">Claude scrive ogni risposta da sé seguendo queste istruzioni: cambiale con parole semplici, come le spiegheresti a una persona.</p>' : ''}
     ${!istr && r.oggetto_originale ? `<label class="mauto-campo"><span>Oggetto</span>
-      <input class="form-input" value="${escapeHtml(b.oggetto)}" oninput="MailAuto.bozza.oggetto = this.value; mailAutoAggiornaPulsanti()" ${TCAuth.isAdmin() ? '' : 'readonly'}></label>` : ''}
+      <input class="form-input" id="mauto-oggetto" value="${escapeHtml(b.oggetto)}" onfocus="MailAuto.campo = 'oggetto'" oninput="MailAuto.bozza.oggetto = this.value; mailAutoAggiornaPulsanti()" ${TCAuth.isAdmin() ? '' : 'readonly'}></label>` : ''}
     <label class="mauto-campo"><span>${istr ? 'Istruzioni' : 'Testo'}</span>
-      <textarea class="form-input mauto-testo" rows="${Math.min(30, Math.max(8, b.testo.split('\n').reduce((n, r) => n + Math.max(1, Math.ceil(r.length / 105)), 0) + 1))}" oninput="MailAuto.bozza.testo = this.value; mailAutoAggiornaPulsanti()" ${TCAuth.isAdmin() ? '' : 'readonly'}>${escapeHtml(b.testo)}</textarea></label>
-    ${vars ? `<details class="mauto-vars"><summary>Cosa si può usare nel testo</summary>
-      <ul>${vars}</ul>
-      <p>Se una variabile è vuota la sua riga sparisce. Le righe che iniziano con <code>{se:…}</code> ci sono solo in quel caso.</p></details>` : ''}
+      <textarea class="form-input mauto-testo" id="mauto-testo" onfocus="MailAuto.campo = 'testo'" rows="${Math.min(30, Math.max(8, b.testo.split('\n').reduce((n, r) => n + Math.max(1, Math.ceil(r.length / 105)), 0) + 1))}" oninput="MailAuto.bozza.testo = this.value; mailAutoAggiornaPulsanti()" ${TCAuth.isAdmin() ? '' : 'readonly'}>${escapeHtml(b.testo)}</textarea></label>
+    ${TCAuth.isAdmin() && dati.length ? `<div class="mauto-chips" role="group" aria-label="Dati da inserire">
+      <span>Inserisci</span>${dati.map(chip).join('')}</div>` : ''}
+    ${TCAuth.isAdmin() && casi.length ? `<div class="mauto-chips" role="group" aria-label="Righe solo in certi casi">
+      <span>Riga solo se</span>${casi.map(chip).join('')}</div>` : ''}
+    ${dati.length || casi.length ? `<p class="mauto-aiuto">Clicca un dato per metterlo dove c'è il cursore (passa sopra col mouse per vedere cosa contiene). Se un dato manca, la sua riga non compare nella mail${casi.length ? '; «Riga solo se» si mette all\'inizio della riga che deve comparire solo in quel caso' : ''}.</p>` : ''}
     ${MailAuto.errore ? `<p class="mauto-errore" role="alert">${escapeHtml(MailAuto.errore)}</p>` : ''}
     ${TCAuth.isAdmin() ? `<div class="mauto-azioni">
       <button type="button" class="btn btn-primary" id="mauto-salva" onclick="salvaMailAuto()" ${cambiato && !MailAuto.salvando ? '' : 'disabled'}>${MailAuto.salvando ? 'Salvataggio…' : 'Salva'}</button>
@@ -177,4 +183,39 @@ async function salvaMailAuto() {
   MailAuto.bozza = { ...b };
   showToast('Testo salvato: vale dalla prossima mail');
   refreshControlPage();
+}
+
+// Nome breve dei dati nei pulsanti; il codice vero resta nel tooltip
+const MAIL_AUTO_ETICHETTE = {
+  nome: 'Nome', cliente: 'Nome e cognome', ordine: 'Numero ordine', negozio: 'Negozio', tracking: 'Tracking', link: 'Link tracking',
+  motivo: 'Cosa manca', indirizzo: 'Indirizzo', cosa_chiediamo: 'Cosa chiediamo', indirizzo_etichetta: 'Indirizzo sull\'etichetta',
+  indirizzo_corretto: 'Indirizzo corretto', punto: 'GLS Point', ultimo_aggiornamento: 'Ultimo aggiornamento', data_consegna: 'Giorno consegna',
+  firma: 'Chi ha firmato', saluto: 'Saluto', telefono: 'Telefono', dettagli: 'Dettagli spedizione', consegna: 'Consegna e firma',
+  'se:indirizzo_diverso': 'etichetta diversa', 'se:senza_telefono': 'manca il telefono', 'se:da_prenotare': 'cliente assente',
+  'se:chiuso': 'trovato chiuso', 'se:altro_motivo': 'altro motivo', 'se:punto_ritiro': 'al punto di ritiro', 'se:firmato_da_altri': 'firmato da altri',
+  'se:tu': 'cliente dà del tu', 'se:lei': 'cliente dà del lei',
+};
+const mailAutoEtichetta = (v) => MAIL_AUTO_ETICHETTE[v.nome] || v.nome.replace(/^se:/, '').replace(/_/g, ' ');
+
+// Inserisce {dato} dove c'è il cursore; {se:…} va all'inizio della riga del cursore (solo nel testo)
+function inserisciMailAuto(nome) {
+  const se = nome.startsWith('se:');
+  const campo = !se && MailAuto.campo === 'oggetto' ? 'oggetto' : 'testo';
+  const el = document.getElementById(`mauto-${campo}`);
+  if (!el) return;
+  const codice = `{${nome}}`;
+  const val = el.value;
+  let da = el.selectionStart ?? val.length, a = el.selectionEnd ?? val.length;
+  if (se) {
+    da = a = val.lastIndexOf('\n', da - 1) + 1;
+    const giaSe = val.slice(da).match(/^\{se:\w+\}\s?/);   // al posto di un'altra condizione già messa
+    if (giaSe) a = da + giaSe[0].length;
+  }
+  el.value = val.slice(0, da) + codice + val.slice(a);
+  const cursore = da + codice.length;
+  el.focus();
+  el.setSelectionRange(cursore, cursore);
+  MailAuto.bozza[campo] = el.value;
+  MailAuto.campo = campo;
+  mailAutoAggiornaPulsanti();
 }

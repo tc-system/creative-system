@@ -25,6 +25,15 @@
 .mauto-campo { display: flex; flex-direction: column; gap: 6px; }
 .mauto-campo > span { font-size: 0.8rem; font-weight: 650; color: var(--text-secondary); }
 .mauto-testo { font-family: inherit; font-size: 0.9rem; line-height: 1.5; resize: vertical; min-height: 160px; }
+.mauto-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mauto-chips > span { font-size: 0.78rem; font-weight: 650; color: var(--text-secondary); margin-right: 2px; }
+.mauto-chip {
+  border: 0; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  color: #1d4ed8; background: color-mix(in srgb, #3b82f6 13%, transparent);
+}
+.mauto-chip:hover, .mauto-chip:focus-visible { background: color-mix(in srgb, #3b82f6 22%, transparent); outline: none; }
+.mauto-chip.is-se { color: #6d28d9; background: color-mix(in srgb, #8b5cf6 13%, transparent); }
+.mauto-chip.is-se:hover, .mauto-chip.is-se:focus-visible { background: color-mix(in srgb, #8b5cf6 22%, transparent); }
 .mauto-vars { font-size: 0.84rem; color: var(--text-secondary); }
 .mauto-vars summary { cursor: pointer; font-weight: 650; }
 .mauto-vars ul { margin: 8px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
