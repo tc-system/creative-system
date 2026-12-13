@@ -206,6 +206,12 @@ const DtfFile = {
     { id: 'sub_magenta',  reparto: 'sub', nome: 'Inchiostro magenta',      colore: '#ec4899' },
     { id: 'sub_giallo',   reparto: 'sub', nome: 'Inchiostro giallo',       colore: '#facc15' },
     { id: 'sub_nero',     reparto: 'sub', nome: 'Inchiostro nero',         colore: '#111827' },
+    // Grande formato (2026-12-13): CMYK e liquido; i supporti (più tipi) si aggiungono quando arrivano i nomi
+    { id: 'gf_ciano',        reparto: 'gf', nome: 'Inchiostro ciano',        colore: '#06b6d4' },
+    { id: 'gf_magenta',      reparto: 'gf', nome: 'Inchiostro magenta',      colore: '#ec4899' },
+    { id: 'gf_giallo',       reparto: 'gf', nome: 'Inchiostro giallo',       colore: '#facc15' },
+    { id: 'gf_nero',         reparto: 'gf', nome: 'Inchiostro nero',         colore: '#111827' },
+    { id: 'gf_manutenzione', reparto: 'gf', nome: 'Liquido di manutenzione', colore: '#a3e635' },
   ],
   get MATERIALI() { return this.TUTTI.filter(m => m.reparto === this.reparto); },
   conMetri() { return !!this.REPARTI[this.reparto]?.metri; },

@@ -27,6 +27,9 @@ const MATERIALI = [
   ['sub_supporto', 'sub', 'Supporto sublimazione (carta sublimatica)'], ['sub_ciano', 'sub', 'Inchiostro sublimazione ciano'],
   ['sub_magenta', 'sub', 'Inchiostro sublimazione magenta'], ['sub_giallo', 'sub', 'Inchiostro sublimazione giallo'],
   ['sub_nero', 'sub', 'Inchiostro sublimazione nero'],
+  ['gf_ciano', 'gf', 'Inchiostro grande formato ciano'], ['gf_magenta', 'gf', 'Inchiostro grande formato magenta'],
+  ['gf_giallo', 'gf', 'Inchiostro grande formato giallo'], ['gf_nero', 'gf', 'Inchiostro grande formato nero'],
+  ['gf_manutenzione', 'gf', 'Liquido di manutenzione grande formato'],
 ];
 const REPARTI = ['dtf', 'sub', 'gf'];
 

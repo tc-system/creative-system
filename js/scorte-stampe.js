@@ -120,7 +120,7 @@ function renderScortePage() {
     <div class="glass-card list-shell">
       <div class="scorte-testa">
       <div class="lav-boxes scorte-negozi" role="group" aria-label="Scorte">
-        ${[['dtf', 'DTF'], ['ciucciamilcalzino', 'Calzini'], ['sub', 'Sublimazione'], ['bienjugado', 'Stampe'], ['gf', 'Grande formato']].map(([id, nome]) => {
+        ${[['dtf', 'DTF'], ['ciucciamilcalzino', 'Calzini'], ['sub', 'Sublimazione'], ['gf', 'Grande formato'], ['bienjugado', 'Stampe']].map(([id, nome]) => {
           const rep = ['dtf', 'sub', 'gf'].includes(id);
           if (rep && typeof DtfFile === 'undefined') return '';
           const on = id === neg;
