@@ -327,7 +327,7 @@ function renderDtfInterno() {
         </div>
         <div class="dtf-r-tag"><i class="dtf-sigla" style="--t:#64748B" title="${c.ristampa ? 'Ristampe' : 'Cartella senza ordine'}">${c.ristampa ? 'RIST' : 'CART'}</i></div>
         <div class="dtf-when"><strong>—</strong></div>
-        <div class="dtf-r-info">${c.ristampa ? '<b class="dtf-info is-blu">Ristampa</b>' : '<b class="dtf-info is-rosso">Senza ordine</b>'}</div>
+        <div class="dtf-r-info">${c.ristampa ? '<b class="dtf-info is-blu">Ristampa</b>' : '<b class="dtf-info is-viola">Senza ordine</b>'}</div>
         <div class="dtf-cols" role="group" aria-label="Lunghezza, tempo e costo">
           <span class="dtf-col"><strong>${dtfMetri(st.metri)} m</strong><small>lunghezza</small></span>
           <span class="dtf-col"><strong>${dtfFmtTime(st.ore)}</strong><small>tempo</small></span>
@@ -411,8 +411,8 @@ function renderDtfInterno() {
     const st = stats[i];
     const ritardo = dl && dl.date < today, oggiScade = dl && dl.date === today;
     const info = [
-      mancanti.has(o.id) ? '<b class="dtf-info is-giallo" title="La cartella non è più in 1. Stampare: controlla e premi Stampato">Probabilmente già stampato</b>' : '',
-      ritardo ? `<b class="dtf-info is-rosso" title="Scadenza passata">In ritardo${(() => { const g = Math.round((new Date(today) - new Date(dl.date)) / 864e5); return g > 0 ? ` di ${g} ${g === 1 ? 'giorno' : 'giorni'}` : ''; })()}</b>` : '',
+      mancanti.has(o.id) ? '<b class="dtf-info is-giallo" title="La cartella non è più in 1. Stampare: controlla e premi Stampato">Già stampato</b>' : '',
+      ritardo ? `<b class="dtf-info is-rosso" title="Scadenza passata">In ritardo${(() => { const g = Math.round((new Date(today) - new Date(dl.date)) / 864e5); return g > 0 ? ` ${g} gg` : ''; })()}</b>` : '',
       oggiScade ? '<b class="dtf-info is-arancio">Scade oggi</b>' : '',
       isUrgentOrder(o) && !ritardo && !oggiScade ? '<b class="dtf-info is-rosa">Urgente</b>' : '',
     ].filter(Boolean).join('');
