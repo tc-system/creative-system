@@ -757,7 +757,7 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 .order-rows > .order-row-item { min-width: min-content; }
 
 /* ── Ordini: box Archivio quadrata in fondo alle lavorazioni ── */
-.lav-boxes-wrap { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; }
+.lav-boxes-wrap { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border); }   /* riga sottile chiesta da Riccardo (2026-12-13) */
 .lav-boxes-wrap .lav-boxes { flex: 1; min-width: 0; margin: 0; }
 .lav-box-archivio {
   flex: 0 0 auto; width: 84px; height: 84px; aspect-ratio: 1;
@@ -831,29 +831,51 @@ html.dark .dtf-fissa-ct .dtf-fissa-nome { color: #5eead4; }
 html.dark .dtf-fissa-negozio .dtf-fissa-nome { color: #fcd34d; }
 @media (max-width: 600px) { .dtf-fisse { grid-template-columns: 1fr; } }
 
-/* DTF-FILE → Report: metri stampati per mese, anno e totale */
-.dff-rep-kpi { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
-.dff-rep { display: flex; flex-direction: column; gap: 10px; }
-.dff-rep-anno { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 20px; corner-shape: squircle; background: var(--bg-primary); }
-.dff-rep-riga { display: grid; grid-template-columns: minmax(90px, 1.2fr) repeat(4, minmax(0, 1fr)) minmax(0, 1.1fr); gap: 10px; align-items: center;
-  padding: 9px 14px; border-radius: 14px; corner-shape: squircle; font-variant-numeric: tabular-nums; }
-.dff-rep-anno .dff-rep-riga:not(.dff-rep-annorow) { background: var(--bg-card); box-shadow: var(--shadow-sm); }
-.dff-rep-val, .dff-rep-tot { text-align: right; }
-.dff-rep-val { color: var(--text-secondary); font-size: 0.88rem; }
-.dff-rep-tot { font-weight: 800; }
-.dff-rep-head { padding-top: 0; padding-bottom: 0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
-.dff-rep-head .dff-rep-val, .dff-rep-head .dff-rep-tot { color: inherit; font-size: inherit; font-weight: inherit; }
-.dff-rep-annorow { font-size: 1.05rem; }
-.dff-rep-annorow .dff-rep-val { color: var(--text-primary); font-weight: 700; }
-.dff-rep-riga.is-corrente { box-shadow: var(--shadow-sm), inset 0 0 0 1.5px var(--text-primary); }
-.dff-rep-totale { background: var(--ink); color: #fff; }
-.dff-rep-totale .dff-rep-val { color: rgba(255, 255, 255, 0.8); }
-.dff-rep + .dff-nota { margin-top: 12px; }
-@media (max-width: 700px) {
-  .dff-rep-riga { grid-template-columns: 1fr auto; }
-  .dff-rep-riga .dff-rep-val { display: none; }
-  .dff-rep-kpi { grid-template-columns: 1fr; }
-}
+/* DTF → Report: mese scelto (frecce o tasti dei mesi), sei box del mese, totali dell'anno e di sempre */
+.dff-rep-nav { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.dff-rep-nav h3 { min-width: 200px; text-align: center; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+.dff-rep-mesi { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; }
+.dff-rep-anno-mesi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dff-rep-anno-mesi b { width: 44px; font-size: 0.8rem; font-weight: 800; color: var(--text-muted); }
+.dff-rep-mese-btn { display: inline-flex; flex-direction: column; align-items: center; min-width: 58px; padding: 6px 10px; border: none; border-radius: 14px; corner-shape: squircle;
+  cursor: pointer; font: inherit; font-size: 0.8rem; font-weight: 700; background: var(--bg-card); color: var(--text-primary); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.dff-rep-mese-btn small { font-size: 0.66rem; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.dff-rep-mese-btn:hover:not(.active) { box-shadow: var(--shadow-md), inset 0 0 0 1px var(--text-muted); }
+.dff-rep-mese-btn.active { background: var(--lq-pill-active); color: var(--lq-pill-active-fg); }
+.dff-rep-mese-btn.active small { color: inherit; opacity: 0.8; }
+.dff-rep-mese-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.dff-rep-kpi { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 0 10px; }
+.dff-rep-kpi-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dff-rep-k-tot { background: var(--ink); color: #fff; box-shadow: var(--shadow-md); }
+.dff-rep-k-tot span { color: rgba(255, 255, 255, 0.75); }
+@media (max-width: 900px) { .dff-rep-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Coda di stampa → Stampati: tasto evidenziato e finestra con la cartella 00-Stampato */
+.dtf-st-btn { display: inline-flex; align-items: center; gap: 6px; background: #0f766e; color: #fff; border: none; box-shadow: 0 8px 18px -10px rgba(15, 118, 110, 0.9); }
+.dtf-st-btn:hover { background: #115e59; color: #fff; }
+.dtf-st { display: flex; flex-direction: column; gap: 10px; }
+.dtf-st .dtf-note { margin: 0; }
+.dtf-st-lista { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 8px; max-height: 62vh; overflow-y: auto; }
+.dtf-st-voce { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 16px; corner-shape: squircle;
+  background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.dtf-st-head { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; text-align: left;
+  border: none; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 12px; }
+.dtf-st-head.is-static { cursor: default; }
+.dtf-st-head strong { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dtf-st-head span { grid-column: 1; font-size: 0.74rem; color: var(--text-muted); }
+.dtf-st-head i { grid-column: 2; grid-row: 1 / 3; display: flex; color: var(--text-muted); transition: transform .2s; }
+.dtf-st-voce.is-open .dtf-st-head i { transform: rotate(90deg); }
+.dtf-st-head:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.dtf-st-voce.is-persa { background: color-mix(in srgb, #ef4444 9%, var(--bg-card)); box-shadow: var(--shadow-sm), inset 0 0 0 1.5px color-mix(in srgb, #ef4444 50%, transparent); }
+.dtf-st-voce.is-persa strong, .dtf-st-voce.is-persa span { color: #b91c1c; }
+html.dark .dtf-st-voce.is-persa strong, html.dark .dtf-st-voce.is-persa span { color: #fca5a5; }
+.dtf-st-files { flex-basis: 100%; list-style: none; margin: 0 0 6px 6px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dtf-st-file { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--bg-primary); font-size: 0.82rem; }
+.dtf-st-fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dtf-st-file em { font-style: normal; font-size: 0.74rem; color: var(--text-muted); }
+.dtf-st-file em.dtf-st-ok { color: #0f766e; font-weight: 700; }
+.dtf-st-file em.dtf-st-err { color: #dc2626; font-weight: 700; }
+.dtf-st-rimossi { align-self: flex-start; font-size: 0.8rem; }
 
 /* DTF-FILE → Scorte: rotoli, inchiostri e liquido di manutenzione */
 .dff-scorte { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
@@ -873,6 +895,15 @@ html.dark .dtf-fissa-negozio .dtf-fissa-nome { color: #fcd34d; }
 .dff-scorta-btn:hover:not(:disabled) { box-shadow: var(--shadow-md), inset 0 0 0 1px var(--text-muted); }
 .dff-scorta-btn:disabled { opacity: 0.4; cursor: default; }
 .dff-scorta-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.dff-prev { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 14px; corner-shape: squircle;
+  background: var(--bg-card); font-size: 0.78rem; color: var(--text-secondary); box-shadow: inset 0 0 0 1px var(--border); }
+.dff-prev b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.dff-prev-riordino { margin-top: 3px; font-size: 0.86rem; color: #0f766e; }
+.dff-prev.is-subito { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #ef4444 55%, transparent); }
+.dff-prev.is-subito .dff-prev-riordino { color: #dc2626; }
+.dff-prev.is-impara { color: var(--text-muted); }
+html.dark .dff-prev-riordino { color: #5eead4; }
+html.dark .dff-prev.is-subito .dff-prev-riordino { color: #f87171; }
 /* Coda di stampa e Conto terzi dentro la lista Ordini: niente seconda cornice */
 .dff-dtf.dtf-box { padding: 0; }
 .dff-nota { margin: 0 0 12px; font-size: 0.8rem; color: var(--text-muted); }

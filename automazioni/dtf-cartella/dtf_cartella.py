@@ -1209,6 +1209,95 @@ def sposta_stampati(richieste, cartella, ct_clienti, stato, prova):
 
 # ── Conto terzi stampato: <cliente>/stampato sul NAS → STAMPATO su Drive, svuotata il venerdì alle 23:30 ──
 
+# ── Stampati e ristampe (2026-12-13) ──
+# 00-Stampato letto per il gestionale (DTF → Stampati): voci dalla più recente, coi loro file.
+# Un file si ristampa dal gestionale (app_settings dtf_ristampa_richieste {id: {dir, file, pz, at}}):
+# copia in 1. Stampare/Ristampare come «<cartella>-<file>» coi pezzi chiesti, misura e metri al Report.
+RISTAMPARE = 'Ristampare'
+RISTAMPA_DIR = re.compile(r'^\s*ristampar[ei]\s*$', re.I)
+STAMPATO_MAX = 150
+
+
+def dir_stampato(cartella):
+    return next((os.path.join(cartella, n) for n in sorted(os.listdir(cartella))
+                 if os.path.isdir(os.path.join(cartella, n)) and STAMPATO_DIR.match(n)), None)
+
+
+def leggi_stampato(cartella):
+    st_dir = dir_stampato(cartella)
+    if not st_dir:
+        return []
+    voci = []
+    for n in os.listdir(st_dir):
+        if salta(n):
+            continue
+        p = os.path.join(st_dir, n)
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if os.path.isdir(p) or EXT.search(n):
+            voci.append((max(st.st_ctime, st.st_mtime), n, p))
+    voci.sort(reverse=True)
+    out = []
+    for t, n, p in voci[:STAMPATO_MAX]:
+        at = datetime.fromtimestamp(t, timezone.utc).isoformat()
+        if os.path.isdir(p):
+            try:
+                files = [f['path'].lstrip('/') for f in files_di(p, '')]
+            except OSError:
+                files = []
+            out.append({'nome': base(n), 'dir': n, 'at': at, 'files': files})
+        else:
+            out.append({'nome': re.sub(r'\.[a-z0-9]{2,5}$', '', n, flags=re.I), 'dir': None, 'at': at, 'files': [n]})
+    return out
+
+
+def ristampa_file(cfg, richieste, cartella, roll, gap, stato, prova):
+    fatte = stato.setdefault('ristampa_fatte', {})
+    righe = []
+    if not richieste:
+        return righe
+    st_dir = dir_stampato(cartella)
+    for rid, r in richieste.items():
+        if not isinstance(r, dict) or r.get('fatto') or r.get('errore') or fatte.get(rid):
+            continue
+        rel = str(r.get('file') or '')
+        if not rel or '..' in rel.split('/') or (r.get('dir') and ('/' in r['dir'] or r['dir'] in ('.', '..'))):
+            continue
+        src = os.path.join(st_dir, r['dir'], rel) if st_dir and r.get('dir') else os.path.join(st_dir, rel) if st_dir else ''
+        pz = max(1, int(r.get('pz') or 1))
+        nome = os.path.basename(rel)
+        pref = base(r['dir']).strip() if r.get('dir') else ''
+        if pref and not nome.lower().startswith(pref.lower()):
+            nome = f'{pref}-{nome}'
+        nome = nome_con_pz(nome, pz)
+        if prova:
+            righe.append(f'ristampa {rel}: copierei in {RISTAMPARE}/{nome}')
+            continue
+        try:
+            if not src or not os.path.isfile(src):
+                rpc(cfg, 'tc_dtf_ristampa_fatta', {'p_chiave': cfg['chiave'], 'p_id': rid, 'p_nome': nome, 'p_metri': None,
+                                                   'p_errore': 'file non più in 00-Stampato'})
+                fatte[rid] = True
+                righe.append(f'ERRORE ristampa {rel}: file non trovato')
+                continue
+            dest_dir = next((os.path.join(cartella, n) for n in os.listdir(cartella)
+                             if os.path.isdir(os.path.join(cartella, n)) and RISTAMPA_DIR.match(n)), os.path.join(cartella, RISTAMPARE))
+            os.makedirs(dest_dir, exist_ok=True)
+            dest = nome_libero(dest_dir, nome, -1)
+            shutil.copy2(src, dest)
+            metri = descrivi(dest, os.path.basename(dest), roll, gap).get('metri')
+            res = rpc(cfg, 'tc_dtf_ristampa_fatta', {'p_chiave': cfg['chiave'], 'p_id': rid, 'p_nome': os.path.basename(dest),
+                                                     'p_metri': metri})
+            if res.get('success'):
+                fatte[rid] = True
+            righe.append(f'ristampa {rel}: {os.path.basename(dest)} ({pz} pz, {metri or 0} m)')
+        except OSError as e:
+            righe.append(f'ERRORE ristampa {rel}: {e.strerror or e}')
+    return righe
+
+
 COPIE = os.path.join(DIR_DATI, 'ct_copie.json')   # file copiato sul NAS → file di Drive (id, cartella del mese)
 STAMPATO_NAS = 'stampato'
 
@@ -1705,6 +1794,12 @@ def main():
     except Exception as e:
         stampato_righe = [f'ERRORE stampato: {e}']
 
+    # Ristampe chieste da DTF → Stampati: file da 00-Stampato a Ristampare
+    try:
+        stampato_righe += ristampa_file(cfg, dati.get('ristampa_richieste'), a.cartella, roll, gap, stato, a.prova)
+    except Exception as e:
+        stampato_righe.append(f'ERRORE ristampa: {e}')
+
     # Conto terzi: <cliente>/stampato → STAMPATO su Drive; il venerdì dalle 23:30 si svuota
     try:
         ct_righe = ct_stampato(cfg, a.cartella, dati.get('ct_clienti') or [], a.prova, stato)
@@ -1780,6 +1875,10 @@ def main():
         ct = next((c for c in ct_clienti if g.get('dir') and g['nome'].strip().lower() == c['nome'].strip().lower()), None)
         if ct:
             g.update({'ordine': None, 'ct': ct['id'], 'pos': pos.get('ct:' + ct['id'], -1)})
+            continue
+        # Ristampare (file ristampati da Stampati): riga sua, niente task "senza ordine"
+        if g.get('dir') and RISTAMPA_DIR.match(g['nome']):
+            g.update({'ordine': None, 'ristampa': True, 'pos': -1})
             continue
         # Lavorazione per i negozi: in cima a tutto, niente task "senza ordine"
         neg = negozio(g['nome'])
@@ -1861,6 +1960,7 @@ def main():
     cartelle = [{'nome': g['nome'], 'dir': g.get('dir'), 'ordine': g['ordine'], 'files': len(g['files']),
                  **({'ct': g['ct']} if g.get('ct') else {}),
                  **({'negozio': g['negozio']} if g.get('negozio') else {}),
+                 **({'ristampa': True} if g.get('ristampa') else {}),
                  **({'metriOrdini': g['metriOrdini']} if g.get('metriOrdini') else {}),
                  **({'metri': g.get('metri', 0)} if not g['ordine'] else {})} for g in gruppi if g['files'] or g.get('dir')]
     # Dove salvare sul NAS i file pronti, per le cartelle con PDF o nomi da sistemare
@@ -1898,6 +1998,10 @@ def main():
              'nomi': nomi,
              'senzaOrdine': senza, 'ambigue': ambigue, 'rinominate': len(rinominate) + len(descr_rinominate),
              'errori': errori, 'cartelle': cartelle, 'mancanti': mancanti}
+    try:
+        esito['stampato'] = leggi_stampato(a.cartella)
+    except Exception as e:
+        print('  00-Stampato:', e, file=sys.stderr)
     for r in sciolti_spostati:
         print('  raggruppa', r)
     for r in tiff_righe + scorte_righe + ct_righe:

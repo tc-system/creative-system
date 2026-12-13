@@ -141,39 +141,45 @@ const DtfFile = {
     return Math.round(Number(m?.totale) || 0);
   },
   _m(n) { return `${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`; },
+  mese: null,   // mese scelto nel Report ('AAAA-MM'), null = quello in corso
+  sceltaMese(m) { this.mese = m; this.ridisegna(); },
   _report() {
     if (this.reportErr) return `<div class="empty-list">Report non disponibile: ${escapeHtml(this.reportErr)}</div>`;
     if (!this.report) return '<div class="empty-list">Caricamento…</div>';
-    if (!this.report.length) return '<div class="empty-list">Nessun metro stampato registrato.</div>';
-    const voci = [['ordini', 'Ordini'], ['negozi', 'Negozi'], ['terzi', 'Conto terzi'], ['cartelle', 'Senza ordine']];
+    const voci = [['ordini', 'Ordini'], ['negozi', 'Negozi'], ['terzi', 'Conto terzi'], ['cartelle', 'Senza ordine'], ['ristampe', 'Ristampe']];
     const somma = (rows, k) => rows.reduce((t, r) => t + (Number(r[k]) || 0), 0);
-    const mese = localISODate(new Date()).slice(0, 7);
-    const meseNome = (m) => { const s = new Date(m + '-01T00:00:00').toLocaleDateString('it-IT', { month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
-    const anni = [...new Set(this.report.map(r => r.mese.slice(0, 4)))];
-    const riga = (nome, r, cls = '') => `
-      <div class="dff-rep-riga ${cls}">
-        <strong class="dff-rep-mese">${nome}</strong>
-        ${voci.map(([k]) => `<span class="dff-rep-val">${r[k] ? this._m(r[k]) : '—'}</span>`).join('')}
-        <strong class="dff-rep-tot">${this._m(r.totale)}</strong>
-      </div>`;
-    const tot = Object.fromEntries([...voci.map(([k]) => [k, somma(this.report, k)]), ['totale', somma(this.report, 'totale')]]);
-    const corrente = this.report.find(r => r.mese === mese);
+    const oggi = localISODate(new Date()).slice(0, 7);
+    const primo = this.report.length ? this.report[this.report.length - 1].mese : oggi;
+    // Tutti i mesi dal primo con dati a oggi (anche quelli a zero)
+    const mesi = [];
+    for (let d = new Date(oggi + '-01T00:00:00'); localISODate(d).slice(0, 7) >= primo; d.setMonth(d.getMonth() - 1)) mesi.push(localISODate(d).slice(0, 7));
+    const sel = mesi.includes(this.mese) ? this.mese : oggi;
+    const dati = (m) => this.report.find(r => r.mese === m) || { mese: m };
+    const nomeMese = (m, anno = true) => { const s = new Date(m + '-01T00:00:00').toLocaleDateString('it-IT', anno ? { month: 'long', year: 'numeric' } : { month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
+    const i = mesi.indexOf(sel), r = dati(sel);
+    const anno = sel.slice(0, 4), righeAnno = this.report.filter(x => x.mese.startsWith(anno));
+    const anni = [...new Set(mesi.map(m => m.slice(0, 4)))];
+    const js = (x) => escapeHtml(JSON.stringify(x));
     return `
+      <div class="dff-rep-nav">
+        <button type="button" class="dff-scorta-btn" ${i < mesi.length - 1 ? `onclick="DtfFile.sceltaMese(${js(mesi[i + 1])})"` : 'disabled'} aria-label="Mese prima">‹</button>
+        <h3>${nomeMese(sel)}</h3>
+        <button type="button" class="dff-scorta-btn" ${i > 0 ? `onclick="DtfFile.sceltaMese(${js(mesi[i - 1])})"` : 'disabled'} aria-label="Mese dopo">›</button>
+      </div>
+      <div class="dff-rep-mesi" role="group" aria-label="Scegli il mese">
+        ${anni.map(a => `<div class="dff-rep-anno-mesi"><b>${a}</b>${mesi.filter(m => m.startsWith(a)).reverse().map(m => `
+          <button type="button" class="dff-rep-mese-btn ${m === sel ? 'active' : ''}" aria-pressed="${m === sel}" onclick="DtfFile.sceltaMese(${js(m)})">
+            ${nomeMese(m, false).slice(0, 3)}<small>${Math.round(Number(dati(m).totale) || 0)} m</small></button>`).join('')}</div>`).join('')}
+      </div>
       <div class="dff-rep-kpi">
-        <div class="dtf-kpi"><span>Questo mese</span><strong>${this._m(corrente?.totale)}</strong></div>
-        <div class="dtf-kpi"><span>Quest'anno</span><strong>${this._m(somma(this.report.filter(r => r.mese.startsWith(mese.slice(0, 4))), 'totale'))}</strong></div>
-        <div class="dtf-kpi dtf-kpi-total"><span>Totale stampato</span><strong>${this._m(tot.totale)}</strong></div>
+        ${voci.map(([k, n]) => `<div class="dtf-cq-k"><span>${n}</span><strong>${this._m(r[k])}</strong></div>`).join('')}
+        <div class="dtf-cq-k dff-rep-k-tot"><span>Totale ${nomeMese(sel, false).toLowerCase()}</span><strong>${this._m(r.totale)}</strong></div>
       </div>
-      <div class="dff-rep">
-        <div class="dff-rep-riga dff-rep-head"><span>Mese</span>${voci.map(([, n]) => `<span class="dff-rep-val">${n}</span>`).join('')}<span class="dff-rep-tot">Totale</span></div>
-        ${anni.map(a => {
-          const righe = this.report.filter(r => r.mese.startsWith(a));
-          const ta = Object.fromEntries([...voci.map(([k]) => [k, somma(righe, k)]), ['totale', somma(righe, 'totale')]]);
-          return `<div class="dff-rep-anno">${riga(a, ta, 'dff-rep-annorow')}${righe.map(r => riga(meseNome(r.mese), r, r.mese === mese ? 'is-corrente' : '')).join('')}</div>`;
-        }).join('')}
-        ${riga('Totale', tot, 'dff-rep-totale')}
+      <div class="dff-rep-kpi dff-rep-kpi-2">
+        <div class="dtf-cq-k"><span>Totale ${anno}</span><strong>${this._m(somma(righeAnno, 'totale'))}</strong></div>
+        <div class="dtf-cq-k"><span>Totale stampato</span><strong>${this._m(somma(this.report, 'totale'))}</strong><small>da ${nomeMese(primo).toLowerCase()}</small></div>
       </div>
-      <p class="dff-nota">Ordini: metri dei file DTF nel giorno in cui sono segnati stampati · Conto terzi: calendario del conto terzi · Negozi e cartelle senza ordine: registrati dal 13 dicembre 2026.</p>`;
+      <p class="dff-nota">Ordini: metri dei file DTF nel giorno in cui sono segnati stampati · Conto terzi: calendario del conto terzi · Negozi, cartelle senza ordine e ristampe: registrati dal 13 dicembre 2026 (le ristampe quando il file va in Ristampare).</p>`;
   },
 
   // ── Scorte dei materiali DTF ──
@@ -187,8 +193,70 @@ const DtfFile = {
     { id: 'manutenzione', nome: 'Liquido di manutenzione', colore: '#a3e635' },
   ],
   scorte() { return TCFactory._settings?.dtf_materiali || {}; },
+
+  // ── Previsione: impara dallo storico quanto si consuma ogni metro stampato ──
+  // Consumo = cali registrati qui (scalare di 1 quando si finisce un rotolo o un flacone); i rialzi sono riordini.
+  // Unità per metro = consumi dal primo cambio registrato ÷ metri stampati nello stesso periodo (Report).
+  // Ritmo = metri stampati negli ultimi 30 giorni. Coda = metri dei DTF caricati da stampare.
+  // Riordino: quando restano i giorni dell'attesa del fornitore (7 di partenza).
+  ATTESA_GIORNI: 7,
+  storico: null, storicoAt: 0,
+  async caricaStorico() {
+    this.storicoAt = Date.now();
+    const dal = localISODate(new Date(Date.now() - 365 * 864e5));
+    const [log, giorni] = await Promise.all([
+      supabaseClient.from('dtf_materiali_log').select('at, materiale, quantita, delta').gte('at', dal).order('at').limit(1000),
+      supabaseClient.rpc('tc_dtf_metri_giorni', { p_dal: dal }),
+    ]);
+    if (log.error || giorni.error) { console.error('[dtf scorte]', log.error || giorni.error); this.storicoAt = 0; return; }
+    this.storico = { log: log.data || [], giorni: giorni.data || [] };
+    if (this.parte === 'scorte') this.ridisegna();
+  },
+  metriCoda() {
+    if (typeof dtfCoda !== 'function') return 0;
+    return dtfCoda().reduce((t, x) => t + (x.kind === 'order' ? dtfOrderStats(x.o).metri : Number(x.c?.metri) || 0), 0);
+  },
+  previsione(id, qty) {
+    if (!this.storico) return null;
+    const oggi = localISODate(new Date());
+    const log = this.storico.log.filter(r => r.materiale === id);
+    const metriDal = (d) => this.storico.giorni.reduce((t, g) => t + (g.giorno >= d && g.giorno <= oggi ? Number(g.metri) || 0 : 0), 0);
+    const ritmo = metriDal(localISODate(new Date(Date.now() - 30 * 864e5))) / 30;   // metri al giorno
+    const coda = this.metriCoda();
+    const usati = log.reduce((t, r) => t + (r.delta < 0 ? -r.delta : 0), 0);
+    const primo = log[0]?.at;
+    const giorni = primo ? (Date.now() - new Date(primo).getTime()) / 864e5 : 0;
+    const metri = primo ? metriDal(localISODate(new Date(primo))) : 0;
+    const base = { ritmo, coda };
+    if (!primo || !usati || giorni < 7 || metri < 10) {
+      return { ...base, impara: true, motivo: !primo ? 'nessun cambio registrato' : !usati ? 'nessun consumo registrato' : giorni < 7 ? `storico di ${Math.floor(giorni)} giorni su 7` : 'pochi metri stampati' };
+    }
+    const perMetro = usati / metri;
+    const perGiorno = ritmo * perMetro;
+    const durata = perGiorno > 0 ? qty / perGiorno : Infinity;
+    const fine = Number.isFinite(durata) ? new Date(Date.now() + durata * 864e5) : null;
+    const riordino = Number.isFinite(durata) ? new Date(Date.now() + Math.max(0, durata - this.ATTESA_GIORNI) * 864e5) : null;
+    return { ...base, perMetro, perCoda: coda * perMetro, durata, fine, riordino,
+      subito: qty <= coda * perMetro || durata <= this.ATTESA_GIORNI };
+  },
+  _num(n, d = 1) { return (Number(n) || 0).toLocaleString('it-IT', { maximumFractionDigits: d }); },
+  _prev(id, qty) {
+    const p = this.previsione(id, qty);
+    if (!p) return '<div class="dff-prev"><span>Calcolo la previsione…</span></div>';
+    const data = (d) => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+    if (p.impara) return `<div class="dff-prev is-impara">
+        <span><b>Sto imparando</b> (${p.motivo}): scala di 1 quando finisci un pezzo, aggiungi quando arriva il riordino.</span>
+        <span>Da stampare ora: ${this._num(p.coda)} m · ritmo ${this._num(p.ritmo)} m al giorno</span></div>`;
+    return `<div class="dff-prev ${p.subito ? 'is-subito' : ''}">
+        <span>Consumo: <b>${this._num(p.perMetro * 100, 2)}</b> ogni 100 m</span>
+        <span>DTF da stampare (${this._num(p.coda)} m): <b>${this._num(p.perCoda, 2)}</b></span>
+        <span>${p.fine ? `Finisce verso il <b>${data(p.fine)}</b>` : 'Nessun consumo al ritmo attuale'}</span>
+        <strong class="dff-prev-riordino">${p.subito ? 'Riordina subito' : p.riordino ? `Riordina entro il ${data(p.riordino)}` : 'Riordino non necessario per ora'}</strong>
+      </div>`;
+  },
   _scorte() {
     const q = this.scorte();
+    if (Date.now() - this.storicoAt > 5 * 60 * 1000) setTimeout(() => this.caricaStorico());
     return `<div class="dff-scorte">${this.MATERIALI.map(m => {
       const n = Number(q[m.id]) || 0;
       return `
@@ -201,14 +269,22 @@ const DtfFile = {
             onchange="DtfFile.salva('${m.id}', this.value)" onkeydown="if(event.key==='Enter')this.blur()">
           <button type="button" class="dff-scorta-btn" onclick="DtfFile.cambia('${m.id}', 1)" aria-label="Uno in più: ${m.nome}">+</button>
         </div>
+        ${this._prev(m.id, n)}
       </div>`;
     }).join('')}</div>`;
   },
   cambia(id, d) { this.salva(id, (Number(this.scorte()[id]) || 0) + d); },
   async salva(id, v) {
     const n = Math.max(0, Math.round(Number(String(v).replace(',', '.')) || 0));
+    const prima = Number(this.scorte()[id]) || 0;
     try {
       await TCFactory.setSetting('dtf_materiali', { ...this.scorte(), [id]: n, aggiornato: new Date().toISOString() });
+      if (n !== prima) {
+        const riga = { at: new Date().toISOString(), materiale: id, quantita: n, delta: n - prima };
+        const { error } = await supabaseClient.from('dtf_materiali_log').insert({ ...riga, utente: TCAuth.getNickname() });
+        if (error) console.error('[dtf scorte storico]', error);
+        else if (this.storico) this.storico.log.push(riga);
+      }
     } catch (e) { console.error('[dtf scorte]', e); showToast('Non salvato: riprova', 'error'); }
     if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur();
     this.ridisegna();

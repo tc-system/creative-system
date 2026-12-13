@@ -313,14 +313,15 @@ function renderDtfInterno() {
     const st = stats[i], id = `cartella:${c.nome}`, idJs = escapeHtml(JSON.stringify(id));
     const gia = typeof DtfCartella !== 'undefined' ? DtfCartella.abbina(c.nome, fuoriLista) : null;
     const giaO = gia && gia !== 'ambiguo' ? gia : null;
-    const nota = giaO
+    const nota = c.ristampa ? 'File da ristampare, copiati da Stampati coi pezzi nel nome'
+      : giaO
       ? `${escapeHtml(giaO.nome)} è già ${printed.includes(giaO) ? 'segnato stampato' : 'tolto dalla lista'}: sposta la cartella in Stampato o ripristina l'ordine`
       : 'Cartella senza ordine: crea l\'ordine o rinomina la cartella col nome dell\'ordine';
     return `
       <li class="dtf-item dtf-cartella-row" draggable="true" data-id="${escapeHtml(id)}"
           ondragstart="dtfDragStart(event,${idJs})" ondragend="dtfDragEnd()" ondragover="dtfDragOver(event)" ondrop="dtfDrop(event)">
         <span class="dtf-pos" aria-hidden="true">${i + 1}</span>
-        <div class="dtf-when" title="Cartella senza ordine"><strong>${Icons.paperclip(14)}</strong><span>cartella</span></div>
+        <div class="dtf-when" title="${c.ristampa ? 'Ristampe' : 'Cartella senza ordine'}"><strong>${Icons.paperclip(14)}</strong><span>${c.ristampa ? 'ristampa' : 'cartella'}</span></div>
         <div class="dtf-main dtf-main-static">
           <strong>${escapeHtml(c.nome)}</strong>
           <span>${nota}</span>
@@ -330,7 +331,7 @@ function renderDtfInterno() {
           <span class="dtf-col"><strong>${dtfFmtTime(st.ore)}</strong><small>tempo</small></span>
           ${costoAttivo ? `<span class="dtf-col"><strong>${euro(st.costo)}</strong><small>costo</small></span>` : ''}
         </div>
-        <span class="dtf-files-btn dtf-files-static">${Icons.paperclip(14)}<span><strong>${st.files} file</strong><small>senza ordine</small></span></span>
+        <span class="dtf-files-btn dtf-files-static">${Icons.paperclip(14)}<span><strong>${st.files} file</strong><small>${c.ristampa ? 'ristampe' : 'senza ordine'}</small></span></span>
         ${giaO ? `<button type="button" class="btn btn-secondary btn-sm" onclick="dtfRipristinaDaCartella('${giaO.id}', ${!printed.includes(giaO)})"
           title="Rimette ${escapeHtml(giaO.nome)} tra gli ordini da stampare: la cartella si riabbina">Ripristina ordine</button>` : ''}
         <button type="button" class="btn btn-sm dtf-done-btn" onclick="dtfCartellaStampata(${escapeHtml(JSON.stringify(c.nome))})"
@@ -441,10 +442,10 @@ function renderDtfInterno() {
       <div><h2>Da stampare</h2><p>Si stampa dall'alto in basso · trascina per cambiare la priorità</p></div>
       <div class="dtf-head-actions">
         ${dtfSearchBox('dtf-q-interno', DtfState.qInterno, 'Cerca ordine, cliente, file…', 'dtfSearchInterno(this.value)')}
-        <button type="button" class="btn btn-secondary btn-sm" onclick="dtfOpenHistory()">Stampati e rimossi · ${printed.length + removedList.length}</button>
+        <button type="button" class="btn btn-sm dtf-st-btn" onclick="dtfOpenHistory()">${Icons.archive(15)} Stampati</button>
       </div>
     </div>
-    ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati e rimossi</button>.</p>` : ''}
+    ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati</button>.</p>` : ''}
     <div class="dtf-cq-kpi">
       <div class="dtf-cq-k"><span>Ordini</span><strong>${todo.length}</strong>${coda.length > todo.length ? `<small>+ ${coda.length - todo.length} ${coda.length - todo.length === 1 ? 'cartella' : 'cartelle'} senza ordine</small>` : ''}</div>
       <div class="dtf-cq-k"><span>Metri</span><strong>${dtfMetri(tot.metri)} m</strong></div>
@@ -466,6 +467,12 @@ function renderDtfInterno() {
     ${listaCoda.length
       ? `<ol class="dtf-timeline" aria-label="Ordini da stampare">${listaCoda.map(({ x, i }, n) => card(x, i).replace(/(<span class="dtf-pos" aria-hidden="true">)\d+(<\/span>)/, `$1${n + 1}$2`)).join('')}</ol>`
       : `<div class="empty-list">${q ? `Nessun ordine da stampare trovato per "${escapeHtml(DtfState.qInterno.trim())}".` : 'Nessun ordine da stampare. 🎉'}</div>`}`;
+  dtfHistAggiorna();
+}
+
+// Stampati aperto: si aggiorna con lo stato della cartella e le ristampe
+function dtfHistAggiorna() {
+  if (document.getElementById('dtf-history-modal')?.classList.contains('active') && !document.querySelector('#ui-dialog-input')) dtfRenderHistory();
 }
 
 function dtfSearchInterno(v) {
@@ -483,36 +490,95 @@ function dtfOpenHistory() {
   modal.onclick = (e) => { if (e.target === modal) closeModal('dtf-history-modal'); };
 }
 
+// Stampati (2026-12-13): cosa c'è in 1. Stampare/00-Stampato, letto dal Mac mini (stato.stampato), dal più recente.
+// Gli ordini segnati stampati negli ultimi 30 giorni che lì non ci sono più: in rosso.
+// Clic su una voce: i suoi file, ognuno si può ristampare (pezzi chiesti, copia in 1. Stampare/Ristampare).
+const DTF_RISTAMPA_KEY = 'dtf_ristampa_richieste';
+const dtfRistampe = () => TCFactory._settings?.[DTF_RISTAMPA_KEY] || {};
+const DtfHist = { aperte: new Set(), rimossi: false };
+
 function dtfRenderHistory() {
-  // Con una ricerca attiva nell'Interno, anche qui si vedono solo gli ordini trovati
   const q = DtfState.qInterno.trim().toLowerCase();
   const lists = dtfLists();
-  const printed = lists.printed.filter(o => dtfMatchInterno(o, q));
+  const info = typeof DtfCartella !== 'undefined' ? DtfCartella.info() : null;
+  const cartella = Array.isArray(info?.stampato) ? info.stampato : null;
+  const fmt = (iso) => iso ? new Date(String(iso).length > 10 ? iso : iso + 'T00:00:00').toLocaleString('it-IT', { day: '2-digit', month: 'short', year: 'numeric', ...(String(iso).length > 10 ? { hour: '2-digit', minute: '2-digit' } : {}) }) : 'data non registrata';
+  const limite = localISODate(new Date(Date.now() - 30 * 864e5));
+  const stampati = lists.printed.filter(o => dtfPrintedDate(o) >= limite);
+  // Voci della cartella, con l'ordine abbinato per nome
+  const voci = (cartella || []).map(v => {
+    const o = DtfCartella.abbina(v.nome, stampati);
+    return { kind: 'cartella', v, o: o && o !== 'ambiguo' ? o : null, at: v.at || '' };
+  });
+  const trovati = new Set(voci.filter(x => x.o).map(x => x.o.id));
+  const persi = cartella ? stampati.filter(o => !trovati.has(o.id)).map(o => ({ kind: 'perso', o, at: dtfPrintedDate(o) })) : [];
+  const tutte = [...voci, ...persi]
+    .filter(x => !q || dtfHas(x.v?.nome || '', q) || (x.o && dtfMatchInterno(x.o, q)) || (x.v?.files || []).some(f => dtfHas(f, q)))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const rist = dtfRistampe();
+  const ristDi = (dir, file) => Object.values(rist).filter(r => r.dir === dir && r.file === file).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  const js = (x) => escapeHtml(JSON.stringify(x));
+
+  const fileRow = (v, f) => {
+    const r = ristDi(v.dir || null, f);
+    const stato = !r ? '' : r.errore ? `<em class="dtf-st-err">ristampa non riuscita: ${escapeHtml(r.errore)}</em>`
+      : r.fatto ? `<em class="dtf-st-ok">in Ristampare ${r.pz} pz${r.metri != null ? ` · ${dtfMetri(r.metri)} m` : ''}</em>` : `<em>in copia (${r.pz} pz)…</em>`;
+    return `<li class="dtf-st-file"><span class="dtf-st-fname">${escapeHtml(f)}</span>${stato}
+      <button type="button" class="btn btn-secondary btn-sm" onclick="dtfRistampa(${js(v.dir || null)}, ${js(f)})">Ristampa</button></li>`;
+  };
+  const voce = (x) => {
+    if (x.kind === 'perso') return `
+      <li class="dtf-st-voce is-persa">
+        <div class="dtf-st-head is-static"><strong>${escapeHtml(x.o.nome)}</strong><span>stampato il ${fmt(x.at)} · non più in 00-Stampato</span></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="dtfRestorePrinted('${x.o.id}')">Riporta in stampa</button>
+      </li>`;
+    const k = x.v.dir || x.v.nome, open = DtfHist.aperte.has(k), files = x.v.files || [];
+    return `
+      <li class="dtf-st-voce ${open ? 'is-open' : ''}">
+        <button type="button" class="dtf-st-head" aria-expanded="${open}" onclick="dtfHistToggle(${js(k)})">
+          <strong>${escapeHtml(x.v.dir || x.v.nome)}</strong>
+          <span>spostato il ${fmt(x.at)} · ${files.length} ${files.length === 1 ? 'file' : 'file'}${x.o ? ` · ordine ${escapeHtml(x.o.nome)}` : ''}</span>
+          <i aria-hidden="true">${Icons.chevronRight(16)}</i>
+        </button>
+        ${open ? `<ul class="dtf-st-files">${files.length ? files.map(f => fileRow(x.v, f)).join('') : '<li class="dtf-side-empty">Nessun file.</li>'}</ul>` : ''}
+      </li>`;
+  };
   const removedList = lists.removedList.filter(x => dtfMatchInterno(x.o, q));
-  const fmt = (iso) => iso ? new Date(String(iso).length > 10 ? iso : iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' }) : 'data non registrata';
-  const row = (o, when, action) => `
-    <li class="dtf-side-row">
-      <div><strong>${escapeHtml(o.nome)}</strong><span>${when}</span></div>
-      <button type="button" class="btn btn-secondary btn-sm" onclick="${action}('${o.id}')">Ripristina</button>
-    </li>`;
   document.getElementById('dtf-history-modal').innerHTML = `
-    <div class="modal" style="max-width:860px;" role="dialog" aria-modal="true" aria-labelledby="dtf-h-title">
+    <div class="modal" style="max-width:880px;" role="dialog" aria-modal="true" aria-labelledby="dtf-h-title">
       <div class="modal-header">
-        <h2 id="dtf-h-title">Stampati e rimossi</h2>
+        <h2 id="dtf-h-title">Stampati</h2>
         <button class="btn-icon" onclick="closeModal('dtf-history-modal')" aria-label="Chiudi">${Icons.x()}</button>
       </div>
-      <div class="modal-body dtf-history">
-        ${q ? `<p class="dtf-note" style="grid-column:1/-1;margin:0;">Solo gli ordini trovati per "${escapeHtml(DtfState.qInterno.trim())}" · <button type="button" class="link-btn" onclick="DtfState.qInterno='';renderDtfInterno();dtfRenderHistory()">mostra tutti</button></p>` : ''}
-        <section>
-          <h3>Stampati <small>ultimi ${DTF_STAMPATI_DAYS} giorni · ${printed.length}</small></h3>
-          ${printed.length ? `<ul>${printed.map(o => row(o, `stampato il ${fmt(dtfPrintedDate(o))}`, 'dtfRestorePrinted')).join('')}</ul>` : '<p class="dtf-side-empty">Nessuno.</p>'}
-        </section>
-        <section>
-          <h3>Rimossi <small>${removedList.length}</small></h3>
-          ${removedList.length ? `<ul>${removedList.map(({ o, at }) => row(o, `tolto il ${fmt(at)}`, 'dtfRestoreRemoved')).join('')}</ul>` : '<p class="dtf-side-empty">Nessuno.</p>'}
-        </section>
+      <div class="modal-body dtf-st">
+        <p class="dtf-note">Cartella «00-Stampato», dal più recente${cartella ? '' : ' · il Mac mini non l\'ha ancora letta'}. In rosso gli ordini stampati negli ultimi 30 giorni che lì non ci sono più.${q ? ` Solo «${escapeHtml(DtfState.qInterno.trim())}» · <button type="button" class="link-btn" onclick="DtfState.qInterno='';renderDtfInterno();dtfRenderHistory()">mostra tutti</button>` : ''}</p>
+        ${tutte.length ? `<ul class="dtf-st-lista">${tutte.map(voce).join('')}</ul>` : '<div class="empty-list">Niente in 00-Stampato.</div>'}
+        <button type="button" class="link-btn dtf-st-rimossi" onclick="DtfHist.rimossi=!DtfHist.rimossi;dtfRenderHistory()">${DtfHist.rimossi ? 'Nascondi' : 'Mostra'} gli ordini tolti dalla lista · ${removedList.length}</button>
+        ${DtfHist.rimossi ? `<ul class="dtf-st-lista">${removedList.map(({ o, at }) => `
+          <li class="dtf-st-voce"><div class="dtf-st-head is-static"><strong>${escapeHtml(o.nome)}</strong><span>tolto il ${fmt(at)}</span></div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="dtfRestoreRemoved('${o.id}')">Ripristina</button></li>`).join('') || '<li class="dtf-side-empty">Nessuno.</li>'}</ul>` : ''}
       </div>
     </div>`;
+}
+function dtfHistToggle(k) { DtfHist.aperte.has(k) ? DtfHist.aperte.delete(k) : DtfHist.aperte.add(k); dtfRenderHistory(); }
+
+// Ristampa di un file di 00-Stampato: quanti pezzi, poi il Mac mini lo copia in 1. Stampare/Ristampare
+// col nome «<cartella> - <file>» e i pezzi nel nome (-<N>pz), lo misura e conta i metri (Report → Ristampe)
+async function dtfRistampa(dir, file) {
+  const nome = file.split('/').pop();
+  const m = nome.match(/(\d+)\s*pz/i);
+  const v = await uiPrompt(`Quanti pezzi di «${nome}» ristampare?`, { title: 'Ristampa', type: 'number', value: m ? m[1] : '1', ok: 'Ristampa' });
+  if (v == null) return;
+  const pz = parseInt(String(v).trim(), 10);
+  if (!(pz > 0)) { showToast('Scrivi un numero di pezzi maggiore di zero', 'error'); return; }
+  const tutte = Object.fromEntries(Object.entries(dtfRistampe()).filter(([, r]) => r?.at && Date.now() - new Date(r.at).getTime() < 30 * 864e5));
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  try {
+    await TCFactory.setSetting(DTF_RISTAMPA_KEY, { ...tutte, [id]: { dir, file, pz, at: new Date().toISOString() } });
+    showToast(DtfCartella.server() ? `«${nome}»: ${pz} pz in Ristampare entro un minuto` : `«${nome}» segnato: si copia quando il Mac mini è attivo`,
+      DtfCartella.server() ? 'success' : 'error');
+  } catch (e) { console.error('[dtf ristampa]', e); showToast('Non salvato: riprova', 'error'); }
+  dtfRenderHistory();
 }
 
 const dtfAfterHistoryChange = () => {
@@ -561,7 +627,7 @@ async function dtfStampatoRichiedi(nomi) {
 // il conto terzi dal suo calendario, i negozi dal database: sql/dtf-report.sql)
 function dtfRegistraStampa(nome) {
   const c = (typeof DtfCartella !== 'undefined' ? DtfCartella.info()?.cartelle || [] : []).find(x => x.nome === nome);
-  if (!c || c.ordine || c.ct || c.negozio || !(c.metri > 0)) return;
+  if (!c || c.ordine || c.ct || c.negozio || c.ristampa || !(c.metri > 0)) return;
   supabaseClient.from('dtf_stampe').insert({ tipo: 'cartella', nome, metri: Math.round(c.metri * 100) / 100, files: c.files || null })
     .then(({ error }) => { if (error) console.error('[dtf report]', error); else if (typeof DtfFile !== 'undefined') DtfFile.reportAt = 0; });
 }
