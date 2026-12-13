@@ -54,52 +54,43 @@ function renderFornitoriPage() {
     .filter(x => !q || [x.f.nome, x.f.ragione_sociale, x.f.piva, x.f.citta, x.f.email].some(v => String(v || '').toLowerCase().includes(q)))
     .sort((a, b) => b.s.anno - a.s.anno || a.f.nome.localeCompare(b.f.nome, 'it'));
   const somma = (k) => tutti.reduce((t, x) => t + x.s[k], 0);
-  const conta = (c) => tutti.filter(x => c === 'tutti' || (x.f.categoria || '') === c).length;
   const anni = [...new Set([...DtfAcq.confermati().map(a => Number(String(a.data || a.creato || '').slice(0, 4))).filter(Boolean), new Date().getFullYear()])].sort();
   const arrivi = DtfAcq.arrivi();
 
-  const righe = lista.map(({ f, s }) => {
-    const sede = [f.citta, f.provincia && `(${f.provincia})`].filter(Boolean).join(' ');
-    const manca = !f.ragione_sociale || !f.piva;
-    return `<tr class="data-row" tabindex="0" onclick="apriFornitore('${f.id}')" onkeydown="if(event.key==='Enter')apriFornitore('${f.id}')">
-      <td data-label="Fornitore"><strong>${escapeHtml(f.nome)}</strong><small>${escapeHtml(f.ragione_sociale || '')}${manca ? ' <b class="forn-manca">dati societari da completare</b>' : ''}</small></td>
-      <td class="hide-sm">${f.categoria ? `<span class="forn-cat is-${f.categoria}">${FORNITORI_CATEGORIE[f.categoria]}</span>` : '<span class="muted">—</span>'}</td>
-      <td class="hide-sm"><div class="cell-stack"><span>${f.piva ? escapeHtml(f.piva) : '<span class="muted">—</span>'}</span><small>${escapeHtml(sede)}</small></div></td>
-      <td class="num">${fornEur(s.mese)}</td>
-      <td class="num"><strong>${fornEur(s.anno)}</strong>${s.spedAnno ? `<small>di cui sped. ${DtfAcq.eur(s.spedAnno)}</small>` : ''}</td>
-      <td class="num hide-sm">${s.ddt || '<span class="muted">0</span>'}</td>
-    </tr>`;
-  }).join('');
+  const meseNome = new Date().toLocaleDateString('it-IT', { month: 'long' });
+  const cifra = (l, v, cls = '') => `<div class="forn-cifra ${cls} ${v ? '' : 'is-zero'}"><small>${l}</small><b>${v ? DtfAcq.eur(v) : '—'}</b></div>`;
+
+  // Lista: solo nome e categoria più le tre spese; i dati societari si vedono aprendo il fornitore
+  const righe = lista.map(({ f, s }) => `
+    <button type="button" class="forn-riga ${f.categoria ? 'is-' + f.categoria : ''}" onclick="apriFornitore('${f.id}')">
+      <span class="forn-riga-nome"><b>${escapeHtml(f.nome)}</b>${f.categoria ? `<span class="forn-cat is-${f.categoria}">${FORNITORI_CATEGORIE[f.categoria]}</span>` : ''}</span>
+      ${cifra(meseNome, s.mese)}${cifra('Anno ' + anno, s.anno, 'is-anno')}${cifra('Spedizioni ' + anno, s.spedAnno)}
+    </button>`).join('');
 
   root.innerHTML = `
-    <div class="forn-testa">
-      <div class="forn-kpi"><span>Questo mese</span><b>${DtfAcq.eur(somma('mese'))}</b></div>
-      <div class="forn-kpi"><span>Anno ${anno}</span><b>${DtfAcq.eur(somma('anno'))}</b></div>
-      <div class="forn-kpi"><span>Spedizioni ${anno}</span><b>${DtfAcq.eur(somma('spedAnno'))}</b></div>
-      <div class="forn-kpi"><span>Fornitori</span><b>${tutti.length}</b></div>
-      <div class="forn-azioni">
-        ${arrivi.map(a => `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${a.id}')" title="DDT da confermare">${Icons.pacco(15)} <b>Da confermare</b> ${escapeHtml(a.fornitore || 'DDT')}</button>`).join('')}
-        <button type="button" class="btn btn-primary" onclick="DtfAcq.apri()">${Icons.download(15)} Carica DDT</button>
-      </div>
-    </div>
-    <div class="glass-card page-card list-shell">
-      <div class="table-toolbar forn-toolbar">
-        <div class="forn-filtri">
-          ${[['tutti', 'Tutti'], ['abbigliamento', 'Abbigliamento'], ['materiali', 'Materiali di stampa'], ['altro', 'Altro']].map(([k, n]) =>
-            `<button type="button" class="forn-filtro ${FornState.categoria === k ? 'is-on' : ''}" onclick="FornState.categoria='${k}';renderFornitoriPage()">${n} <b>${conta(k)}</b></button>`).join('')}
+    <div class="glass-card list-shell">
+      <div class="scorte-testa">
+        <div class="lav-boxes scorte-negozi" role="group" aria-label="Categorie">
+          ${[['tutti', 'Tutti'], ['abbigliamento', 'Abbigliamento'], ['materiali', 'Materiali di stampa'], ['altro', 'Altro']].map(([k, n]) => {
+            const on = FornState.categoria === k;
+            return `<button type="button" class="lav-box lav-box-riga ${on ? 'active' : ''}" aria-pressed="${on}" onclick="FornState.categoria='${k}';renderFornitoriPage()"><span class="lav-box-nome">${n}</span></button>`;
+          }).join('')}
         </div>
+        <div class="dff-barra">
+          ${arrivi.map(a => `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${a.id}')" title="DDT letto, da controllare e confermare">${Icons.package(16)}<span><b>Da confermare</b> ${escapeHtml(a.fornitore || 'DDT')}</span></button>`).join('')}
+          <button type="button" class="btn btn-primary dff-ddt-btn" onclick="DtfAcq.apri()">${Icons.paperclip(15)} Carica DDT</button>
+        </div>
+      </div>
+      <div class="forn-totali">
+        ${cifra('Spesa di ' + meseNome, somma('mese'))}${cifra('Totale ' + anno, somma('anno'), 'is-anno')}${cifra('Spedizioni ' + anno, somma('spedAnno'))}
+      </div>
+      <div class="forn-toolbar">
         <div class="forn-anni">${anni.length < 2 ? '' : anni.map(y => `<button type="button" class="forn-filtro ${y === anno ? 'is-on' : ''}" onclick="FornState.anno=${y};renderFornitoriPage()">${y}</button>`).join('')}</div>
-        <input class="form-input forn-cerca" type="search" placeholder="Cerca nome, P.IVA, città…" value="${escapeHtml(FornState.cerca)}"
+        <input class="form-input forn-cerca" type="search" placeholder="Cerca fornitore…" value="${escapeHtml(FornState.cerca)}"
           oninput="FornState.cerca=this.value;clearTimeout(window._fornT);window._fornT=setTimeout(()=>{renderFornitoriPage();const i=document.querySelector('.forn-cerca');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
       </div>
       ${DtfAcq.errore ? `<p class="dff-consiglio is-rosso">Spese non caricate: ${escapeHtml(DtfAcq.errore)}</p>` : ''}
-      ${lista.length ? `
-      <div class="table-scroll">
-        <table class="data-table cards-sm forn-tabella">
-          <thead><tr><th>Fornitore</th><th class="hide-sm">Categoria</th><th class="hide-sm">P.IVA e sede</th><th class="num">Questo mese</th><th class="num">Anno ${anno}</th><th class="num hide-sm">DDT</th></tr></thead>
-          <tbody>${righe}</tbody>
-        </table>
-      </div>` : '<div class="empty-list">Nessun fornitore.</div>'}
+      ${lista.length ? `<div class="forn-lista">${righe}</div>` : '<div class="empty-list">Nessun fornitore.</div>'}
     </div>`;
 }
 
