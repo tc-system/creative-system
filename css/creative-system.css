@@ -1589,3 +1589,12 @@ html.dark .dff-arrivo { color: #fef08a; background: #3a2f0b; }
 .dff-scarta { color: #b91c1c; }
 .dff-acq-file { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 800px) { .dff-ddt-scelta { grid-template-columns: 1fr; } }
+
+.dff-riscontro { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 14px; border-radius: 16px; corner-shape: squircle; font-size: 0.8rem; font-weight: 700;
+  color: var(--text-secondary); background: var(--bg-card); box-shadow: var(--shadow-sm); }
+.dff-nota .dff-riscontro { min-height: 0; padding: 2px 10px; border-radius: 999px; }
+.dff-riscontro b { font-size: 1rem; font-weight: 900; }
+.dff-riscontro.is-pieno { color: #14532d; background: #dcfce7; box-shadow: inset 0 0 0 1.5px #22c55e; }
+.dff-riscontro.is-buono { color: #1e3a8a; background: #dbeafe; }
+.dff-riscontro.is-basso { color: #7f1d1d; background: #fee2e2; }
+html.dark .dff-riscontro.is-pieno, html.dark .dff-riscontro.is-buono, html.dark .dff-riscontro.is-basso { color: #f1f5f9; background: color-mix(in srgb, currentColor 12%, transparent); }

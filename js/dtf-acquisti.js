@@ -151,6 +151,7 @@ const DtfAcq = {
     return `<div class="dff-barra">
       ${arrivi.map(a => `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${a.id}')" title="DDT letto, da controllare e confermare">
         ${Icons.package(16)}<span><b>Da confermare</b> ${escapeHtml(a.fornitore || 'DDT')}${a.numero ? ` n. ${escapeHtml(a.numero)}` : ''}</span></button>`).join('')}
+      ${this.lista ? this._riscontroHtml() : ''}
       <button type="button" class="of-ai-btn dff-consigli-btn" onclick="DtfAcq.apriConsigli()" title="Cosa ordinare e quando, per risparmiare e non restare senza"><span class="of-ai-stella" aria-hidden="true">✦</span> Consigli</button>
       <button type="button" class="btn btn-primary dff-ddt-btn" onclick="DtfAcq.apri()">${Icons.paperclip(15)} Carica DDT</button>
     </div>`;
@@ -304,7 +305,7 @@ const DtfAcq = {
             <span>Inquadra il QR con la fotocamera: si apre la pagina per fotografare il DDT. Quando lo invii si apre qui da solo. Vale 30 minuti.</span>
           </div>
         </div>
-        <p class="dff-nota">Il DDT lo legge Claude: fornitore, materiali, pezzi, prezzi e spedizione. Prima di caricare le scorte lo controlli tu; ogni materiale va da solo nella sua sezione (DTF, Sublimazione, Grande formato).</p>`;
+        <p class="dff-nota">${this.lista ? this._riscontroHtml() + ' · ' : ''}Il DDT lo legge Claude: fornitore, materiali, pezzi, prezzi e spedizione. Prima di caricare le scorte lo controlli tu; ogni materiale va da solo nella sua sezione (DTF, Sublimazione, Grande formato). Il riscontro dice quanto la lettura era giusta: quando resta al 100% per qualche DDT si può passare al caricamento automatico.</p>`;
     }
     el.innerHTML = `
       <div class="modal" style="max-width:1000px;" role="dialog" aria-modal="true" aria-labelledby="dtf-ddt-title">
@@ -449,6 +450,43 @@ const DtfAcq = {
     this.carica();
   },
 
+  // ── Riscontro della lettura: lettura di Claude (riga salvata) contro quello confermato ──
+  // Un punto per fornitore, numero, data, spedizione e totale; tre per riga (materiale e sezione, pezzi, prezzo).
+  // Righe tolte o aggiunte a mano contano come sbagliate.
+  riscontro(letto, d, righe) {
+    const t = (x) => String(x ?? '').trim().toLowerCase();
+    const n = (x) => x == null || x === '' ? null : Math.round(Number(x) * 100) / 100;
+    const diff = [];
+    let ok = 0, tot = 0;
+    const prova = (nome, a, b) => { tot++; if (a === b) ok++; else diff.push(nome); };
+    prova('fornitore', t(letto.fornitore), t(d.fornitore));
+    prova('numero', t(letto.numero), t(d.numero));
+    prova('data', t(letto.data), t(d.data));
+    prova('spedizione', n(letto.spedizione), n(d.spedizione));
+    prova('totale', n(letto.totale), n(d.totale));
+    const orig = letto.righe || [];
+    for (let i = 0; i < Math.max(orig.length, righe.length); i++) {
+      const a = orig[i], b = righe[i], nome = b?.descrizione || a?.descrizione || `riga ${i + 1}`;
+      if (!a || !b) { tot += 3; diff.push(`${nome}: ${a ? 'tolta' : 'aggiunta'}`); continue; }
+      prova(`${nome}: materiale`, `${a.materiale || ''}|${this.repRiga(a, letto)}`, `${b.materiale || ''}|${b.reparto}`);
+      prova(`${nome}: pezzi`, n(a.quantita), n(b.quantita));
+      prova(`${nome}: prezzo`, n(a.prezzo), n(b.prezzo));
+    }
+    return { perc: tot ? Math.round(ok / tot * 100) : 100, diff };
+  },
+  // Riscontro degli ultimi DDT confermati (dal più recente)
+  riscontri(k = 10) {
+    return this.confermati().filter(a => a.riscontro != null).sort((a, b) => String(b.creato).localeCompare(String(a.creato))).slice(0, k);
+  },
+  _riscontroHtml() {
+    const r = this.riscontri();
+    if (!r.length) return '<span class="dff-riscontro" title="Si calcola a ogni DDT confermato">Riscontro lettura: —</span>';
+    const media = Math.round(r.reduce((t, a) => t + Number(a.riscontro), 0) / r.length);
+    const pieni = r.slice(0, 5).every(a => Number(a.riscontro) === 100) && r.length >= 5;
+    const titolo = `Ultimi ${r.length} DDT: ${r.map(a => `${Math.round(a.riscontro)}%`).join(', ')}${pieni ? ' · ultimi 5 tutti al 100%: si può passare all\'automatico' : ''}`;
+    return `<span class="dff-riscontro ${pieni ? 'is-pieno' : media >= 90 ? 'is-buono' : 'is-basso'}" title="${titolo}">Riscontro lettura <b>${media}%</b>${pieni ? ' · pronto per l\'automatico' : ''}</span>`;
+  },
+
   async conferma() {
     const b = this.bozza, d = b?.ddt;
     if (!d || b.salvando) return;
@@ -477,10 +515,13 @@ const DtfAcq = {
         if (!vecchio || String(d.data) >= String(vecchio.data || '')) prezzi[r.materiale] = { prezzo: Math.round(pr * 100) / 100, data: d.data, fornitore: forn?.nome || d.fornitore };
       }
       const reparti = [...new Set(righe.map(r => r.reparto))];
+      const letto = (this.lista || []).find(x => x.id === b.id) || {};
+      const risc = this.riscontro(letto, d, righe);
       // DDT confermato (solo se ancora da confermare: niente doppioni da due computer)
       const { data: ok, error } = await supabaseClient.from('dtf_acquisti').update({
         stato: 'confermato', data: d.data, fornitore: forn?.nome || d.fornitore.trim(), numero: d.numero.trim(), supplier_id: forn?.id || null,
         righe, spedizione: d.spedizione, totale: d.totale, aumenti, reparto: reparti.length === 1 ? reparti[0] : 'misto',
+        riscontro: risc.perc, differenze: risc.diff,
       }).eq('id', b.id).eq('stato', 'da_confermare').select('id');
       if (error) throw error;
       if (!ok?.length) throw new Error('questo DDT è già stato confermato');
@@ -495,7 +536,7 @@ const DtfAcq = {
       this.bozza = null;
       closeModal('dtf-ddt-modal');
       const smistati = Object.entries(DtfFile.REPARTI).map(([rep, R]) => [R.nome, righe.filter(r => r.materiale && r.reparto === rep).reduce((t, r) => t + Number(r.quantita), 0)]).filter(x => x[1]);
-      const testo = smistati.length ? `Scorte caricate: ${smistati.map(([n, q]) => `${q} pz in ${n}`).join(', ')}` : 'DDT confermato';
+      const testo = `${smistati.length ? `Scorte caricate: ${smistati.map(([n, q]) => `${q} pz in ${n}`).join(', ')}` : 'DDT confermato'} · lettura giusta al ${risc.perc}%`;
       showToast(aumenti.length ? `${testo} · PREZZO AUMENTATO: ${aumenti.map(x => `${this.nomeMat(x.materiale)} +${Math.round((x.dopo / x.prima - 1) * 100)}%`).join(', ')}` : testo, aumenti.length ? 'error' : 'success');
       await this.carica();
     } catch (e) {

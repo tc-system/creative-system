@@ -25,3 +25,8 @@ drop policy if exists dtf_ddt_token_legge on dtf_ddt_token;
 drop policy if exists dtf_ddt_token_crea on dtf_ddt_token;
 create policy dtf_ddt_token_legge on dtf_ddt_token for select to authenticated using (app_is_staff());
 create policy dtf_ddt_token_crea  on dtf_ddt_token for insert to authenticated with check (app_is_staff() and ultimo_acquisto is null);
+
+-- Riscontro della lettura (2026-12-13): quanto la lettura di Claude coincide con quello confermato (0–100)
+-- e cosa è stato corretto. Quando resta al 100% per qualche DDT si può passare al caricamento automatico.
+alter table dtf_acquisti add column if not exists riscontro numeric;
+alter table dtf_acquisti add column if not exists differenze jsonb not null default '[]'::jsonb;
