@@ -391,10 +391,10 @@ function renderDtfInterno() {
       <div class="dtf-fissa dtf-fissa-${kind}">
         <strong class="dtf-fissa-nome">${nome}</strong>
         <div class="dtf-fissa-numeri">
-          <span><strong>${dtfMetri(t.metri)} m</strong><small>metri</small></span>
-          <span><strong>${t.files ? dtfFmtTime(t.ore) : '—'}</strong><small>tempo</small></span>
-          ${costoAttivo ? `<span><strong>${euro(t.costo)}</strong><small>costo</small></span>` : ''}
-          <span><strong>${t.files}</strong><small>file</small></span>
+          <span><small>Metri</small><strong>${dtfMetri(t.metri)} m</strong></span>
+          <span><small>Tempo</small><strong>${t.files ? dtfFmtTime(t.ore) : '—'}</strong></span>
+          ${costoAttivo ? `<span><small>Costo</small><strong>${euro(t.costo)}</strong></span>` : ''}
+          <span><small>File</small><strong>${t.files}</strong></span>
         </div>
       </div>`;
   };
