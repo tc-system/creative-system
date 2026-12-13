@@ -17,7 +17,9 @@
 
 .fm-scarica.is-fatto { --lq-fill: #16a34a; --lq-fill-hover: #15803d; --text-primary: #fff; --x-on: #fff; }
 .fm-scegli { display: inline-flex; align-items: center; padding: 0 2px; cursor: pointer; }
-.fm-scegli input { width: 18px; height: 18px; accent-color: var(--brand-gold); cursor: pointer; }
+.fm-scegli input { appearance: none; -webkit-appearance: none; margin: 0; width: 24px; height: 24px; border-radius: 50% !important; corner-shape: round !important; border: 2px solid var(--text-secondary); background: var(--surface, #fff) center / 14px no-repeat; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.fm-scegli input:checked { border-color: var(--brand-gold); background-color: var(--brand-gold); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.fm-scegli input:focus-visible { outline: 2px solid var(--brand-gold); outline-offset: 2px; }
 .fm-scelti { position: sticky; top: 8px; z-index: 2; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 14px; border-radius: 16px; background: var(--fill-hover); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
 .fm-scelti[hidden] { display: none; }
 .fm-scelti span { font-weight: 700; margin-right: auto; }

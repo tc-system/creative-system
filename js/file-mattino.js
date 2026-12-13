@@ -147,10 +147,10 @@ function fmRigaFile(f) {
     <li class="fm-file">
       <span class="fm-file-nome">${escapeHtml(f.nome)}${copie}</span>
       <span class="fm-file-peso">${escapeHtml(stato)}</span>
-      <span class="fm-azioni">${apri}${stampa ? fmCasella(f) : ''}
+      <span class="fm-azioni">${apri}
       <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.percorso)}"
         onclick="${stampa ? 'fmStampa' : 'fmScarica'}(this)"
-        aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>${fmBottoneDdt(f)}
+        aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>${stampa ? fmCasella(f) : ''}${fmBottoneDdt(f)}
       </span>
     </li>`;
 }
@@ -160,10 +160,10 @@ function fmBottoneDdt(f) {
   if (!f.ddt) return '';
   const s = FileMattino.stampe[f.ddt.percorso];
   const titolo = s ? `DDT stampato ${fmQuando(s.stampato_at)}${s.stampato_da ? ` da ${s.stampato_da}` : ''}${fmPrimo(s)}` : 'Stampa i DDT di questi ordini';
-  return `${fmCasella(f.ddt)}
+  return `
       <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.ddt.percorso)}"
         onclick="fmStampa(this)" title="${escapeHtml(titolo)}"
-        aria-label="Stampa il DDT di ${escapeHtml(f.nome)}${s ? ', già stampato' : ''}">${Icons.printer(15)} DDT</button>`;
+        aria-label="Stampa il DDT di ${escapeHtml(f.nome)}${s ? ', già stampato' : ''}">${Icons.printer(15)} DDT</button>${fmCasella(f.ddt)}`;
 }
 
 // Se il file è già stato stampato o scaricato: popup con data, ora e operatore
@@ -303,12 +303,12 @@ async function fmStampa(btn) {
 }
 
 // ── Più DDT insieme ──
-// Casella accanto a ogni bottone di stampa di un DDT
+// Casella a destra di ogni bottone di stampa di un DDT; con Maiusc premuto si scelgono tutte quelle in mezzo
 function fmCasella(f) {
   return `
       <label class="fm-scegli" title="Scegli per stamparlo insieme ad altri DDT">
         <input type="checkbox" data-percorso="${escapeHtml(f.percorso)}" ${FileMattino.scelti.has(f.percorso) ? 'checked' : ''}
-          onchange="fmScegli(this)" aria-label="Scegli ${escapeHtml(f.nome)} per la stampa insieme">
+          onclick="fmScegli(this, event)" onmousedown="if (event.shiftKey) event.preventDefault()" aria-label="Scegli ${escapeHtml(f.nome)} per la stampa insieme">
       </label>`;
 }
 
@@ -329,9 +329,17 @@ function fmAggiornaBarra(giorno) {
   if (el) el.outerHTML = fmBarraScelti(giorno);
 }
 
-function fmScegli(input) {
+function fmScegli(input, ev) {
   const p = input.dataset.percorso;
-  if (input.checked) FileMattino.scelti.add(p); else FileMattino.scelti.delete(p);
+  const caselle = [...(input.closest('.fm-giorno')?.querySelectorAll('.fm-scegli input') || [])];
+  const da = ev?.shiftKey ? caselle.findIndex(c => c.dataset.percorso === FileMattino.ultimo) : -1;
+  const a = caselle.indexOf(input);
+  const gruppo = da >= 0 && a >= 0 ? caselle.slice(Math.min(da, a), Math.max(da, a) + 1) : [input];
+  for (const c of gruppo) {
+    c.checked = input.checked;
+    if (input.checked) FileMattino.scelti.add(c.dataset.percorso); else FileMattino.scelti.delete(c.dataset.percorso);
+  }
+  FileMattino.ultimo = p;
   fmAggiornaBarra(p.split('/')[0]);
 }
 
