@@ -1598,3 +1598,14 @@ html.dark .dff-arrivo { color: #fef08a; background: #3a2f0b; }
 .dff-riscontro.is-buono { color: #1e3a8a; background: #dbeafe; }
 .dff-riscontro.is-basso { color: #7f1d1d; background: #fee2e2; }
 html.dark .dff-riscontro.is-pieno, html.dark .dff-riscontro.is-buono, html.dark .dff-riscontro.is-basso { color: #f1f5f9; background: color-mix(in srgb, currentColor 12%, transparent); }
+
+/* Scorte → Calzini: un box per taglia come gli inchiostri (2026-12-13) */
+.scorte-box { margin: 4px 0 14px; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); }
+.scorte-art { grid-template-columns: 1fr; }
+.scorte-art .dff-scorta-nome { min-height: 0; font-size: 1rem; }
+.scorte-art-campi { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.scorte-art-campi label { display: flex; flex-direction: column; gap: 3px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.scorte-art-campi input { width: 100%; min-width: 0; height: 34px; text-align: center; font-weight: 800; }
+.scorte-art-arrivo { width: 100%; }
+.dff-prev-riordino.is-ok { color: #15803d; }
+@media (max-width: 1100px) { .scorte-box { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

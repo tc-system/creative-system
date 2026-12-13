@@ -179,9 +179,9 @@ function scorteHtml() {
       ${articoli ? 'Spunta gli articoli da contare: da quel momento li scalano gli ordini pagati di tutti i siti e gli ordini del gestionale (anche da Kamon).'
                  : 'Spunta le stampe da contare: da quel momento ogni ordine pagato scala i pezzi.'}</p>
     <div class="scorte-tabella" role="table" aria-label="Scorte">
-      <div class="scorte-tr scorte-th" role="row"><span role="columnheader">${articoli ? 'Articolo' : 'Stampa'}</span><span role="columnheader">Pezzi</span>
+      ${articoli ? '' : `<div class="scorte-tr scorte-th" role="row"><span role="columnheader">${articoli ? 'Articolo' : 'Stampa'}</span><span role="columnheader">Pezzi</span>
         <span role="columnheader">Soglia</span><span role="columnheader">${articoli ? 'Pezzi per arrivo' : 'Pezzi per file'}</span>
-        <span role="columnheader">${articoli ? '' : 'File sul NAS (dentro DATI)'}</span><span role="columnheader"></span></div>
+        <span role="columnheader">${articoli ? '' : 'File sul NAS (dentro DATI)'}</span><span role="columnheader"></span></div>`}
       ${fam.map(scorteFamigliaHtml).join('') || '<div class="empty-list">Nessuna stampa</div>'}
     </div>`;
 }
@@ -198,6 +198,12 @@ function scorteFamigliaHtml(f) {
         ${f.nuovo ? '<span class="chip chip-muted">nuovo</span>' : ''}
         <span class="scorte-meta">${colori ? `${colori} ${f.articolo ? (colori === 1 ? 'taglia' : 'taglie') : f.righe[0].regola === 'bandiere' ? (colori === 1 ? 'bandiera' : 'bandiere') : (colori === 1 ? 'colore' : 'colori')} · ` : ''}${f.venduti} vendut${f.venduti === 1 ? 'o' : 'i'}</span>
       </span>`;
+  // Articoli (calzini, polsini): un box per taglia, come le scorte degli inchiostri (2026-12-13)
+  if (f.articolo) return `
+    <div class="scorte-fam ${f.conteggia ? 'is-on' : ''}">
+      <div class="scorte-tr" role="row">${nome}</div>
+      ${f.conteggia ? `<div class="dff-scorte scorte-box" style="--n:${Math.max(f.righe.length, 5)}">${f.righe.map(r => scorteBoxHtml(r, singola ? f.nome : r.colore || '—')).join('')}</div>` : ''}
+    </div>`;
   if (singola) return `<div class="scorte-fam ${f.conteggia ? 'is-on' : ''}">${scorteRigaHtml(f.righe[0], nome, f.conteggia)}</div>`;
   return `
     <div class="scorte-fam ${f.conteggia ? 'is-on' : ''}">
@@ -234,6 +240,38 @@ function scorteRigaHtml(r, prima, campi) {
       ${scorteArticolo(r) ? '<span role="cell" class="scorte-vuota"></span>' : `<span role="cell" data-label="File sul NAS">${campo('file', 'text', 'placeholder="Percorso del file" spellcheck="false"')}</span>`}
       <span role="cell" class="scorte-azioni">${r.pezzi_file ? `<button type="button" class="btn btn-secondary scorte-ristampa"
         title="${scorteArticolo(r) ? 'Merce arrivata' : 'Ristampa arrivata'}: aggiunge ${r.pezzi_file} pezzi" onclick="scorteSalva('${r.id}', 'aggiungi', ${r.pezzi_file})">+${r.pezzi_file}</button>` : ''}${stato}</span>
+    </div>`;
+}
+
+// Box di un articolo: pezzi con − e +, soglia, pezzi per arrivo, merce arrivata e previsione della settimana
+function scorteBoxHtml(r, nome) {
+  const campo = (k, extra = '') => `<input class="form-input scorte-in scorte-in-${k}" id="sr-${r.id}-${k}" type="number" ${extra}
+    value="${r[k] == null ? '' : escapeHtml(String(r[k]))}" aria-label="${k}" onchange="scorteSalva('${r.id}', '${k}', this.value)">`;
+  const q = Number(r.quantita) || 0;
+  const pv = ScorteStampe.prev[r.id];
+  let stato = '';
+  if (scorteSotto(r)) stato = '<strong class="dff-prev-riordino">Sotto soglia</strong>';
+  if (pv && (pv.v28 > 0 || pv.da_stampare > 0)) {
+    const tip = `Usati ${pv.v7} negli ultimi 7 giorni e ${pv.v28} negli ultimi 28: circa ${String(pv.ritmo).replace('.', ',')} al giorno.`
+      + ` Prossimi 7 giorni: ${pv.prossimi7} pezzi (con il 10% di margine).${pv.giorni != null ? (pv.giorni ? ` I pezzi bastano per circa ${pv.giorni} giorni.` : ' I pezzi sono finiti.') : ''}`;
+    stato = `<span title="${escapeHtml(tip)}">Settimana: servono <b>${pv.prossimi7} pz</b></span>${pv.giorni != null ? `<span>Bastano: <b>${pv.giorni} giorni</b></span>` : ''}
+      ${pv.da_stampare > 0 ? `<strong class="dff-prev-riordino">Riordina ${pv.da_stampare} pz</strong>` : '<strong class="dff-prev-riordino is-ok">Bastano</strong>'}${scorteSotto(r) ? '<strong class="dff-prev-riordino">Sotto soglia</strong>' : ''}`;
+  }
+  const rosso = scorteSotto(r) || pv?.da_stampare > 0;
+  return `
+    <div class="dff-scorta scorte-art" style="--mat:#94a3b8">
+      <strong class="dff-scorta-nome">${escapeHtml(nome)}</strong>
+      <div class="dff-scorta-q">
+        <button type="button" class="dff-scorta-btn" onclick="scorteSalva('${r.id}', 'quantita', ${q - 1})" aria-label="Uno in meno: ${escapeHtml(nome)}">−</button>
+        ${campo('quantita', 'inputmode="numeric" step="1"')}
+        <button type="button" class="dff-scorta-btn" onclick="scorteSalva('${r.id}', 'quantita', ${q + 1})" aria-label="Uno in più: ${escapeHtml(nome)}">+</button>
+      </div>
+      <div class="scorte-art-campi">
+        <label><span>Soglia</span>${campo('soglia', 'inputmode="numeric" step="1" min="0" placeholder="—"')}</label>
+        <label><span>Per arrivo</span>${campo('pezzi_file', 'inputmode="numeric" step="1" min="1" placeholder="—"')}</label>
+      </div>
+      ${r.pezzi_file ? `<button type="button" class="btn btn-secondary scorte-art-arrivo" title="Merce arrivata: aggiunge ${r.pezzi_file} pezzi" onclick="scorteSalva('${r.id}', 'aggiungi', ${r.pezzi_file})">Arrivati +${r.pezzi_file}</button>` : ''}
+      ${stato ? `<div class="dff-prev ${rosso ? 'is-subito' : ''}">${stato}</div>` : ''}
     </div>`;
 }
 
