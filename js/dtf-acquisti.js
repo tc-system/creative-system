@@ -11,7 +11,9 @@ const DtfAcq = {
   bozza: null,   // { nome, tipo, file, leggendo, errore, ddt }
 
   eur(n) { return '€ ' + (Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
-  nomeMat(id) { return DtfFile.MATERIALI.find(m => m.id === id)?.nome || 'Altro'; },
+  nomeMat(id) { return DtfFile.TUTTI.find(m => m.id === id)?.nome || 'Altro'; },
+  // DDT del reparto aperto in Scorte (DTF, Sublimazione, Grande formato)
+  mie() { return (this.lista || []).filter(a => (a.reparto || 'dtf') === DtfFile.reparto); },
   prezzi() { return DtfFile.scorte().prezzi || {}; },
   data(iso) { return iso ? new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; },
   num(v) { const n = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(n) ? n : null; },
@@ -29,7 +31,7 @@ const DtfAcq = {
   spesa() {
     const anno = String(new Date().getFullYear());
     const per = {}; let spedAnno = 0, spedTot = 0, totAnno = 0, tot = 0, dalInizio = 0;
-    for (const a of this.lista || []) {
+    for (const a of this.mie()) {
       const inAnno = String(a.data || a.creato || '').startsWith(anno);
       const sped = Number(a.spedizione) || 0;
       spedTot += sped; if (inAnno) spedAnno += sped;
@@ -52,14 +54,14 @@ const DtfAcq = {
   migliore(id) {
     const da = localISODate(new Date(Date.now() - 365 * 864e5));
     let best = null;
-    for (const a of this.lista || []) {
+    for (const a of this.mie()) {
       if (String(a.data || '') < da) continue;
       for (const r of a.righe || []) if (r.materiale === id && Number(r.prezzo) > 0 && (!best || Number(r.prezzo) < best.prezzo)) best = { prezzo: Number(r.prezzo), fornitore: a.fornitore, data: a.data };
     }
     return best;
   },
   spedMedia() {
-    const s = (this.lista || []).filter(a => a.spedizione != null).map(a => Number(a.spedizione) || 0);
+    const s = this.mie().filter(a => a.spedizione != null).map(a => Number(a.spedizione) || 0);
     return s.length ? s.reduce((t, x) => t + x, 0) / s.length : null;
   },
 
@@ -98,7 +100,7 @@ const DtfAcq = {
   },
   aumentiRecenti() {
     const da = localISODate(new Date(Date.now() - 60 * 864e5));
-    return (this.lista || []).filter(a => String(a.data || a.creato || '') >= da)
+    return this.mie().filter(a => String(a.data || a.creato || '') >= da)
       .flatMap(a => (a.aumenti || []).map(x => ({ ...x, fornitore: a.fornitore })));
   },
 
@@ -113,7 +115,7 @@ const DtfAcq = {
   html() {
     if (!this.lista && Date.now() - this.at > 60000) setTimeout(() => this.carica());
     const s = this.lista ? this.spesa() : null;
-    const righeSpesa = s ? [...DtfFile.MATERIALI.map(m => ({ id: m.id, nome: m.nome, colore: m.colore })), { id: '', nome: 'Altro (polvere, ricambi…)', colore: '#cbd5e1' }]
+    const righeSpesa = s ? [...DtfFile.MATERIALI.map(m => ({ id: m.id, nome: m.nome, colore: m.colore })), { id: '', nome: DtfFile.reparto === 'dtf' ? 'Altro (polvere, ricambi…)' : 'Altro', colore: '#cbd5e1' }]
       .map(m => ({ ...m, ...(s.per[m.id] || { pezzi: 0, pezziAnno: 0, speso: 0, spesoAnno: 0 }) }))
       .filter(m => m.id || m.speso) : [];
     return `
@@ -128,7 +130,7 @@ const DtfAcq = {
           <div class="dtf-cq-k"><span>Speso nel ${s.anno}</span><strong>${this.eur(s.totAnno)}</strong></div>
           <div class="dtf-cq-k"><span>Spedizioni ${s.anno}</span><strong>${this.eur(s.spedAnno)}</strong></div>
           <div class="dtf-cq-k"><span>Speso in totale</span><strong>${this.eur(s.tot)}</strong></div>
-          <div class="dtf-cq-k" title="Materiali e spedizioni dei DDT dal 9 ottobre 2026 ÷ metri stampati"><span>Materiale per metro</span><strong>${s.perMetro ? this.eur(s.perMetro) : '—'}</strong></div>
+          ${DtfFile.conMetri() ? `<div class="dtf-cq-k" title="Materiali e spedizioni dei DDT dal 9 ottobre 2026 ÷ metri stampati"><span>Materiale per metro</span><strong>${s.perMetro ? this.eur(s.perMetro) : '—'}</strong></div>` : ''}
         </div>
         <div class="dff-spesa">
           ${righeSpesa.map(m => {
@@ -146,7 +148,7 @@ const DtfAcq = {
       </section>
       <section class="dff-acq-sez">
         <h3>Storico ordinazioni</h3>
-        ${!this.lista ? '' : this.lista.length ? `<div class="dff-storico">${this.lista.map(a => this._acquisto(a)).join('')}</div>`
+        ${!this.lista ? '' : this.mie().length ? `<div class="dff-storico">${this.mie().map(a => this._acquisto(a)).join('')}</div>`
           : '<div class="empty-list">Nessun DDT caricato. Con «Carica DDT» le quantità arrivano da sole nelle scorte.</div>'}
       </section>`;
   },
@@ -222,7 +224,7 @@ const DtfAcq = {
     const tipo = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
     if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(tipo)) { showToast('Carica un PDF o una foto', 'error'); return; }
     if (file.size > 15 * 1024 * 1024) { showToast('File troppo grande (massimo 15 MB)', 'error'); return; }
-    this.bozza = { nome: file.name, tipo, file, leggendo: true };
+    this.bozza = { nome: file.name, tipo, file, leggendo: true, reparto: DtfFile.reparto };
     this._modal();
     try {
       const data = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(file); });
@@ -234,7 +236,7 @@ const DtfAcq = {
       this.bozza = { ...this.bozza, leggendo: false, ddt: {
         fornitore: d.fornitore || '', numero: d.numero || '', data: /^\d{4}-\d{2}-\d{2}$/.test(d.data) ? d.data : localISODate(new Date()),
         righe: (d.righe || []).map(r => ({ materiale: r.materiale || '', descrizione: r.descrizione || '', quantita: r.quantita, prezzo: r.prezzo, totale: r.totale })),
-        spedizione: d.spedizione, totale: d.totale, dubbi: d.dubbi || '' } };
+        spedizione: d.spedizione, totale: d.totale, dubbi: d.dubbi || '', reparto: this.bozza.reparto } };
     } catch (e) {
       console.error('[ddt]', e);
       this.bozza = { ...this.bozza, leggendo: false, errore: `Non sono riuscito a leggere il DDT: ${e.message}` };
@@ -324,7 +326,7 @@ const DtfAcq = {
       }
       // 3. DDT salvato
       const { error } = await supabaseClient.from('dtf_acquisti').insert({
-        data: d.data, fornitore: d.fornitore.trim(), numero: d.numero.trim(), file_path: percorso, file_nome: b.nome,
+        reparto: d.reparto || DtfFile.reparto, data: d.data, fornitore: d.fornitore.trim(), numero: d.numero.trim(), file_path: percorso, file_nome: b.nome,
         righe, spedizione: d.spedizione, totale: d.totale, aumenti, utente: TCAuth.getNickname() });
       if (error) { supabaseClient.storage.from('ddt-materiali').remove([percorso]); throw error; }
       // 4. Scorte e storico delle quantità

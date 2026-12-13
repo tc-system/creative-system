@@ -33,6 +33,8 @@ create policy dtf_acquisti_cambia on dtf_acquisti for update to authenticated us
 create policy dtf_acquisti_toglie on dtf_acquisti for delete to authenticated using (app_is_staff());
 
 alter table dtf_materiali_log add column if not exists nota text;
+-- Reparto delle Scorte: dtf, sub (Sublimazione), gf (Grande formato) — 2026-12-13
+alter table dtf_acquisti add column if not exists reparto text not null default 'dtf';
 
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('ddt-materiali', 'ddt-materiali', false, 20971520)

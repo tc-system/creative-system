@@ -88,10 +88,12 @@ const DtfFile = {
     if (!el || el.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     el.innerHTML = this._scorte();
   },
-  daRiordinare() {   // materiali da ordinare subito (numero sul box DTF in Scorte)
-    if (!this.ritmo()) return '';
-    return this.MATERIALI.filter(m => this.previsione(m.id, Number(this.scorte()[m.id]) || 0)?.subito).length;
+  daRiordinare(rep = 'dtf') {   // materiali da ordinare subito (numero sul box del reparto in Scorte)
+    const lista = this.TUTTI.filter(m => m.reparto === rep);
+    if (!this.storico || !lista.length) return '';
+    return lista.filter(m => this.previsione(m.id, Number(this.scorte()[m.id]) || 0)?.subito).length;
   },
+
 
   // Dopo aver scritto l'HTML: riempie Coda e Conto terzi (prima apertura: carica clienti e righe)
   async monta() {
@@ -186,15 +188,27 @@ const DtfFile = {
   },
 
   // ── Scorte dei materiali DTF ──
-  MATERIALI: [
-    { id: 'rotoli',       nome: 'Supporto',     colore: '#94a3b8' },
-    { id: 'bianco',       nome: 'Inchiostro bianco',      colore: '#ffffff' },
-    { id: 'ciano',        nome: 'Inchiostro ciano',       colore: '#06b6d4' },
-    { id: 'giallo',       nome: 'Inchiostro giallo',      colore: '#facc15' },
-    { id: 'magenta',      nome: 'Inchiostro magenta',     colore: '#ec4899' },
-    { id: 'nero',         nome: 'Inchiostro nero',        colore: '#111827' },
-    { id: 'manutenzione', nome: 'Liquido di manutenzione', colore: '#a3e635' },
+  // Reparti delle Scorte (2026-12-13): DTF, Sublimazione, Grande formato. Stesse quantità (app_settings dtf_materiali),
+  // stesso storico (dtf_materiali_log) e stessi DDT (dtf_acquisti.reparto); gli id di Sublimazione iniziano con sub_.
+  // Solo il DTF ha i metri stampati: per gli altri il consumo si impara dai pezzi finiti (cali registrati).
+  REPARTI: { dtf: { nome: 'DTF', metri: true }, sub: { nome: 'Sublimazione' }, gf: { nome: 'Grande formato' } },
+  reparto: 'dtf',
+  TUTTI: [
+    { id: 'rotoli',       reparto: 'dtf', nome: 'Supporto',                colore: '#94a3b8' },
+    { id: 'bianco',       reparto: 'dtf', nome: 'Inchiostro bianco',       colore: '#ffffff' },
+    { id: 'ciano',        reparto: 'dtf', nome: 'Inchiostro ciano',        colore: '#06b6d4' },
+    { id: 'magenta',      reparto: 'dtf', nome: 'Inchiostro magenta',      colore: '#ec4899' },
+    { id: 'giallo',       reparto: 'dtf', nome: 'Inchiostro giallo',       colore: '#facc15' },
+    { id: 'nero',         reparto: 'dtf', nome: 'Inchiostro nero',         colore: '#111827' },
+    { id: 'manutenzione', reparto: 'dtf', nome: 'Liquido di manutenzione', colore: '#a3e635' },
+    { id: 'sub_supporto', reparto: 'sub', nome: 'Supporto',                colore: '#94a3b8' },
+    { id: 'sub_ciano',    reparto: 'sub', nome: 'Inchiostro ciano',        colore: '#06b6d4' },
+    { id: 'sub_magenta',  reparto: 'sub', nome: 'Inchiostro magenta',      colore: '#ec4899' },
+    { id: 'sub_giallo',   reparto: 'sub', nome: 'Inchiostro giallo',       colore: '#facc15' },
+    { id: 'sub_nero',     reparto: 'sub', nome: 'Inchiostro nero',         colore: '#111827' },
   ],
+  get MATERIALI() { return this.TUTTI.filter(m => m.reparto === this.reparto); },
+  conMetri() { return !!this.REPARTI[this.reparto]?.metri; },
   scorte() { return TCFactory._settings?.dtf_materiali || {}; },
 
   // ── Previsione (2026-12-13) ──
@@ -241,7 +255,25 @@ const DtfFile = {
     return dtfCoda().reduce((t, x) => t + (x.kind === 'order' ? dtfOrderStats(x.o).metri : Number(x.c?.metri) || 0), 0);
   },
   resa(id) { return Number(this.scorte().rese?.[id]) || this.RESE[id] || 100; },
+  // Reparti senza metri: pezzi finiti (cali) ÷ giorni lavorativi dal primo calo; servono 10 giorni e un calo
+  previsioneSenzaMetri(id, qty) {
+    if (!this.storico) return null;
+    const log = this.storico.log.filter(x => x.materiale === id);
+    const cali = log.filter(x => x.delta < 0);
+    const usati = cali.reduce((t, x) => t - x.delta, 0);
+    let lav = 0;
+    if (cali.length) {
+      const oggi = localISODate(new Date());
+      for (let d = new Date(localISODate(new Date(cali[0].at)) + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= oggi; d.setUTCDate(d.getUTCDate() + 1)) if (this._lav(d.toISOString().slice(0, 10))) lav++;
+    }
+    if (!usati || lav < 10) return { impara: true, subito: qty <= 0 };
+    const perGiorno = usati / lav, durata = qty / perGiorno;
+    return { imparato: true, senzaMetri: true, perGiorno, coda: 0, perCoda: 0, durata,
+      fine: this._piuLavorativi(Math.floor(durata)), riordino: this._piuLavorativi(Math.max(0, Math.floor(durata) - this.ATTESA_GIORNI)),
+      subito: qty <= 0 || durata <= this.ATTESA_GIORNI };
+  },
   previsione(id, qty) {
+    if (!this.TUTTI.find(m => m.id === id && this.REPARTI[m.reparto]?.metri)) return this.previsioneSenzaMetri(id, qty);
     const r = this.ritmo();
     if (!r) return null;
     // Imparato: cali registrati ÷ metri stampati da quando si registra (almeno 15 giorni e 50 m)
@@ -263,6 +295,16 @@ const DtfFile = {
   _prev(id, qty) {
     const p = this.previsione(id, qty);
     if (!p) return '<div class="dff-prev"><span>Calcolo…</span></div>';
+    if (p.impara) return `<div class="dff-prev ${p.subito ? 'is-subito' : ''}"><span>Sto imparando il consumo: scala 1 a ogni pezzo finito (servono 10 giorni lavorativi)</span>${p.subito ? '<strong class="dff-prev-riordino">Scorta a zero</strong>' : ''}</div>`;
+    if (p.senzaMetri) {
+      const dt = (d) => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+      return `<div class="dff-prev ${p.subito ? 'is-subito' : ''}">
+        <span>Si consumano <b>${this._num(p.perGiorno, 2)} pz</b> al giorno</span>
+        <span>1 pz dura <b>${this._num(1 / p.perGiorno)} giorni</b> lavorativi</span>
+        <span>Finisce: <b>${dt(p.fine)}</b></span>
+        <strong class="dff-prev-riordino">${p.subito ? 'Riordina subito' : `Riordina entro il ${dt(p.riordino)}`}</strong>
+      </div>`;
+    }
     const data = (d) => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
     return `<div class="dff-prev ${p.subito ? 'is-subito' : ''}">
         <span>Si stampano <b>${this._num(p.metriGiorno)} m</b> al giorno</span>
@@ -288,8 +330,10 @@ const DtfFile = {
     const q = this.scorte();
     if (Date.now() - this.storicoAt > 5 * 60 * 1000) setTimeout(() => this.caricaStorico());
     const r = this.ritmo();
-    const nota = r ? `<p class="dff-nota">Stampati dal 9 ottobre 2026: <b>${this._num(r.metri, 0)} m</b> in ${r.lav} giorni lavorativi = <b>${this._num(r.perGiorno)} m al giorno</b> · Coda: ${this._num(this.metriCoda())} m da stampare · Riordino ${this.ATTESA_GIORNI} giorni lavorativi prima della fine · «1 pz stampa … m» = quanti metri fai con un rotolo o un flacone: stima da correggere, poi si impara dai pezzi finiti.</p>` : '';
-    return `${nota}<div class="dff-scorte">${this.MATERIALI.map(m => {
+    if (!this.MATERIALI.length) return `<div class="empty-list">Nessun materiale in ${escapeHtml(this.REPARTI[this.reparto]?.nome || '')}: dimmi quali mettere.</div>`;
+    const nota = !this.conMetri() ? '<p class="dff-nota">Il consumo si impara dai pezzi finiti: scala 1 a ogni rotolo o flacone finito. Riordino 7 giorni lavorativi prima della fine.</p>'
+      : r ? `<p class="dff-nota">Stampati dal 9 ottobre 2026: <b>${this._num(r.metri, 0)} m</b> in ${r.lav} giorni lavorativi = <b>${this._num(r.perGiorno)} m al giorno</b> · Coda: ${this._num(this.metriCoda())} m da stampare · Riordino ${this.ATTESA_GIORNI} giorni lavorativi prima della fine · «1 pz stampa … m» = quanti metri fai con un rotolo o un flacone: stima da correggere, poi si impara dai pezzi finiti.</p>` : '';
+    return `${nota}<div class="dff-scorte" style="--n:${this.MATERIALI.length}">${this.MATERIALI.map(m => {
       const n = Number(q[m.id]) || 0;
       return `
       <div class="dff-scorta" style="--mat:${m.colore}">
