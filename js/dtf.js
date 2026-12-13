@@ -285,7 +285,7 @@ function renderDtfInterno() {
 
   // Filtro tipologia: solo tra le tipologie presenti negli ordini da stampare
   DtfState.tag = '';   // niente filtro per tipologia: si stampa per priorità
-  const q = DtfState.qInterno.trim().toLowerCase();
+  const q = dtfQ().trim().toLowerCase();
   const matches = (o) => dtfMatchInterno(o, q);
   const todo = all.filter(matches);
   // Con la ricerca: quanti ne trova anche tra stampati e rimossi
@@ -455,12 +455,6 @@ function renderDtfInterno() {
   // Tipologie tolte (2026-12-13): in stampa niente preferenze, si va per priorità
 
   root.innerHTML = `
-    <div class="dtf-box-head">
-      <div></div>
-      <div class="dtf-head-actions">
-        ${dtfSearchBox('dtf-q-interno', DtfState.qInterno, 'Cerca ordine, cliente, file…', 'dtfSearchInterno(this.value)')}
-      </div>
-    </div>
     ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati</button>.</p>` : ''}
     <div class="dtf-cq-kpi">
       <div class="dtf-cq-k"><span>Ordini</span><strong>${todo.length}</strong></div>
@@ -485,7 +479,7 @@ function renderDtfInterno() {
     ${fisseHtml}
     ${listaCoda.length
       ? `<ol class="dtf-timeline" aria-label="Ordini da stampare">${listaCoda.map(({ x, i }, n) => card(x, i).replace(/(<span class="dtf-pos" aria-hidden="true">)\d+(<\/span>)/, `$1${n + 1}$2`)).join('')}</ol>`
-      : `<div class="empty-list">${q ? `Nessun ordine da stampare trovato per "${escapeHtml(DtfState.qInterno.trim())}".` : 'Nessun ordine da stampare. 🎉'}</div>`}`;
+      : `<div class="empty-list">${q ? `Nessun ordine da stampare trovato per "${escapeHtml(dtfQ().trim())}".` : 'Nessun ordine da stampare. 🎉'}</div>`}`;
   dtfHistAggiorna();
 }
 
@@ -493,6 +487,9 @@ function renderDtfInterno() {
 function dtfHistAggiorna() {
   if (document.getElementById('dtf-history-modal')?.classList.contains('active') && !document.querySelector('#ui-dialog-input')) dtfRenderHistory();
 }
+
+// La coda di stampa usa la ricerca in alto degli Ordini (2026-12-13)
+function dtfQ() { return (typeof AppState !== 'undefined' && AppState.searchQuery) || ''; }
 
 function dtfSearchInterno(v) {
   DtfState.qInterno = v;
@@ -517,7 +514,7 @@ const dtfRistampe = () => TCFactory._settings?.[DTF_RISTAMPA_KEY] || {};
 const DtfHist = { aperte: new Set(), rimossi: false };
 
 function dtfRenderHistory() {
-  const q = DtfState.qInterno.trim().toLowerCase();
+  const q = dtfQ().trim().toLowerCase();
   const lists = dtfLists();
   const info = typeof DtfCartella !== 'undefined' ? DtfCartella.info() : null;
   const cartella = Array.isArray(info?.stampato) ? info.stampato : null;
@@ -577,7 +574,7 @@ function dtfRenderHistory() {
       </div>
       <div class="modal-body dtf-st">
         <p class="dtf-note">${cartella ? 'Cartella «00-Stampato», dal più recente. In rosso gli ordini stampati negli ultimi 30 giorni che lì non ci sono più.'
-          : '<strong>La cartella «00-Stampato» non è ancora letta</strong>: il Mac mini va aggiornato. Intanto qui ci sono gli ordini segnati stampati negli ultimi 30 giorni, senza i file da ristampare.'}${q ? ` Solo «${escapeHtml(DtfState.qInterno.trim())}» · <button type="button" class="link-btn" onclick="DtfState.qInterno='';renderDtfInterno();dtfRenderHistory()">mostra tutti</button>` : ''}</p>
+          : '<strong>La cartella «00-Stampato» non è ancora letta</strong>: il Mac mini va aggiornato. Intanto qui ci sono gli ordini segnati stampati negli ultimi 30 giorni, senza i file da ristampare.'}${q ? ` Solo «${escapeHtml(dtfQ().trim())}» · <button type="button" class="link-btn" onclick="setSearchQuery('');dtfRenderHistory()">mostra tutti</button>` : ''}</p>
         ${tutte.length ? `<ul class="dtf-st-lista">${tutte.map(voce).join('')}</ul>` : '<div class="empty-list">Niente in 00-Stampato.</div>'}
         <button type="button" class="link-btn dtf-st-rimossi" onclick="DtfHist.rimossi=!DtfHist.rimossi;dtfRenderHistory()">${DtfHist.rimossi ? 'Nascondi' : 'Mostra'} gli ordini tolti dalla lista · ${removedList.length}</button>
         ${DtfHist.rimossi ? `<ul class="dtf-st-lista">${removedList.map(({ o, at }) => `

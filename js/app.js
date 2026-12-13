@@ -212,6 +212,7 @@ function toggleSort(key) {
 function setSearchQuery(v) {
   AppState.searchQuery = v;
   renderOrderList();
+  if (document.getElementById('dtf-interno-root') && typeof renderDtfInterno === 'function') renderDtfInterno();
   // Re-focalizza il campo cerca dopo il re-render
   const el = document.querySelector('#ordini-tb input[type="text"]');
   if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
