@@ -1,0 +1,24 @@
+/* Pagina del telefono per fotografare il DDT (ddt.html) */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Nunito', system-ui, sans-serif; background: #111; color: #111; min-height: 100vh; }
+.tel { max-width: 520px; margin: 0 auto; padding: 22px 16px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
+.tel-logo { color: #fff; font-weight: 900; font-size: 1.15rem; letter-spacing: 0.02em; line-height: 1; margin: 4px 0 6px; }
+.tel-card { background: #fff; border-radius: 26px; padding: 20px; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 14px; }
+.tel-card h1 { margin: 0; font-size: 1.35rem; font-weight: 900; }
+.tel-card p { margin: 0; color: #555; line-height: 1.45; }
+.tel-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; border: none; border-radius: 999px; cursor: pointer;
+  font-family: inherit; font-size: 1.05rem; font-weight: 900; color: #111; background: #f5c542; box-shadow: 0 6px 16px -6px rgba(245, 197, 66, 0.8); }
+.tel-btn.is-secondario { background: #eef0f6; box-shadow: none; font-weight: 800; }
+.tel-btn:disabled { opacity: 0.55; }
+.tel-pagine { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tel-pagina { position: relative; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #eef0f6; }
+.tel-pagina img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tel-pagina span { position: absolute; inset: auto 0 0 0; padding: 6px; font-size: 0.72rem; font-weight: 800; background: rgba(255, 255, 255, 0.9); text-align: center; }
+.tel-pagina button { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border: none; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 1rem; }
+.tel-esito { padding: 14px 16px; border-radius: 18px; font-weight: 700; line-height: 1.4; }
+.tel-esito.is-ok { background: #dcfce7; color: #14532d; }
+.tel-esito.is-ko { background: #fee2e2; color: #7f1d1d; }
+.tel-righe { display: flex; flex-direction: column; gap: 6px; }
+.tel-righe span { padding: 8px 12px; border-radius: 12px; background: #f4f5f8; font-weight: 700; font-size: 0.9rem; }
+.tel-gira { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #eee; border-top-color: #f5c542; animation: tel-gira 0.9s linear infinite; align-self: center; }
+@keyframes tel-gira { to { transform: rotate(360deg); } }

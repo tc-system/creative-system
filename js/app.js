@@ -189,14 +189,6 @@ function renderApp() {
   // Sezioni che dipendono da ordini/clienti: si aggiornano anche in tempo reale
   if (Nav.current === 'cestino') renderCestinoPage();
   if (Nav.current === 'planner') renderCalendarSection();
-  if (Nav.current === 'dtf') {
-    const sec = dtfSection();
-    if (!sec) renderInterneDashboard();
-    else if (sec === 'interno') renderDtfInterno();
-    else if (sec === 'terzi') dtfSyncClientOrder();
-    else if (sec !== 'terzi') renderInterneLav(sec);
-  }
-  if (Nav.current === 'esterne') renderEsternePage();
   if (Nav.current === 'clienti') renderClientsPage();
   if (Nav.current === 'prodotti') renderProductsPage();
   if (Nav.current === 'cassa')   renderCassaPage();
@@ -220,6 +212,7 @@ function toggleSort(key) {
 function setSearchQuery(v) {
   AppState.searchQuery = v;
   renderOrderList();
+  if (document.getElementById('dtf-interno-root') && typeof renderDtfInterno === 'function') renderDtfInterno();
   // Re-focalizza il campo cerca dopo il re-render
   const el = document.querySelector('#ordini-tb input[type="text"]');
   if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
@@ -292,9 +285,9 @@ function renderOrderList() {
     const on = (AppState.filterLav || '') === key && (key ? AppState.view !== 'dtffile' : AppState.view === 'active');
     // Senza ordini è grigia e non si clicca (se era già scelta resta cliccabile per toglierla)
     const off = !n && !on;
-    return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
-      onclick="${key ? `setLavFilter('${escapeHtml(key)}')` : 'setOrdiniTutti()'}" title="${off ? `Nessun ordine con ${escapeHtml(nome)} in questa scheda` : key ? `Solo gli ordini con ${escapeHtml(nome)}` : 'Tutti gli ordini della scheda'}">
-      <span class="lav-box-sotto">${sotto}</span>
+    // Nome e numero sulla stessa riga; Interna/Esterna la dice il gruppo (sotto)
+    return `<button type="button" class="lav-box lav-box-riga ${key ? '' : 'lav-box-tutti'} ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
+      onclick="${key ? `setLavFilter('${escapeHtml(key)}')` : 'setOrdiniTutti()'}" title="${off ? `Nessun ordine con ${escapeHtml(nome)} in questa scheda` : key ? `Solo gli ordini con ${escapeHtml(nome)} (${sotto.toLowerCase()})` : 'Tutti gli ordini della scheda'}">
       <span class="lav-box-nome">${escapeHtml(nome)}</span>
       <span class="lav-box-n">${n}</span>
     </button>`;
@@ -302,16 +295,22 @@ function renderOrderList() {
   const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile', bozzeOn = AppState.view === 'bozze';
   const nDff = typeof DtfFile !== 'undefined' ? DtfFile.totale() : 0;
   const lavBoxRow = `<div class="lav-boxes-wrap">
-    <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
+    <div class="lav-boxes ord-lav" role="group" aria-label="Filtra per lavorazione">
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
-      ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
+      ${[['interne', 'Interne', 'Interna'], ['esterne', 'Esterne', 'Esterna']].map(([k, titolo, sotto]) => {
+        const del = lavBoxes.filter(l => l.kind === k);
+        return del.length ? `<div class="lav-gruppo lav-gruppo-${k}" role="group" aria-label="Lavorazioni ${titolo.toLowerCase()}">
+          <span class="lav-gruppo-nome">${titolo}</span>
+          <div class="lav-gruppo-boxes">${del.map(l => lavBox(l.key, l.nome, sotto, lavCount.get(l.key))).join('')}</div>
+        </div>` : '';
+      }).join('')}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
-      title="${dffOn ? 'Torna agli ordini' : 'File DTF da caricare, TIF da creare, file da rinominare'}">
-      ${Icons.paperclip(22)}<span class="lav-box-archivio-nome">DTF-FILE</span><span class="lav-box-archivio-n">${nDff}</span>
+      title="${dffOn ? 'Torna agli ordini' : 'Stampa DTF: coda, file, conto terzi, report e scorte'}">
+      ${Icons.printer(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span></span>
     </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">
-      ${Icons.archive(22)}<span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span>
+      ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span></span>
     </button>
     </div>
   </div>`;
@@ -407,6 +406,13 @@ function renderOrderList() {
   // Ricerca, autore e ordinamento stanno nella barra in alto, accanto al titolo (ordiniToolbarHtml)
   AppState._ordiniTb = { creators, nRisultati: q ? filtered.length : null };
   aggiornaOrdiniToolbar();
+  // DTF-FILE su Coda di stampa o Conto terzi già aperti: si aggiornano le box, non la scheda (non si perde quello che si scrive)
+  if (dffOn && !q && DtfFile.giaAperto()) {
+    const wrap = document.querySelector('#orderlist-root .lav-boxes-wrap');
+    if (wrap) wrap.outerHTML = lavBoxRow;
+    DtfFile.aggiornaAperto();
+    return;
+  }
   document.getElementById('orderlist-root').innerHTML = `
     <div class="glass-card list-shell">
       ${q ? '' : lavBoxRow}
@@ -424,6 +430,7 @@ function renderOrderList() {
     </div>
   `;
   Pulsanti.adattaColonne(document.getElementById('orderlist-root'));
+  if (dffOn && !q) DtfFile.monta();
 }
 
 
@@ -485,7 +492,6 @@ function legendaOrdiniHtml() {
         <p class="leg-nota">Gli ordini evasi non diventano mai arancioni né rossi.</p>
       </section>
       <section><h4>Cose che mancano</h4>
-        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Nella striscia a sinistra, rosso: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Cliccalo: si apre «Cosa manca» e sistemi tutto da lì.')}
         ${voce(btn('manca', '<span class="manca-ico">📋</span>') + btn('bozze-btn manca', Icons.maglietta(17)), 'Riquadro rosso: manca il modulo d\'ordine o mancano le bozze (clic per sistemare).')}
         ${voce('<span class="pay-manca">€ —</span>', 'Manca il totale in € (clic per scriverlo).')}
         ${voce('<span class="leg-tratteggio"></span>', 'Manca la lavorazione (interna o esterna) e l\'ordine non è Neutro (clic per sceglierla).')}
@@ -716,12 +722,7 @@ function renderOrderRow(o) {
   // Gli ordini Neutri non hanno lavorazione né bozze.
   const nBozze = BozzeOrdini.di(o.id).length;
   const manca = ordineManca(o);
-  const mancanti = Object.keys(ORDINE_MANCA_NOMI).filter(k => manca[k]);
   // Triangolo rosso: il clic apre «Cosa manca» (js/ordine-manca.js), da cui si sistema tutto
-  const attenzione = mancanti.length
-    ? `<button type="button" class="orc-attenzione" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" onkeydown="event.stopPropagation()"
-        title="Manca: ${mancanti.map(k => ORDINE_MANCA_NOMI[k]).join(', ')} · clic per sistemare" aria-label="Manca: ${mancanti.map(k => ORDINE_MANCA_NOMI[k]).join(', ')}. Apri per sistemare">${Icons.attenzione(15)}</button>` : '';
-
   const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
     ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
     : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il modulo d'ordine: clic per sistemare"><span class="manca-ico">📋</span></button>` : '';
@@ -730,7 +731,6 @@ function renderOrderRow(o) {
   const payDone  = o.paymentDone || false;
   const invConf  = o.invoiceConfirmed || false;
   const importo  = parseFloat(o.importo) || 0;
-  const impColor = payDone ? '#22c55e' : (importo > 0 ? '#ef4444' : 'var(--text-muted)');
   const impStr   = importo > 0 ? `€ ${importo.toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2})}` : '';
 
   // Pagamento su una riga: fattura, €, poi l'importo (grande)
@@ -741,15 +741,12 @@ function renderOrderRow(o) {
           onclick="event.stopPropagation();toggleInvoiceConfirmed('${o.id}',${!invConf})"
           title="${invConf ? 'Fattura confermata' : 'Conferma fattura'}"
           style="font-size:0.82rem;padding:2px 6px;">🧾</button>
-        <button class="stage-pill ${payDone?'done':''}"
-          onclick="event.stopPropagation();togglePayment('${o.id}',${!payDone})"
-          title="${payDone ? 'Pagato' : 'Segna come pagato'}"
-          style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
-      ${manca.totale ? `<button type="button" class="pay-manca manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il totale in €: clic per scriverlo">€ —</button>` : ''}
-      ${impStr ? `<div class="pay-importo">
-        ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
-      </div>` : ''}
+      ${manca.totale
+        ? `<button type="button" class="pay-euro pay-manca manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il totale in €: clic per scriverlo">€ —</button>`
+        : `<button type="button" class="pay-euro ${payDone ? 'pagato' : importo > 0 ? 'da-pagare' : ''}"
+          onclick="event.stopPropagation();togglePayment('${o.id}',${!payDone})"
+          title="${payDone ? 'Pagato (clic per togliere)' : 'Segna come pagato'}">${impStr || '€'}</button>`}
     </div>`;
 
   const scadenzaCell = `<div class="orc-deadline">${dl
@@ -795,7 +792,6 @@ function renderOrderRow(o) {
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
-      ${attenzione}
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
         <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
@@ -4122,6 +4118,7 @@ const Icons = {
   edit: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
   flag: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>`,
   tag: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`,
+  grafico: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><line x1="4" y1="20" x2="20" y2="20"/><rect x="6" y="11" width="3" height="7"/><rect x="11" y="6" width="3" height="12"/><rect x="16" y="13" width="3" height="5"/></svg>`,
   printer: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
   magic: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/></svg>`,
   logOut: (s=16) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,

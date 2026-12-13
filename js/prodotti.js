@@ -29,7 +29,7 @@ const priceInput = (n) => (n === null || n === undefined) ? '' : String(n).repla
 function renderProductsPage() {
   const root = document.getElementById('prodotti-root');
   if (!root) return;
-  if (Nav.param === 'fornitori' && TCFactory.isProductsAvailable()) { root.innerHTML = renderSuppliersPage(); return; }
+  if (Nav.param === 'fornitori') { Nav.go('fornitori'); return; }   // ora è una sezione della navbar
   if (Nav.param === 'da-inserire' && TCFactory.isProductsAvailable()) { root.innerHTML = renderPendingProductsPage(); return; }
 
   if (!TCFactory.isProductsAvailable()) {
@@ -692,15 +692,27 @@ function openSupplierForm(id = null) {
   const n = id ? TCFactory._products.filter(p => p.fornitore_id === id).length : 0;
   const modal = document.getElementById('supplier-form-modal');
   modal.innerHTML = `
-    <div class="modal" style="max-width:600px;" role="dialog" aria-modal="true" aria-labelledby="sf-title">
+    <div class="modal" style="max-width:720px;" role="dialog" aria-modal="true" aria-labelledby="sf-title">
       <div class="modal-header">
         <h2 id="sf-title">${f ? 'Modifica fornitore' : 'Nuovo fornitore'}</h2>
         <button class="btn-icon" onclick="closeModal('supplier-form-modal')" aria-label="Chiudi">${Icons.x()}</button>
       </div>
       <div class="modal-body" style="gap:14px;">
-        <div class="form-row">${input('nome', 'Nome *', 'maxlength="120"')}${input('referente', 'Referente', 'maxlength="120"')}</div>
-        <div class="form-row">${input('email', 'Email', 'type="email" maxlength="160"')}${input('telefono', 'Telefono', 'type="tel" maxlength="40"')}</div>
-        ${input('sito', 'Sito web', 'type="url" maxlength="300" placeholder="es. www.fornitore.it"')}
+        <div class="form-row">${input('nome', 'Nome *', 'maxlength="120"')}
+          <div class="form-group">
+            <label class="form-label" for="sf-categoria">Categoria</label>
+            <select id="sf-categoria" class="form-input">${Object.entries(FORNITORI_CATEGORIE).map(([k, n]) => `<option value="${k}" ${(f?.categoria || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          </div></div>
+        <div class="sf-gruppo">Dati societari</div>
+        <div class="form-row">${input('ragione_sociale', 'Ragione sociale', 'maxlength="200"')}</div>
+        <div class="form-row">${input('piva', 'Partita IVA', 'maxlength="30"')}${input('codice_fiscale', 'Codice fiscale', 'maxlength="30"')}</div>
+        <div class="form-row">${input('indirizzo', 'Indirizzo sede', 'maxlength="200"')}${input('cap', 'CAP', 'maxlength="12"')}</div>
+        <div class="form-row">${input('citta', 'Città', 'maxlength="80"')}${input('provincia', 'Provincia', 'maxlength="40"')}${input('nazione', 'Nazione', 'maxlength="60"')}</div>
+        <div class="form-row">${input('pec', 'PEC', 'type="email" maxlength="160"')}${input('sdi', 'Codice SDI', 'maxlength="10"')}</div>
+        ${input('iban', 'IBAN', 'maxlength="40"')}
+        <div class="sf-gruppo">Contatti</div>
+        <div class="form-row">${input('referente', 'Referente', 'maxlength="120"')}${input('telefono', 'Telefono', 'type="tel" maxlength="40"')}</div>
+        <div class="form-row">${input('email', 'Email', 'type="email" maxlength="160"')}${input('sito', 'Sito web', 'type="url" maxlength="300" placeholder="es. www.fornitore.it"')}</div>
         <div class="form-group">
           <label class="form-label" for="sf-note">Note</label>
           <textarea id="sf-note" class="form-textarea" maxlength="2000">${v('note')}</textarea>
@@ -722,6 +734,8 @@ async function submitSupplierForm(id) {
   const get = (k) => document.getElementById('sf-' + k)?.value?.trim() || '';
   const fields = Object.fromEntries(TCFactory.SUPPLIER_FIELDS.map(k => [k, get(k)]));
   if (!fields.nome) { document.getElementById('sf-nome')?.focus(); showToast('Inserisci il nome del fornitore', 'error'); return; }
+  fields.categoria = document.getElementById('sf-categoria')?.value || '';
+  fields.iban = fields.iban.replace(/\s+/g, '').toUpperCase();
   if (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) { document.getElementById('sf-email')?.focus(); showToast('Email non valida', 'error'); return; }
   const btn = document.getElementById('sf-save');
   if (btn) { btn.disabled = true; btn.textContent = 'Salvataggio…'; }

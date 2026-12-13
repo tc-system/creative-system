@@ -16,11 +16,10 @@ const NAV_ITEMS = [
   { id: 'file',         label: 'Stampe del giorno', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
   { id: 'comunicazione', label: 'Brand', subtitle: 'Mail, social, WhatsApp, Shopify e spedizioni di ogni brand', icon: () => Icons.messageCircle(19) },
   { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
-  { id: 'dtf',          label: 'Interne',       subtitle: 'Lavorazioni fatte in casa',     icon: () => Icons.printer(19) },
-  { id: 'esterne',      label: 'Esterne',       subtitle: 'Ordini con lavorazione esterna, per tipo', icon: () => Icons.truck(19) },
+  { id: 'scorte',       label: 'Scorte',        subtitle: 'Materiali di stampa, calzini e stampe pronte, con i DDT', icon: () => Icons.pacco(19) },
+  { id: 'fornitori',    label: 'Fornitori',     subtitle: 'Anagrafica, dati societari e spese dai DDT', icon: () => Icons.truck(19) },
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
   { id: 'clienti',      label: 'Clienti',       subtitle: 'Anagrafica clienti',            icon: () => Icons.users(19) },
-  { id: 'scorte',       label: 'Scorte',        subtitle: 'Stampe e articoli pronti dei negozi, scalati dagli ordini', icon: () => Icons.pacco(19) },
   { id: 'contenuti',    label: 'Content Studio', subtitle: 'Brand kit e contenuti social dei brand', icon: () => Icons.magic(19) },
   { id: 'planner',      label: 'Planner',       subtitle: 'Calendario aziendale',          icon: () => Icons.calendarDays(19) },
   { id: 'cassa',        label: 'Cassa',         subtitle: 'Incassi e pagamenti',           icon: () => Icons.wallet(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
@@ -40,7 +39,9 @@ const ALL_SECTIONS = () => [...NAV_ITEMS, ...NAV_FOOTER_ITEMS];
 
 // Vecchi indirizzi → nuova posizione (Staff ora è dentro Impostazioni)
 // Task (tolta il 2026-12-06): #/tasks/task/<id> → Brand, Da fare del negozio del task (openComunicazionePage)
-const NAV_ALIASES = { staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],
+// Interne ed Esterne (tolte il 2026-12-13): tutto in Ordini; #/dtf/interno e #/dtf/terzi → Ordini → DTF-FILE
+const vecchiaDtf = (p) => { if (['interno', 'terzi'].includes(p)) { DtfFile.parte = p === 'interno' ? 'coda' : 'terzi'; AppState.view = 'dtffile'; } return null; };
+const NAV_ALIASES = { dtf: ['ordini', vecchiaDtf], esterne: ['ordini', null], staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],
   tasks: ['comunicazione', (p) => /^task\//.test(p || '') ? p : null] };
 
 // Navbar ridotta a sole icone (solo computer); la scelta resta salvata nel browser
@@ -135,14 +136,13 @@ function renderCurrentView() {
   dtfFlushSaves();   // lasciando la pagina DTF non si perde quello che si stava scrivendo
   switch (Nav.current) {
     case 'ordini':       Pulsanti.adattaColonne(document.getElementById('orderlist-root')); break;
-    case 'dtf':          openDtfPage(); break;
     case 'planner':      renderCalendarSection(); break;
-    case 'esterne':      renderEsternePage(); break;
     case 'prodotti':     renderProductsPage(); break;
     case 'clienti':      renderClientsPage(); break;
     case 'cassa':        renderCassaPage(); break;
     case 'corrispettivi': renderCorrispettiviPage(); break;
     case 'scorte':       renderScortePage(); break;
+    case 'fornitori':    renderFornitoriPage(); break;
     case 'impostazioni': renderSettingsPage(); break;
     case 'cestino':      renderCestinoPage(); break;
     case 'controllo':    openControlPage(); break;
@@ -355,6 +355,8 @@ function renderHeader() {
     ? `<button class="btn btn-primary" onclick="openCalEventDialog(null,null)">${Icons.plus()} <span class="new-order-btn-text">Nuovo evento</span></button>`
     : Nav.current === 'dtf' && dtfSection()
     ? `<button class="btn btn-ghost btn-sm" onclick="Nav.go('dtf')">${Icons.chevronLeft(14)} <span class="new-order-btn-text">Tutte le interne</span></button>`
+    : Nav.current === 'fornitori'
+    ? `<button class="btn btn-primary" onclick="openSupplierForm()">${Icons.plus()} <span class="new-order-btn-text">Nuovo fornitore</span></button>`
     : Nav.current === 'clienti' && !Nav.param && TCFactory.isClientsAvailable()
     ? `<button class="btn btn-primary" onclick="openClientForm()">${Icons.plus()} <span class="new-order-btn-text">Nuovo cliente</span></button>`
     : Nav.current === 'prodotti' && Nav.param === 'fornitori' && TCFactory.isProductsAvailable()
@@ -364,7 +366,6 @@ function renderHeader() {
     ? `<button class="btn btn-ghost btn-sm" onclick="Nav.go('prodotti')">${Icons.chevronLeft(14)} <span class="new-order-btn-text">Prodotti</span></button>`
     : Nav.current === 'prodotti' && TCFactory.isProductsAvailable()
     ? `${TCFactory.getProductsPending().length ? `<button class="btn btn-secondary" onclick="Nav.go('prodotti','da-inserire')">${Icons.plus(15)} <span class="new-order-btn-text">Da inserire (${TCFactory.getProductsPending().length})</span></button>` : ''}
-       <button class="btn btn-secondary" onclick="Nav.go('prodotti','fornitori')">${Icons.truck(15)} <span class="new-order-btn-text">Fornitori</span></button>
        <button class="btn btn-secondary" onclick="openProductExcel()">${Icons.archive(15)} <span class="new-order-btn-text">Excel</span></button>
        <button class="btn btn-secondary" onclick="openProductCategories()">${Icons.tag(15)} <span class="new-order-btn-text">Categorie</span></button>
        <button class="btn btn-secondary" onclick="openProductImport()">${Icons.link(15)} <span class="new-order-btn-text">Importa da link</span></button>
