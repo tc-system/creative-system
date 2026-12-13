@@ -19,7 +19,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { applicaIndirizzi, indirizzoDaMail } from './indirizzi.ts';
-import { applicaArticoli, articoloDaMail, rispondiDiscordante } from './articoli.ts';
+import { applicaArticoli, articoloDaMail, chiediConfermaOrdine, conferme, rispondiDiscordante } from './articoli.ts';
 import { inviaDopoRistampa } from './ristampa.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
@@ -71,12 +71,13 @@ const SCELTE_SVINCOLO = ['nessuna', 'riconsegna', 'riconsegna_preavviso', 'altro
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'pratica', 'memoria'],
+  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'pratica', 'memoria'],
   properties: {
     azione: { type: 'string', enum: ['task', 'scarta'] },
     categoria: { type: 'string', enum: [...Object.keys(TIPI), 'spam_phishing', 'nessuna_azione'] },
     argomento: { type: 'string', enum: ARGOMENTI },
     ordine_non_trovato: { type: 'boolean' },
+    conferma_ordine: { type: 'boolean' },
     modifica: { type: 'string', enum: ['indirizzo', 'articolo', 'altro', 'nessuna'] },
     ordine_modifica: str,
     cambio_articolo: {
@@ -134,6 +135,7 @@ Le correzioni del team valgono più del tuo giudizio: se una mail assomiglia a u
 Campi:
 - categoria: stato_ordine, reso_cambio, problema_ordine, modifica_ordine, info_prodotto, preventivo, pagamenti, bonifico, sviluppo, altro. "sviluppo" per il lavoro tecnico sui sistemi di T&C Factory, che si fa con Claude Code: il gestionale Creative System, il sito Live Printing, la piattaforma Kamon (errori, deploy e avvisi di Railway, Supabase, Vercel o GitHub; integrazioni, API, EDI o import ordini con i fornitori). "bonifico" se il cliente manda la contabile di un bonifico o scrive di aver pagato con bonifico: non confermare mai di aver ricevuto il pagamento, lo verifica una persona. Se la mail contiene più richieste, scegli la categoria di quella che chiede più lavoro all'operatore (per esempio stato ordine + cambio indirizzo = modifica_ordine).
 - argomento: di cosa parla la mail, per smistare la posta. "ordine" per un ordine fatto (stato, modifica, reso, problema); "informazioni" per domande su prodotti, taglie, spedizioni, pagamenti prima di comprare; "preventivo" per richieste di prezzo per quantità o lavori su misura (squadre, aziende, eventi, gare); "collaborazione" per influencer, creator, ambassador, sponsorizzazioni e scambi con i nostri prodotti; "rivenditore" per negozi che vogliono rivendere i nostri prodotti; "candidatura" per chi cerca lavoro da noi; "incasso" per soldi che il negozio deve RICEVERE (cliente che ha pagato con bonifico o ne manda la contabile, cliente o azienda che deve ancora pagarci, richiesta di fattura per un acquisto fatto da noi, rimborsi da PayPal o dal corriere a nostro favore); "pagamento" per soldi che il negozio deve PAGARE (fatture, solleciti, avvisi di scadenza o di addebito di fornitori, utenze, abbonamenti, tasse, commercialista); "fornitore" per altre comunicazioni di fornitori e corrieri senza soldi da pagare; "altro" per il resto.
+- conferma_ordine: true solo se nelle mail precedenti gli abbiamo chiesto di confermare che un ordine (numero e articoli) è il suo e in questa mail lo conferma ("sì", "è il mio", "confermo"); false in tutti gli altri casi. Se conferma e voleva cambiare taglia o colore, modifica è "articolo": prendi ordine_modifica e cambio_articolo dalle sue mail precedenti.
 - ordine_non_trovato: true solo se il cliente parla di un suo ordine e l'unico motivo per cui non puoi rispondere è che non trovi l'ordine (nessun ordine trovato, o nessuno che corrisponda a lui con le regole del dubbio 1); false in tutti gli altri casi. In quel caso la mail che gli chiede numero d'ordine, nome e cognome dell'ordine la manda il gestionale: la bozza scrivila comunque.
 - modifica: "indirizzo" se la categoria è modifica_ordine e l'unica cosa chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme ad altro; "nessuna" in tutti gli altri casi.
 - ordine_modifica: se modifica è "indirizzo" o "articolo", il numero dell'ordine da modificare; "" se non è chiaro quale.
@@ -554,6 +556,7 @@ async function creaTask(db: SupabaseClient, evento: Row, mail: Row, storeId: str
 async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a: Row, ordini: Row[], mittente: string) {
   if (tipo?.autonomia !== 'automatico' || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
   if (a.chiede_rimborso) return false;   // rimborsi: sempre una persona
+  if (a.modifica === 'articolo') return false;   // cambio taglia/colore: la bozza parte solo dopo il cambio (articoli.ts)
   // Ordine in ritardo: risponde da solo con scuse e stima, tranne quando è stato saltato nella coda (problema vero)
   // o la coda non si conosce (Riccardo 2026-12-12)
   if (ordini.some(o => o.tempi?.oltre_i_tempi && (!o.coda || o.coda.posizione === 'saltato'))) return false;
@@ -900,6 +903,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       const motivo = cg && !cg.ok ? cg.motivo : gls.gls_correzione.errore;
       a.dubbi = `Correzione a GLS NON mandata in automatico (${motivo}): scrivi tu a GLS prima di inviare la bozza. ${a.dubbi || ''}`.trim();
     }
+    const articolo = a.modifica === 'articolo' ? articoloDaMail(a, mail, mittente, ordini, await conferme(db, mittente)) : null;
     const riferimenti = ordini.map(o => ({ negozio: o.store_id, numero: o.numero, verificato: delMittente(o, mittente), ...(o.trovato_con ? { trovato_con: o.trovato_con } : {}) }));
     const taskId = await creaTask(db, evento, mail, storeId, tipi, {
       tipo: TIPI[a.categoria] || TIPI.altro,
@@ -911,7 +915,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         categoria: a.categoria, argomento: a.argomento, modifica: a.modifica, lingua: a.lingua, dubbi: a.dubbi, note: a.note, ordini: riferimenti,
         ...(a.ordine_non_trovato ? { ordine_non_trovato: true } : {}),
         ...(a.modifica === 'indirizzo' && a.nuovo_indirizzo?.via ? { indirizzo_proposto: a.nuovo_indirizzo } : {}),
-        ...(a.modifica === 'articolo' ? { articolo_proposto: a.cambio_articolo, ...articoloDaMail(a, mail, mittente, ordini) } : {}),
+        ...(a.modifica === 'articolo' ? { articolo_proposto: a.cambio_articolo, ...articolo } : {}),
         ...(a.chiede_rimborso ? { rimborso: true } : {}),
         ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
         ...indirizzoDaMail(a, mail, mittente, ordini),
@@ -964,10 +968,14 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       return { evento: evento.id, esito: 'richiesta ordine', categoria: a.categoria };
     }
     // Cambio di taglia o colore con email e nome diversi da quelli dell'ordine: dati discordanti
-    if (taskId && casella && a.modifica === 'articolo' && articoloDaMail(a, mail, mittente, ordini)?.articolo_stato === 'discordante'
-        && await rispondiDiscordante(db, casella, mail, a, taskId)) {
+    if (taskId && casella && articolo?.articolo_stato === 'discordante' && await rispondiDiscordante(db, casella, mail, a, taskId)) {
       await chiudi(db, evento.id, 'Dati discordanti: richiesta non presa in carico', taskId);
       return { evento: evento.id, esito: 'dati discordanti', categoria: a.categoria };
+    }
+    // Coincide solo il cognome: prima chiediamo al cliente di confermare ordine e articoli
+    if (taskId && casella && articolo?.articolo_stato === 'da_confermare' && await chiediConfermaOrdine(db, casella, mail, { ...a, ...articolo }, ordini, taskId)) {
+      await chiudi(db, evento.id, 'Chiesta al cliente la conferma dell\'ordine', taskId);
+      return { evento: evento.id, esito: 'conferma ordine', categoria: a.categoria };
     }
     await chiudi(db, evento.id, `Task creato (${a.categoria})`, taskId);
     return { evento: evento.id, esito: 'task', categoria: a.categoria };
