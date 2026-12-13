@@ -279,6 +279,25 @@ A presto,
 
 A presto,
 {negozio}', '[{"nome":"saluto","descrizione":"«Ciao Nome,» se il cliente dà del tu, altrimenti «Buongiorno,»"},{"nome":"se:tu","descrizione":"riga col tu"},{"nome":"se:lei","descrizione":"riga col lei"},{"nome":"negozio","descrizione":"nome del negozio (firma)"}]'::jsonb),
+  ('conferma-ordine-cambio', 'risposte', 28, 'modello', 'Cambio taglia o colore: conferma dell''ordine', 'Quando un cliente chiede di cambiare taglia o colore e coincide solo il cognome dell''ordine (email e nome diversi): prima del cambio gli chiediamo di confermare che l''ordine è quello, con i prodotti. Solo in italiano, una volta per ordine: quando risponde «sì» il cambio va avanti e quell''ordine resta confermato per lui.', 'Al cliente, in risposta alla sua mail, firma del negozio', 'cambio-articolo', '', '{saluto}
+{se:tu}prima di cambiare l''articolo ci confermi che l''ordine è il {ordine}, con questi prodotti?
+{se:lei}prima di cambiare l''articolo ci conferma che l''ordine è il {ordine}, con questi prodotti?
+{articoli}
+
+{se:tu}Rispondi a questa mail con un «sì» e procediamo col cambio.
+{se:lei}Risponda a questa mail con un «sì» e procediamo col cambio.
+
+A presto,
+{negozio}', '', '{saluto}
+{se:tu}prima di cambiare l''articolo ci confermi che l''ordine è il {ordine}, con questi prodotti?
+{se:lei}prima di cambiare l''articolo ci conferma che l''ordine è il {ordine}, con questi prodotti?
+{articoli}
+
+{se:tu}Rispondi a questa mail con un «sì» e procediamo col cambio.
+{se:lei}Risponda a questa mail con un «sì» e procediamo col cambio.
+
+A presto,
+{negozio}', '[{"nome":"saluto","descrizione":"«Ciao Nome,» se il cliente dà del tu, altrimenti «Buongiorno,»"},{"nome":"se:tu","descrizione":"riga col tu"},{"nome":"se:lei","descrizione":"riga col lei"},{"nome":"ordine","descrizione":"numero dell''ordine"},{"nome":"articoli","descrizione":"prodotti dell''ordine, uno per riga"},{"nome":"negozio","descrizione":"nome del negozio (firma)"}]'::jsonb),
   ('disconoscimento-conferma', 'risposte', 30, 'modello', 'Modulo di disconoscimento ricevuto', 'Quando il cliente carica il modulo di disconoscimento firmato (dal link della sua pratica in Resi e reclami), subito dopo l''invio del modulo a GLS. Sempre attiva.', 'Al cliente, dalla casella del negozio', null, 'Il tuo ordine {ordine}', 'Ciao {nome},
 abbiamo ricevuto il modulo firmato per la spedizione {tracking} e l''abbiamo inviato a GLS per aprire la verifica sulla consegna.
 Intanto prepariamo di nuovo il tuo ordine {ordine}: ti scriviamo il nuovo tracking appena parte.

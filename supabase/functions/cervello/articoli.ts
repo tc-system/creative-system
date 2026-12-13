@@ -3,6 +3,8 @@
 // Il cambio parte da solo solo se:
 //   • la mail viene dall'email dell'ordine O porta il nome e cognome dell'ordine (non dal modulo contatti), un solo ordine;
 //     se nessuno dei due coincide si risponde che i dati sono discordanti (mail_testi 'dati-discordanti');
+//     se coincide solo il cognome, prima si chiede al cliente di confermare ordine e articoli (mail_testi
+//     'conferma-ordine-cambio'): quando conferma, il cambio va avanti (e quell'ordine resta confermato per lui);
 //   • l'ordine è ancora da evadere (se è già stampato si cambia lo stesso: task «RISTAMPARE DDT», vedi ristampa.ts);
 //   • l'articolo non è personalizzato (Shopify, cambiando la variante, perderebbe i campi della personalizzazione);
 //   • la variante nuova esiste nello stesso prodotto, è in vendita e costa uguale (niente differenze da pagare).
@@ -25,13 +27,58 @@ const daModuloContatti = (mail: Row) => /@shopify\.com>?$/i.test(mail.message_id
 const TAGLIA = /taglia|size|misura/i;
 const COLORE = /colore|color|colour/i;
 
-// Nome e cognome dell'ordine (almeno due parole) presenti nel nome del mittente o nella sua mail
+// Nome e cognome dell'ordine (almeno due parole) presenti nel nome del mittente o nella sua mail:
+// 'pieno' se ci sono tutti, 'cognome' se c'è solo il cognome (le parole dopo la prima), '' altrimenti
 const parole = (s: unknown) => norm(s).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(p => p.length >= 2);
-function stessoNome(cliente: unknown, mail: Row) {
+function stessoNome(cliente: unknown, mail: Row): 'pieno' | 'cognome' | '' {
   const nome = parole(cliente);
-  if (nome.length < 2) return false;
+  if (nome.length < 2) return '';
   const dove = new Set([...parole(mail.da_nome), ...parole(String(mail.testo || '').slice(0, 3000))]);
-  return nome.every(p => dove.has(p));
+  if (nome.every(p => dove.has(p))) return 'pieno';
+  return nome.slice(1).some(p => p.length >= 3 && dove.has(p)) ? 'cognome' : '';
+}
+
+// Ordini che il mittente ha già confermato come suoi (solo cognome uguale), e quelli per cui gli abbiamo chiesto
+// la conferma negli ultimi 7 giorni
+export async function conferme(db: SupabaseClient, mittente: string) {
+  if (!mittente) return { confermati: [] as string[], chiesti: [] as string[] };
+  const { data: sue } = await db.from('mail_messaggi').select('id').eq('direzione', 'in').ilike('da_email', mittente.replace(/([%_\\])/g, '\\$1'))
+    .gte('ricevuto_at', new Date(Date.now() - 60 * 86_400_000).toISOString()).limit(200);
+  const ids = (sue || []).map((m: Row) => m.id);
+  if (!ids.length) return { confermati: [], chiesti: [] };
+  const { data: t } = await db.from('tasks').select('created_at, analisi').in('mail_id', ids)
+    .or('analisi->>ordine_confermato.not.is.null,analisi->>conferma_ordine_richiesta.not.is.null');
+  const sette = Date.now() - 7 * 86_400_000;
+  return {
+    confermati: (t || []).map((x: Row) => x.analisi?.ordine_confermato).filter(Boolean),
+    chiesti: (t || []).filter((x: Row) => new Date(x.created_at).getTime() > sette).map((x: Row) => x.analisi?.conferma_ordine_richiesta).filter(Boolean),
+  };
+}
+
+// Solo cognome uguale: chiediamo al cliente se l'ordine è proprio quello, con gli articoli. Task chiuso: quando
+// risponde confermando, la sua mail torna al cervello e il cambio va avanti
+export async function chiediConfermaOrdine(db: SupabaseClient, casella: Row, mail: Row, a: Row, ordini: Row[], taskId: string) {
+  if ((a.lingua || 'it') !== 'it') return false;
+  const numero = a.articolo_ordine?.numero || '';
+  const o = ordini.find(x => x.numero === numero && x.store_id === a.articolo_ordine?.negozio);
+  if (!o) return false;
+  const articoli = (o.righe || []).map((r: Row) => `- ${r.qnt} × ${r.titolo}${r.variante ? ` (${r.variante})` : ''}`).join('\n');
+  const primaRiga = String(a.bozza || '').trim().split('\n')[0] || '';
+  const lei = /^(buongiorno|buonasera|gentile|salve)\b/i.test(primaRiga);
+  const nome = (primaRiga.match(/^(?:ciao|buongiorno|buonasera|gentile|salve)\s+([^,\n]{2,40}),/i) || [])[1] || '';
+  const testo = mailOriginale(await testiMail(db), 'conferma-ordine-cambio', {
+    saluto: lei ? 'Buongiorno,' : nome ? `Ciao ${nome},` : 'Ciao,', tu: !lei, lei, negozio: casella.nome || '', ordine: numero, articoli,
+  }).testo;
+  const { data: t } = await db.from('tasks').select('analisi').eq('id', taskId).maybeSingle();
+  try {
+    await inviaRisposta(db, casella, mail, testo);
+    await db.from('tasks').update({ stato: 'completato', motivo: `Solo il cognome coincide: chiesto al cliente di confermare l'ordine ${numero}`,
+      risposta_inviata_at: new Date().toISOString(), analisi: { ...(t?.analisi || {}), conferma_ordine_richiesta: numero, automatica: true } }).eq('id', taskId);
+    return true;
+  } catch (e) {
+    console.error('Conferma ordine', taskId, e instanceof Error ? e.message : e);
+    return false;
+  }
 }
 
 // Dati discordanti: email e nome diversi da quelli dell'ordine. Risposta automatica (solo italiano) e task chiuso:
@@ -57,7 +104,7 @@ export async function rispondiDiscordante(db: SupabaseClient, casella: Row, mail
 }
 
 // Campi da aggiungere all'analisi se il cambio può essere preparato da solo; null se resta a una persona
-export function articoloDaMail(a: Row, mail: Row, mittente: string, ordini: Row[]): Row | null {
+export function articoloDaMail(a: Row, mail: Row, mittente: string, ordini: Row[], conf: { confermati: string[]; chiesti: string[] } = { confermati: [], chiesti: [] }): Row | null {
   if (a.categoria !== 'modifica_ordine' || a.modifica !== 'articolo' || daModuloContatti(mail)) return null;
   const cercato = senzaCancelletto(a.ordine_modifica);
   const trovati = ordini.filter(o => senzaCancelletto(o.numero) === cercato);
@@ -66,11 +113,20 @@ export function articoloDaMail(a: Row, mail: Row, mittente: string, ordini: Row[
   // Regola di Riccardo (2026-12-13): email dell'ordine O nome e cognome dell'ordine uguali a quelli di chi scrive;
   // se nessuno dei due coincide, la richiesta non si prende in carico (dati discordanti)
   const stessaMail = (trovati[0].email || '').toLowerCase() === mittente;
-  if (!stessaMail && !stessoNome(trovati[0].cliente, mail)) return { articolo_stato: 'discordante', articolo_ordine: ordine };
-  if ((a.dubbi || '').trim() || a.chiede_rimborso || !(a.bozza || '').trim()) return null;
+  const nome = stessaMail ? 'pieno' : stessoNome(trovati[0].cliente, mail);
+  if (!nome) return { articolo_stato: 'discordante', articolo_ordine: ordine };
+  // Solo il cognome (Riccardo 2026-12-13): si accetta, ma prima il cliente conferma che l'ordine è quello
+  let confermato: Row = {};
+  if (nome === 'cognome' && !conf.confermati.includes(ordine.numero)) {
+    if (!conf.chiesti.includes(ordine.numero)) return { articolo_stato: 'da_confermare', articolo_ordine: ordine };
+    if (!a.conferma_ordine) return null;   // già chiesto e non conferma: lo vede una persona, niente seconda richiesta
+    confermato = { ordine_confermato: ordine.numero };
+  }
+  const conConferma = Object.keys(confermato).length ? confermato : null;   // la conferma resta anche se il cambio va a una persona
+  if ((a.dubbi || '').trim() || a.chiede_rimborso || !(a.bozza || '').trim()) return conConferma;
   const c = a.cambio_articolo || {};
-  if (!(c.articolo || '').trim() || (!(c.taglia_nuova || '').trim() && !(c.colore_nuovo || '').trim())) return null;
-  return { articolo_stato: 'da_applicare', articolo_cambio: c, articolo_ordine: ordine };
+  if (!(c.articolo || '').trim() || (!(c.taglia_nuova || '').trim() && !(c.colore_nuovo || '').trim())) return conConferma;
+  return { articolo_stato: 'da_applicare', articolo_cambio: c, articolo_ordine: ordine, ...confermato };
 }
 
 async function shopify(store: Store, token: string, query: string, variables: Row) {

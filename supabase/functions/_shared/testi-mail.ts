@@ -218,6 +218,19 @@ A presto,
 A presto,
 {negozio}`,
   },
+  'conferma-ordine-cambio': {
+    oggetto: '',
+    testo: `{saluto}
+{se:tu}prima di cambiare l'articolo ci confermi che l'ordine è il {ordine}, con questi prodotti?
+{se:lei}prima di cambiare l'articolo ci conferma che l'ordine è il {ordine}, con questi prodotti?
+{articoli}
+
+{se:tu}Rispondi a questa mail con un «sì» e procediamo col cambio.
+{se:lei}Risponda a questa mail con un «sì» e procediamo col cambio.
+
+A presto,
+{negozio}`,
+  },
   'disconoscimento-conferma': {
     oggetto: 'Il tuo ordine {ordine}',
     testo: `Ciao {nome},

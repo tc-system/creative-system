@@ -5268,7 +5268,7 @@ const AUTOMAZIONI = {
     ['spenta', 'Spenta', 'Niente mail']] },
   'cambio-articolo': { nome: 'Cambio di taglia o colore', quando: 'Ogni giro del cervello (5 minuti), quando un cliente lo chiede per mail', modo: true, modi: [
     ['prova', 'Prova', 'Non cambia niente: scrive nel task cosa avrebbe fatto'],
-    ['automatica', 'Automatica', 'Cambia la variante su Shopify (email o nome e cognome come nell\'ordine, articolo non personalizzato, stesso prezzo, disponibile) e manda la risposta; se l\'ordine è già stampato nasce il task «RISTAMPARE DDT» e la risposta parte quando è chiuso'],
+    ['automatica', 'Automatica', 'Cambia la variante su Shopify (email o nome e cognome come nell\'ordine; solo il cognome = prima chiede al cliente di confermare ordine e prodotti; articolo non personalizzato, stesso prezzo, disponibile) e manda la risposta; se l\'ordine è già stampato nasce il task «RISTAMPARE DDT» e la risposta parte quando è chiuso'],
     ['spenta', 'Spenta', 'Il cambio lo fa sempre una persona']] },
 };
 const AUTOMAZIONE_MODI = [['prova', 'Prova', 'La mail la manda una persona, col clic sull\'etichetta rossa nella scheda Shop'],
