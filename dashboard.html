@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="css/theme-cornice.css?v=25">
   <link rel="stylesheet" href="css/glass.css?v=2">
   <link rel="stylesheet" href="css/kamon-prodotti.css?v=4">
-  <link rel="stylesheet" href="css/creative-system.css?v=66">
+  <link rel="stylesheet" href="css/creative-system.css?v=67">
   <link rel="stylesheet" href="css/controllo.css?v=92">
   <link rel="stylesheet" href="css/mail.css?v=18">
   <link rel="stylesheet" href="css/mail-automatiche.css?v=2">
@@ -69,19 +69,8 @@
         <div id="orderlist-root"></div>
       </section>
 
-      <section class="view" id="view-dtf" data-view="dtf" hidden>
-        <div class="interne-dash" id="interne-dash-root"></div>
-        <div id="interne-lav-root" hidden></div>
-        <div class="glass-card page-card dtf-box" id="dtf-interno-root"></div>
-        <div class="glass-card page-card dtf-box" id="dtf-terzi-root" hidden></div>
-      </section>
-
       <section class="view" id="view-file" data-view="file" hidden>
         <div id="file-mattino-root"></div>
-      </section>
-
-      <section class="view" id="view-esterne" data-view="esterne" hidden>
-        <div id="esterne-root" class="est-page"></div>
       </section>
 
       <section class="view" id="view-prodotti" data-view="prodotti" hidden>
@@ -155,7 +144,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.6.0/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <script src="js/dialogs.js?v=4"></script>
-  <script src="js/app.js?v=87"></script>
+  <script src="js/app.js?v=88"></script>
   <script src="js/ordine-da-file.js?v=5"></script>
   <script src="js/pulsanti.js?v=33"></script>
   <script src="js/tracking-ordini.js?v=3"></script>
@@ -168,13 +157,13 @@
   <script src="js/messaggi.js?v=6"></script>
   <script src="js/assistente.js?v=5"></script>
   <script src="js/dtf-misure.js?v=2"></script>
-  <script src="js/dtf.js?v=16"></script>
+  <script src="js/dtf.js?v=17"></script>
   <script src="js/dtf-cartella.js?v=16"></script>
-  <script src="js/dtf-file.js?v=1"></script>
+  <script src="js/dtf-file.js?v=2"></script>
   <script src="js/dtf-carica.js?v=1"></script>
   <script src="js/ordine-manca.js?v=1"></script>
   <script src="js/esterne.js?v=2"></script>
-  <script src="js/controllo.js?v=163"></script>
+  <script src="js/controllo.js?v=164"></script>
   <script src="js/mail-automatiche.js?v=2"></script>
   <script src="js/presenze.js?v=6"></script>
   <script src="js/cambia-indirizzo.js?v=3"></script>
@@ -191,7 +180,7 @@
   <script src="js/file-mattino.js?v=14"></script>
   <script src="js/scheda-ordine.js?v=6"></script>
   <script src="js/ddt.js?v=2"></script>
-  <script src="js/nav.js?v=30"></script>
+  <script src="js/nav.js?v=31"></script>
   <script>
     Theme.init();
     TCFactory.onUpdate(() => { if (TCAuth.isLoggedIn()) renderApp(); });

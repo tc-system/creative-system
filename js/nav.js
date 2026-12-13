@@ -16,8 +16,6 @@ const NAV_ITEMS = [
   { id: 'file',         label: 'Stampe del giorno', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
   { id: 'comunicazione', label: 'Brand', subtitle: 'Mail, social, WhatsApp, Shopify e spedizioni di ogni brand', icon: () => Icons.messageCircle(19) },
   { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
-  { id: 'dtf',          label: 'Interne',       subtitle: 'Lavorazioni fatte in casa',     icon: () => Icons.printer(19) },
-  { id: 'esterne',      label: 'Esterne',       subtitle: 'Ordini con lavorazione esterna, per tipo', icon: () => Icons.truck(19) },
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
   { id: 'clienti',      label: 'Clienti',       subtitle: 'Anagrafica clienti',            icon: () => Icons.users(19) },
   { id: 'scorte',       label: 'Scorte',        subtitle: 'Stampe e articoli pronti dei negozi, scalati dagli ordini', icon: () => Icons.pacco(19) },
@@ -40,7 +38,9 @@ const ALL_SECTIONS = () => [...NAV_ITEMS, ...NAV_FOOTER_ITEMS];
 
 // Vecchi indirizzi → nuova posizione (Staff ora è dentro Impostazioni)
 // Task (tolta il 2026-12-06): #/tasks/task/<id> → Brand, Da fare del negozio del task (openComunicazionePage)
-const NAV_ALIASES = { staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],
+// Interne ed Esterne (tolte il 2026-12-13): tutto in Ordini; #/dtf/interno e #/dtf/terzi → Ordini → DTF-FILE
+const vecchiaDtf = (p) => { if (['interno', 'terzi'].includes(p)) { DtfFile.parte = p === 'interno' ? 'coda' : 'terzi'; AppState.view = 'dtffile'; } return null; };
+const NAV_ALIASES = { dtf: ['ordini', vecchiaDtf], esterne: ['ordini', null], staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],
   tasks: ['comunicazione', (p) => /^task\//.test(p || '') ? p : null] };
 
 // Navbar ridotta a sole icone (solo computer); la scelta resta salvata nel browser
@@ -135,9 +135,7 @@ function renderCurrentView() {
   dtfFlushSaves();   // lasciando la pagina DTF non si perde quello che si stava scrivendo
   switch (Nav.current) {
     case 'ordini':       Pulsanti.adattaColonne(document.getElementById('orderlist-root')); break;
-    case 'dtf':          openDtfPage(); break;
     case 'planner':      renderCalendarSection(); break;
-    case 'esterne':      renderEsternePage(); break;
     case 'prodotti':     renderProductsPage(); break;
     case 'clienti':      renderClientsPage(); break;
     case 'cassa':        renderCassaPage(); break;

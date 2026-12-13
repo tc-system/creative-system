@@ -786,6 +786,16 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 .lav-box-dff.has-n:not(.active) .lav-box-archivio-n { color: #7e22ce; }
 html.dark .lav-box-dff.has-n:not(.active), html.dark .lav-box-dff.has-n:not(.active) .lav-box-archivio-n { color: #d8b4fe; }
 .dff-parti { margin: 0 0 14px; }
+/* Conto terzi: scheda di un altro colore (verde acqua), anche quando è scelta */
+.lav-box.dff-terzi:not(:disabled) { background: color-mix(in srgb, #14b8a6 12%, var(--bg-card)); color: #0f766e;
+  box-shadow: var(--shadow-sm), inset 0 0 0 1.5px color-mix(in srgb, #14b8a6 45%, transparent); }
+.lav-box.dff-terzi .lav-box-sotto { color: color-mix(in srgb, #0f766e 75%, var(--text-muted)); }
+html.dark .lav-box.dff-terzi:not(:disabled) { background: color-mix(in srgb, #14b8a6 16%, var(--bg-card)); color: #5eead4; }
+html.dark .lav-box.dff-terzi .lav-box-sotto { color: #99f6e4; }
+.lav-box.dff-terzi.active, html.dark .lav-box.dff-terzi.active { background: #0f766e; color: #fff; box-shadow: 0 10px 22px -10px rgba(15, 118, 110, 0.8); }
+.lav-box.dff-terzi.active .lav-box-sotto { color: inherit; }
+/* Coda di stampa e Conto terzi dentro la lista Ordini: niente seconda cornice */
+.dff-dtf.dtf-box { padding: 0; }
 .dff-nota { margin: 0 0 12px; font-size: 0.8rem; color: var(--text-muted); }
 .dff-lista { display: flex; flex-direction: column; gap: 10px; }
 .dff-riga {

@@ -1491,12 +1491,12 @@ function dtfSubscribe() {
   if (DtfState.channel) return;
   DtfState.channel = supabaseClient.channel('dtf-changes')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'dtf_clients' }, async () => {
-      await dtfLoadClients(); if (Nav.current === 'dtf' && !dtfEditing()) renderDtfTerzi();
+      await dtfLoadClients(); if (!dtfEditing()) renderDtfTerzi();
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'dtf_entries' }, async (p) => {
       const row = p.new?.client_id ? p.new : p.old;
       if (row?.client_id !== DtfState.clientId || dtfEditing() || Object.keys(DtfState.saveTimers).length) return;
-      await dtfLoadEntries(); if (Nav.current === 'dtf') renderDtfTerzi();
+      await dtfLoadEntries(); renderDtfTerzi();
     })
     .subscribe();
 }

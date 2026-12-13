@@ -189,14 +189,6 @@ function renderApp() {
   // Sezioni che dipendono da ordini/clienti: si aggiornano anche in tempo reale
   if (Nav.current === 'cestino') renderCestinoPage();
   if (Nav.current === 'planner') renderCalendarSection();
-  if (Nav.current === 'dtf') {
-    const sec = dtfSection();
-    if (!sec) renderInterneDashboard();
-    else if (sec === 'interno') renderDtfInterno();
-    else if (sec === 'terzi') dtfSyncClientOrder();
-    else if (sec !== 'terzi') renderInterneLav(sec);
-  }
-  if (Nav.current === 'esterne') renderEsternePage();
   if (Nav.current === 'clienti') renderClientsPage();
   if (Nav.current === 'prodotti') renderProductsPage();
   if (Nav.current === 'cassa')   renderCassaPage();
@@ -306,7 +298,7 @@ function renderOrderList() {
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
-      title="${dffOn ? 'Torna agli ordini' : 'File DTF da caricare, TIF da creare, file da rinominare'}">
+      title="${dffOn ? 'Torna agli ordini' : 'Coda di stampa, file DTF da caricare, TIF da creare, file da rinominare, conto terzi'}">
       ${Icons.paperclip(22)}<span class="lav-box-archivio-nome">DTF-FILE</span><span class="lav-box-archivio-n">${nDff}</span>
     </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
@@ -407,6 +399,13 @@ function renderOrderList() {
   // Ricerca, autore e ordinamento stanno nella barra in alto, accanto al titolo (ordiniToolbarHtml)
   AppState._ordiniTb = { creators, nRisultati: q ? filtered.length : null };
   aggiornaOrdiniToolbar();
+  // DTF-FILE su Coda di stampa o Conto terzi già aperti: si aggiornano le box, non la scheda (non si perde quello che si scrive)
+  if (dffOn && !q && DtfFile.giaAperto()) {
+    const wrap = document.querySelector('#orderlist-root .lav-boxes-wrap');
+    if (wrap) wrap.outerHTML = lavBoxRow;
+    DtfFile.aggiornaAperto();
+    return;
+  }
   document.getElementById('orderlist-root').innerHTML = `
     <div class="glass-card list-shell">
       ${q ? '' : lavBoxRow}
@@ -424,6 +423,7 @@ function renderOrderList() {
     </div>
   `;
   Pulsanti.adattaColonne(document.getElementById('orderlist-root'));
+  if (dffOn && !q) DtfFile.monta();
 }
 
 

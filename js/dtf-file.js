@@ -1,51 +1,111 @@
-/* DTF-FILE in Ordini (deciso da Riccardo il 2026-12-06: niente più sezione Task).
- * Box quadrata accanto ad Archivio: cosa manca ai file DTF prima della stampa, in tre parti.
- *   Caricare:    ordini della lista DTF interno senza file (con la proposta del Mac mini se c'è)
- *   Creare TIF:  PDF in 1. Stampare senza il loro TIF (stato della cartella dal Mac mini)
- *   Rinominare:  file col nome fuori regola (stato della cartella dal Mac mini)
+/* DTF-FILE in Ordini (deciso da Riccardo il 2026-12-06: niente più sezione Task; dal 2026-12-13
+ * niente più pagine Interne ed Esterne nella navbar: la stampa DTF sta tutta qui).
+ * Box accanto ad Archivio, con cinque schede:
+ *   Coda di stampa:     la lista DTF interno (ex Interne → DTF interno, renderDtfInterno)
+ *   Ordini senza file:  ordini della lista DTF interno senza file (con la proposta del Mac mini se c'è)
+ *   PDF senza TIF:      PDF in 1. Stampare senza il loro TIF (stato della cartella dal Mac mini)
+ *   Nomi fuori regola:  file col nome fuori regola (stato della cartella dal Mac mini)
+ *   Conto terzi:        stampe per clienti esterni (ex Interne → DTF Conto terzi, renderDtfTerzi), colore a parte
  * Niente task: si legge direttamente dagli ordini e da app_settings dtf_cartella_stato, e quando
  * il lavoro è fatto la riga sparisce da sola. */
 
 const DtfFile = {
-  parte: null,   // caricare | tif | rinominare (null = la prima con qualcosa)
+  parte: 'coda',   // coda | caricare | tif | rinominare | terzi
 
   righe() {
     const info = typeof DtfCartella !== 'undefined' ? DtfCartella.info() : null;
     const ordini = typeof dtfLists === 'function' ? dtfLists().todo : [];
     const caricare = ordini.filter(o => !dtfOrderStats(o).files)
       .sort((a, b) => (TCFactory.getEffectiveDeadline(a)?.date || '9').localeCompare(TCFactory.getEffectiveDeadline(b)?.date || '9'));
-    return { caricare, tif: info?.pdf || [], rinominare: info?.nomi || [] };
+    return { coda: ordini.length, caricare, tif: info?.pdf || [], rinominare: info?.nomi || [] };
   },
 
+  // Numero sul tasto DTF-FILE: solo quello che manca ai file (non la coda né il conto terzi)
   totale() { const r = this.righe(); return r.caricare.length + r.tif.length + r.rinominare.length; },
 
-  html() {
+  // Coda e Conto terzi usano le schede DTF di sempre (js/dtf.js), che scrivono nel loro contenitore
+  _dtf() { return ['coda', 'terzi'].includes(this.parte); },
+
+  partiHtml() {
     const r = this.righe();
+    const nTerzi = typeof DtfState !== 'undefined' && (DtfState.loaded || DtfState._dashClients) ? DtfState.clients.length : '';
     const parti = [
-      { id: 'caricare',   nome: 'Caricare',   sotto: 'Ordini senza file',  n: r.caricare.length },
-      { id: 'tif',        nome: 'Creare TIF', sotto: 'PDF senza TIF',      n: r.tif.length },
-      { id: 'rinominare', nome: 'Rinominare', sotto: 'Nomi fuori regola',  n: r.rinominare.length },
+      { id: 'coda',       nome: 'Coda di stampa',    sotto: 'Da stampare',      n: r.coda,              fisso: true },
+      { id: 'caricare',   nome: 'Ordini senza file', sotto: 'Caricare',         n: r.caricare.length },
+      { id: 'tif',        nome: 'PDF senza TIF',     sotto: 'Creare TIF',       n: r.tif.length },
+      { id: 'rinominare', nome: 'Nomi fuori regola', sotto: 'Rinominare',       n: r.rinominare.length },
+      { id: 'terzi',      nome: 'Conto terzi',       sotto: 'Clienti esterni',  n: nTerzi,              fisso: true, cls: 'dff-terzi' },
     ];
-    const att = parti.find(p => p.id === this.parte) || parti.find(p => p.n) || parti[0];
-    const box = (p) => `
-      <button type="button" class="lav-box ${p.id === att.id ? 'active' : ''} ${p.n ? '' : 'is-vuota'}" aria-pressed="${p.id === att.id}"
-        ${!p.n && p.id !== att.id ? 'disabled' : ''} onclick="DtfFile.scegli('${p.id}')">
+    if (!parti.some(p => p.id === this.parte)) this.parte = 'coda';
+    const box = (p) => {
+      const on = p.id === this.parte, vuota = !p.fisso && !p.n;
+      return `
+      <button type="button" class="lav-box ${p.cls || ''} ${on ? 'active' : ''} ${vuota ? 'is-vuota' : ''}" aria-pressed="${on}"
+        ${vuota && !on ? 'disabled' : ''} onclick="DtfFile.scegli('${p.id}')">
         <span class="lav-box-sotto">${p.sotto}</span>
         <span class="lav-box-nome">${p.nome}</span>
         <span class="lav-box-n">${p.n}</span>
       </button>`;
-    const vuoto = { caricare: 'Tutti gli ordini della lista DTF hanno i file.', tif: 'Nessun PDF da trasformare in TIF.', rinominare: 'Tutti i nomi dei file sono a posto.' }[att.id];
-    const lista = att.id === 'caricare' ? r.caricare.map(o => this._ordine(o))
-      : att.id === 'tif' ? r.tif.map(p => this._tif(p)) : r.rinominare.map(n => this._nomi(n));
-    const mac = typeof DtfCartella !== 'undefined' && !DtfCartella.server() && att.id !== 'caricare'
-      ? '<p class="dff-nota">Il Mac mini non ha letto la cartella negli ultimi 15 minuti: l\'elenco potrebbe non essere aggiornato.</p>' : '';
-    return `
-      <div class="lav-boxes dff-parti" role="group" aria-label="DTF-FILE">${parti.map(box).join('')}</div>
-      ${mac}
-      ${lista.length ? `<div class="dff-lista">${lista.join('')}</div>` : `<div class="empty-list">${vuoto}</div>`}`;
+    };
+    return `<div class="lav-boxes dff-parti" role="group" aria-label="DTF-FILE">${parti.map(box).join('')}</div>`;
   },
 
-  scegli(id) { this.parte = id; renderOrderList(); },
+  html() {
+    const parte = this.parte;
+    const corpo = parte === 'coda' ? '<div class="dtf-box dff-dtf" id="dtf-interno-root"></div>'
+      : parte === 'terzi' ? '<div class="dtf-box dff-dtf" id="dtf-terzi-root"><div class="empty-list">Caricamento…</div></div>'
+      : this._lista(parte);
+    return `${this.partiHtml()}<div id="dff-corpo" data-parte="${parte}">${corpo}</div>`;
+  },
+
+  _lista(parte) {
+    const r = this.righe();
+    const vuoto = { caricare: 'Tutti gli ordini della lista DTF hanno i file.', tif: 'Nessun PDF da trasformare in TIF.', rinominare: 'Tutti i nomi dei file sono a posto.' }[parte];
+    const lista = parte === 'caricare' ? r.caricare.map(o => this._ordine(o))
+      : parte === 'tif' ? r.tif.map(p => this._tif(p)) : r.rinominare.map(n => this._nomi(n));
+    const mac = typeof DtfCartella !== 'undefined' && !DtfCartella.server() && parte !== 'caricare'
+      ? '<p class="dff-nota">Il Mac mini non ha letto la cartella negli ultimi 15 minuti: l\'elenco potrebbe non essere aggiornato.</p>' : '';
+    return `${mac}${lista.length ? `<div class="dff-lista">${lista.join('')}</div>` : `<div class="empty-list">${vuoto}</div>`}`;
+  },
+
+  // Coda e Conto terzi già aperti: si aggiornano da soli (renderDtfInterno / dtfSyncClientOrder),
+  // senza ricostruirli, così non si perde quello che si sta scrivendo
+  giaAperto() {
+    return this._dtf() && document.querySelector(`#orderlist-root #dff-corpo[data-parte="${this.parte}"]`);
+  },
+  aggiornaAperto() {
+    const parti = document.querySelector('#orderlist-root .dff-parti');
+    if (parti) parti.outerHTML = this.partiHtml();
+    if (this.parte === 'coda') renderDtfInterno();
+    else if (DtfState.loaded) dtfSyncClientOrder();
+  },
+
+  // Dopo aver scritto l'HTML: riempie Coda e Conto terzi (prima apertura: carica clienti e righe)
+  async monta() {
+    if (!this._dtf()) return;
+    if (!DtfState.month) DtfState.month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    if (!DtfState.clientId) DtfState.clientId = dtfLs.get(DTF_CLIENT_KEY);
+    if (this.parte === 'coda') {
+      renderDtfInterno();
+      if (typeof DtfCartella !== 'undefined' && !DtfCartella._avviata) DtfCartella.avvia();
+    }
+    if (!DtfState.loaded && !this._caricando) {
+      this._caricando = true;
+      try {
+        await dtfLoadClients();
+        await dtfLoadEntries();
+        DtfState.loaded = true;
+        DtfState.error = null;
+      } catch (e) { DtfState.error = e.message || 'errore'; }
+      this._caricando = false;
+      const parti = document.querySelector('#orderlist-root .dff-parti');
+      if (parti) parti.outerHTML = this.partiHtml();   // numero dei clienti conto terzi
+    }
+    if (this.parte === 'terzi') { renderDtfTerzi(); dtfScrollToToday(); }
+    dtfSubscribe();
+  },
+
+  scegli(id) { dtfFlushSaves(); this.parte = id; renderOrderList(); },
 
   _riga(titolo, sotto, azioni, onclick = '') {
     return `
@@ -99,4 +159,12 @@ const DtfFile = {
   },
 };
 
+// Apre Ordini → DTF-FILE sulla scheda scelta (es. dal Centro di controllo)
+function apriDtfFile(parte = 'coda') {
+  DtfFile.parte = parte;
+  AppState.view = 'dtffile';
+  if (Nav.current === 'ordini') renderOrderList(); else Nav.go('ordini');
+}
+
 window.DtfFile = DtfFile;
+window.apriDtfFile = apriDtfFile;

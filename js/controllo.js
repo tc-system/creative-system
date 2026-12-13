@@ -1601,13 +1601,13 @@ function renderCartellaRiga(c, pos, scadenza = null) {
   return `
     <article class="task-row is-task">
       <span class="task-pos" aria-label="Posizione ${pos}">${pos}</span>
-      <button type="button" class="task-main" onclick="Nav.go('dtf', 'interno')" aria-label="Cartella ${escapeHtml(c.nome)}: apri DTF interno">
+      <button type="button" class="task-main" onclick="apriDtfFile('coda')" aria-label="Cartella ${escapeHtml(c.nome)}: apri la coda di stampa">
         <span class="task-title">${escapeHtml(c.nome)}</span>
         <span class="task-meta"><span class="task-late">cartella senza ordine</span>${scadenza ? `<span aria-hidden="true"> · </span><span class="${late ? 'task-late' : ''}">stampare ${late ? 'scaduta il' : 'entro il'} ${TCFactory.formatDate(scadenza)}</span>` : ''}<span aria-hidden="true"> · </span>${st.files} file · ${dtfMetri(st.metri)} m</span>
       </button>
       <div class="task-badges"><span class="td-tag" style="--c:#dc2626;">Senza ordine</span></div>
       <span class="task-time"></span>
-      <div class="task-actions">${codaStampatoBtn(c.nome, 'La cartella va in 00-Stampato')}<button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')">Apri DTF interno</button></div>
+      <div class="task-actions">${codaStampatoBtn(c.nome, 'La cartella va in 00-Stampato')}<button type="button" class="ctrl-btn" onclick="apriDtfFile('coda')">Apri coda di stampa</button></div>
     </article>`;
 }
 
@@ -1729,7 +1729,7 @@ function renderDtfTaskRiga(t) {
     proposta: `<button type="button" class="ctrl-btn" onclick="dtfPrepApri('${escapeHtml(rif)}')" title="Controlla file e pezzi, poi approva o rifiuta">${CtrlIcons.check()} <span>Controlla</span></button>`,
     senza: daStampareBtn + `<button type="button" class="ctrl-btn" onclick="dtfTaskCartellaFatto('${t.id}', ${escapeHtml(JSON.stringify(rif))})" title="Stampata: la cartella va in 00-Stampato e il task si chiude">${CtrlIcons.check()} <span>Fatto</span></button>`
       + (fuori ? `<button type="button" class="ctrl-btn" onclick="dtfTaskRipristina('${fuori.o.id}', ${fuori.tolto})" title="Rimette ${escapeHtml(fuori.o.nome)} tra gli ordini da stampare: la cartella si riabbina">${CtrlIcons.check()} <span>Ripristina</span></button>` : '')
-      + `<button type="button" class="ctrl-btn" onclick="Nav.go('dtf', 'interno')" title="Apri la coda DTF interno"><span>Apri DTF interno</span></button>`,
+      + `<button type="button" class="ctrl-btn" onclick="apriDtfFile('coda')" title="Apri la coda di stampa"><span>Apri coda di stampa</span></button>`,
     mancante: daStampareBtn + `<button type="button" class="ctrl-btn" onclick="openOrderDetail('${escapeHtml(rif)}')">Apri ordine</button>
       <button type="button" class="ctrl-btn" onclick="dtfTaskStampato('${t.id}', '${escapeHtml(rif)}')" title="Segna il DTF come stampato">${CtrlIcons.check()} <span>Stampato</span></button>`,
     nome: copia,
@@ -1743,7 +1743,7 @@ function renderDtfTaskRiga(t) {
   return `
     <article class="task-row is-task${copia && (archiviare || tipo === 'tif') ? ' dtf-2az' : ''}">
       <i class="task-prio" style="--p:${pr.color};" role="img" title="Priorità ${pr.label.toLowerCase()}" aria-label="Priorità ${pr.label.toLowerCase()}"></i>
-      <button type="button" class="task-main" onclick="${tipo === 'proposta' ? `dtfPrepApri('${escapeHtml(rif)}')` : tipo === 'mancante' ? `openOrderDetail('${escapeHtml(rif)}')` : `Nav.go('dtf', 'interno')`}">
+      <button type="button" class="task-main" onclick="${tipo === 'proposta' ? `dtfPrepApri('${escapeHtml(rif)}')` : tipo === 'mancante' ? `openOrderDetail('${escapeHtml(rif)}')` : `apriDtfFile('coda')`}">
         <span class="task-title">${escapeHtml(t.titolo)}</span>
         <span class="task-meta">${fuori
           ? `<strong>${escapeHtml(fuori.o.nome)}</strong> è già ${fuori.tolto ? 'tolto dalla lista DTF' : 'segnato stampato'}: se manca ancora qualcosa premi <strong>Ripristina</strong>, se è tutto stampato premi <strong>Fatto</strong> (la cartella va in 00-Stampato).`
