@@ -36,23 +36,23 @@ const DtfFile = {
     const r = this.righe();
     const nTerzi = typeof DtfState !== 'undefined' && (DtfState.loaded || DtfState._dashClients) ? DtfState.clients.length : '';
     const parti = [
-      { id: 'coda',       nome: 'Coda di stampa',    sotto: 'Da stampare',      n: r.coda,              fisso: true },
-      { id: 'caricare',   nome: 'Ordini senza file', sotto: 'Caricare',         n: r.caricare.length },
-      { id: 'tif',        nome: 'PDF senza TIF',     sotto: 'Creare TIF',       n: r.tif.length },
-      { id: 'rinominare', nome: 'Nomi fuori regola', sotto: 'Rinominare',       n: r.rinominare.length },
-      { id: 'terzi',      nome: 'Conto terzi',       sotto: 'Clienti esterni',  n: nTerzi,              fisso: true, cls: 'dff-terzi' },
-      { id: 'report',     nome: 'Report',            sotto: 'Metri del mese',   n: this.metriMese(),    fisso: true },
-      { id: 'scorte',     nome: 'Scorte',            sotto: 'Rotoli e inchiostri', n: '',               fisso: true },
+      { id: 'coda',       nome: 'Da stampare', n: r.coda,              fisso: true },
+      { id: 'caricare',   nome: 'Caricare',    n: r.caricare.length },
+      { id: 'tif',        nome: 'Creare TIF',  n: r.tif.length },
+      { id: 'rinominare', nome: 'Rinominare',  n: r.rinominare.length },
+      { id: 'terzi',      nome: 'Conto terzi', n: nTerzi,              fisso: true, cls: 'dff-terzi' },
+      { id: 'report',     nome: 'Report',      n: this.metriMese(),    fisso: true },
+      { id: 'scorte',     nome: 'Scorte',      n: '',                  fisso: true },
     ];
     if (!parti.some(p => p.id === this.parte)) this.parte = 'coda';
+    // Solo nome e numero sulla stessa riga (2026-12-13)
     const box = (p) => {
       const on = p.id === this.parte, vuota = !p.fisso && !p.n;
       return `
-      <button type="button" class="lav-box ${p.cls || ''} ${on ? 'active' : ''} ${vuota ? 'is-vuota' : ''}" aria-pressed="${on}"
+      <button type="button" class="lav-box lav-box-riga ${p.cls || ''} ${on ? 'active' : ''} ${vuota ? 'is-vuota' : ''}" aria-pressed="${on}"
         ${vuota && !on ? 'disabled' : ''} onclick="DtfFile.scegli('${p.id}')">
-        <span class="lav-box-sotto">${p.sotto}</span>
         <span class="lav-box-nome">${p.nome}</span>
-        <span class="lav-box-n">${p.n}</span>
+        ${p.n === '' ? '' : `<span class="lav-box-n">${p.n}</span>`}
       </button>`;
     };
     return `<div class="lav-boxes dff-parti" role="group" aria-label="DTF">${parti.map(box).join('')}</div>`;

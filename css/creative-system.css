@@ -814,6 +814,7 @@ html.dark .lav-box-riga .lav-box-n, .lav-box-riga.active .lav-box-n { text-shado
 .lav-box-dff.has-n:not(.active) .lav-box-archivio-n { color: #7e22ce; }
 html.dark .lav-box-dff.has-n:not(.active), html.dark .lav-box-dff.has-n:not(.active) .lav-box-archivio-n { color: #d8b4fe; }
 .dff-parti { margin: 0 0 14px; }
+.dff-parti > .lav-box-riga .lav-box-nome { text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
 /* Conto terzi: scheda di un altro colore (verde acqua), anche quando è scelta */
 .lav-box.dff-terzi:not(:disabled) { background: color-mix(in srgb, #14b8a6 12%, var(--bg-card)); color: #0f766e;
   box-shadow: var(--shadow-sm), inset 0 0 0 1.5px color-mix(in srgb, #14b8a6 45%, transparent); }
