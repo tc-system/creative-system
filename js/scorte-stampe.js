@@ -181,7 +181,7 @@ function scorteHtml() {
       ${articoli ? '' : `<div class="scorte-tr scorte-th" role="row"><span role="columnheader">${articoli ? 'Articolo' : 'Stampa'}</span><span role="columnheader">Pezzi</span>
         <span role="columnheader">Soglia</span><span role="columnheader">${articoli ? 'Pezzi per arrivo' : 'Pezzi per file'}</span>
         <span role="columnheader">${articoli ? '' : 'File sul NAS (dentro DATI)'}</span><span role="columnheader"></span></div>`}
-      ${fam.map(scorteFamigliaHtml).join('') || '<div class="empty-list">Nessuna stampa</div>'}
+      ${articoli && fam.every(f => f.articolo) ? scorteArticoliRiga(fam) : fam.map(scorteFamigliaHtml).join('') || '<div class="empty-list">Nessuna stampa</div>'}
     </div>`;
 }
 
@@ -240,6 +240,20 @@ function scorteRigaHtml(r, prima, campi) {
       <span role="cell" class="scorte-azioni">${r.pezzi_file ? `<button type="button" class="btn btn-secondary scorte-ristampa"
         title="${scorteArticolo(r) ? 'Merce arrivata' : 'Ristampa arrivata'}: aggiunge ${r.pezzi_file} pezzi" onclick="scorteSalva('${r.id}', 'aggiungi', ${r.pezzi_file})">+${r.pezzi_file}</button>` : ''}${stato}</span>
     </div>`;
+}
+
+// Calzini (2026-12-13): tutti gli articoli su una riga sola: spunte in alto, poi un box per taglia di tutte le famiglie
+function scorteArticoliRiga(fam) {
+  if (!fam.length) return '<div class="empty-list">Nessun articolo</div>';
+  const spunte = fam.map(f => `<label class="check-inline scorte-check"><input type="checkbox" id="sf-${scorteChiave(f.nome)}" ${f.conteggia ? 'checked' : ''}
+      onchange="scorteConteggia(${escapeHtml(JSON.stringify(f.nome))}, this.checked)"><span class="scorte-nome">${escapeHtml(f.nome)}</span></label>
+      <span class="scorte-meta">${f.venduti} vendut${f.venduti === 1 ? 'o' : 'i'}</span>`).join('');
+  const box = fam.filter(f => f.conteggia).flatMap(f => {
+    const singola = f.righe.length === 1 && !f.righe[0].colore;
+    return f.righe.map(r => scorteBoxHtml(r, singola ? f.nome : r.colore || '—'));
+  });
+  return `<div class="scorte-art-spunte">${spunte}</div>
+    ${box.length ? `<div class="dff-scorte scorte-box" style="--n:${box.length}">${box.join('')}</div>` : ''}`;
 }
 
 // Box di un articolo: pezzi con − e +, soglia, pezzi per arrivo, merce arrivata e previsione della settimana

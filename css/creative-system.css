@@ -1609,3 +1609,6 @@ html.dark .dff-riscontro.is-pieno, html.dark .dff-riscontro.is-buono, html.dark 
 .scorte-art-arrivo { width: 100%; }
 .dff-prev-riordino.is-ok { color: #15803d; }
 @media (max-width: 1100px) { .scorte-box { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.scorte-art-spunte { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0 10px; }
+.scorte-art-spunte .scorte-meta { margin-right: 14px; }
