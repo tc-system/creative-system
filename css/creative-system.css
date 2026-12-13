@@ -823,7 +823,8 @@ html.dark .lav-box.dff-terzi .lav-box-sotto { color: #99f6e4; }
 .lav-box.dff-terzi.active, html.dark .lav-box.dff-terzi.active { background: #0f766e; color: #fff; box-shadow: 0 10px 22px -10px rgba(15, 118, 110, 0.8); }
 .lav-box.dff-terzi.active .lav-box-sotto { color: inherit; }
 /* Coda di stampa: numeri principali in cinque box uguali, stato del Mac mini e prova DTF come pillole */
-.dtf-cq-kpi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.dtf-cq-kpi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 10px; margin: 0 0 12px; }
+.dtf-cq-kpi > .dtf-cq-stampati { width: auto; height: auto; min-width: 104px; aspect-ratio: 1; }
 .dtf-cq-k { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; text-align: left; border: none; border-radius: 20px; corner-shape: squircle;
   background: var(--bg-card); color: var(--text-primary); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); font: inherit; }
 .dtf-cq-k span { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
@@ -840,7 +841,7 @@ html.dark .dtf-cq-k.is-rosso strong { color: #f87171; }
 .dtf-cq-pill { display: inline-flex; align-items: center; gap: 4px; padding: 7px 14px; border-radius: 999px; font-size: 0.78rem; color: var(--text-muted); background: var(--bg-primary); }
 .dtf-cq-pill.is-giallo { background: color-mix(in srgb, #f59e0b 14%, var(--bg-card)); color: #92400e; }
 html.dark .dtf-cq-pill.is-giallo { color: #fcd34d; }
-@media (max-width: 900px) { .dtf-cq-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .dtf-cq-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dtf-cq-kpi > .dtf-cq-stampati { aspect-ratio: auto; } }
 
 /* Coda di stampa: Negozi e Conto terzi come due schede sulla stessa riga, coi totali */
 .dtf-fisse { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }

@@ -442,7 +442,6 @@ function renderDtfInterno() {
       <div><h2>Da stampare</h2><p>Si stampa dall'alto in basso · trascina per cambiare la priorità</p></div>
       <div class="dtf-head-actions">
         ${dtfSearchBox('dtf-q-interno', DtfState.qInterno, 'Cerca ordine, cliente, file…', 'dtfSearchInterno(this.value)')}
-        <button type="button" class="btn btn-sm dtf-st-btn" onclick="dtfOpenHistory()">${Icons.archive(15)} Stampati</button>
       </div>
     </div>
     ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati</button>.</p>` : ''}
@@ -454,6 +453,9 @@ function renderDtfInterno() {
         ? `<div class="dtf-cq-k"><span>Costo</span><strong>${euro(tot.costo)}</strong></div>`
         : `<button type="button" class="dtf-cq-k dtf-cq-hint" onclick="Nav.go('impostazioni')"><span>Costo</span><strong>Imposta i costi</strong></button>`}
       <div class="dtf-cq-k ${senzaFile ? 'is-rosso' : ''}"><span>Senza DTF</span><strong>${senzaFile}</strong><small>${senzaFile ? 'esclusi da metri e tempo' : 'tutti hanno i file'}</small></div>
+      <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="dtfOpenHistory()" title="Cartella 00-Stampato: file da ristampare">
+        ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Stampati</span><span class="lav-box-archivio-n">${typeof DtfCartella !== 'undefined' && Array.isArray(DtfCartella.info()?.stampato) ? DtfCartella.info().stampato.length : printed.length}</span></span>
+      </button>
     </div>
     <div class="dtf-cq-stato">
       ${typeof DtfCartella !== 'undefined' ? DtfCartella.html() : ''}
