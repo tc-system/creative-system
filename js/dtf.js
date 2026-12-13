@@ -513,7 +513,8 @@ function dtfRenderHistory() {
     return { kind: 'cartella', v, o: o && o !== 'ambiguo' ? o : null, at: v.at || '' };
   });
   const trovati = new Set(voci.filter(x => x.o).map(x => x.o.id));
-  const persi = cartella ? stampati.filter(o => !trovati.has(o.id)).map(o => ({ kind: 'perso', o, at: dtfPrintedDate(o) })) : [];
+  // Senza la lettura del Mac mini: intanto gli ordini segnati stampati (senza file e senza rosso)
+  const persi = stampati.filter(o => !trovati.has(o.id)).map(o => ({ kind: cartella ? 'perso' : 'ordine', o, at: dtfPrintedDate(o) }));
   const tutte = [...voci, ...persi]
     .filter(x => !q || dtfHas(x.v?.nome || '', q) || (x.o && dtfMatchInterno(x.o, q)) || (x.v?.files || []).some(f => dtfHas(f, q)))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -529,6 +530,11 @@ function dtfRenderHistory() {
       <button type="button" class="btn btn-secondary btn-sm" onclick="dtfRistampa(${js(v.dir || null)}, ${js(f)})">Ristampa</button></li>`;
   };
   const voce = (x) => {
+    if (x.kind === 'ordine') return `
+      <li class="dtf-st-voce">
+        <div class="dtf-st-head is-static"><strong>${escapeHtml(x.o.nome)}</strong><span>stampato il ${fmt(x.at)}</span></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="dtfRestorePrinted('${x.o.id}')">Riporta in stampa</button>
+      </li>`;
     if (x.kind === 'perso') return `
       <li class="dtf-st-voce is-persa">
         <div class="dtf-st-head is-static"><strong>${escapeHtml(x.o.nome)}</strong><span>stampato il ${fmt(x.at)} · non più in 00-Stampato</span></div>
@@ -553,7 +559,8 @@ function dtfRenderHistory() {
         <button class="btn-icon" onclick="closeModal('dtf-history-modal')" aria-label="Chiudi">${Icons.x()}</button>
       </div>
       <div class="modal-body dtf-st">
-        <p class="dtf-note">Cartella «00-Stampato», dal più recente${cartella ? '' : ' · il Mac mini non l\'ha ancora letta'}. In rosso gli ordini stampati negli ultimi 30 giorni che lì non ci sono più.${q ? ` Solo «${escapeHtml(DtfState.qInterno.trim())}» · <button type="button" class="link-btn" onclick="DtfState.qInterno='';renderDtfInterno();dtfRenderHistory()">mostra tutti</button>` : ''}</p>
+        <p class="dtf-note">${cartella ? 'Cartella «00-Stampato», dal più recente. In rosso gli ordini stampati negli ultimi 30 giorni che lì non ci sono più.'
+          : '<strong>La cartella «00-Stampato» non è ancora letta</strong>: il Mac mini va aggiornato. Intanto qui ci sono gli ordini segnati stampati negli ultimi 30 giorni, senza i file da ristampare.'}${q ? ` Solo «${escapeHtml(DtfState.qInterno.trim())}» · <button type="button" class="link-btn" onclick="DtfState.qInterno='';renderDtfInterno();dtfRenderHistory()">mostra tutti</button>` : ''}</p>
         ${tutte.length ? `<ul class="dtf-st-lista">${tutte.map(voce).join('')}</ul>` : '<div class="empty-list">Niente in 00-Stampato.</div>'}
         <button type="button" class="link-btn dtf-st-rimossi" onclick="DtfHist.rimossi=!DtfHist.rimossi;dtfRenderHistory()">${DtfHist.rimossi ? 'Nascondi' : 'Mostra'} gli ordini tolti dalla lista · ${removedList.length}</button>
         ${DtfHist.rimossi ? `<ul class="dtf-st-lista">${removedList.map(({ o, at }) => `
