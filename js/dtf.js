@@ -382,6 +382,24 @@ function renderDtfInterno() {
 
   const card = (x, i) => x.kind === 'order' ? cardOrdine(x.o, i) : x.kind === 'ct' ? cardCt(x, i)
     : x.kind === 'negozio' ? cardNegozio(x, i) : cardCartella(x.c, i);
+  // Negozi e Conto terzi: non in coda coi numeri, ma due schede sulla stessa riga coi totali (deciso 2026-12-13)
+  const fisse = new Set(['negozio', 'ct']);
+  const listaCoda = coda.map((x, i) => ({ x, i })).filter(({ x }) => !fisse.has(x.kind));
+  const schedaFissa = (kind, nome) => {
+    const t = coda.reduce((a, x, i) => x.kind !== kind ? a : { files: a.files + (stats[i].files || 0), metri: a.metri + (stats[i].metri || 0),
+      ore: a.ore + (stats[i].ore || 0), costo: a.costo + (stats[i].costo || 0) }, { files: 0, metri: 0, ore: 0, costo: 0 });
+    return `
+      <div class="dtf-fissa dtf-fissa-${kind}">
+        <strong class="dtf-fissa-nome">${nome}</strong>
+        <div class="dtf-fissa-numeri">
+          <span><strong>${dtfMetri(t.metri)} m</strong><small>metri</small></span>
+          <span><strong>${t.files ? dtfFmtTime(t.ore) : '—'}</strong><small>tempo</small></span>
+          ${costoAttivo ? `<span><strong>${euro(t.costo)}</strong><small>costo</small></span>` : ''}
+          <span><strong>${t.files}</strong><small>file</small></span>
+        </div>
+      </div>`;
+  };
+  const fisseHtml = !DtfState.tag && !q ? `<div class="dtf-fisse">${schedaFissa('negozio', 'Negozi')}${schedaFissa('ct', 'Conto terzi')}</div>` : '';
   const cardOrdine = (o, i) => {
     const dl = TCFactory.getEffectiveDeadline(o);
     const prep = DtfPrep.get(o.id);
@@ -454,8 +472,9 @@ function renderDtfInterno() {
       return `<p class="dtf-note dtf-prep-note">DTF degli ordini nuovi <strong>in prova</strong>: ogni proposta va approvata qui${da ? ` · <strong>${da} da controllare</strong>` : ''} · precisione ultimi ${pr.totale || 10} riscontri: <strong>${pr.totale ? `${pr.giusti}/${pr.totale}` : '—'}</strong>${pr.totale === 10 && pr.giusti === 10 ? ' · 100%: si può passare all\'automatico (lo decide Riccardo)' : ''}</p>`;
     })()}
     ${senzaFile ? `<p class="dtf-note dtf-missing-note">${senzaFile} ${senzaFile === 1 ? 'ordine senza DTF' : 'ordini senza DTF'} (in rosso): metri e tempo li contano solo quando ci sono i file.</p>` : ''}
-    ${coda.length
-      ? `<ol class="dtf-timeline" aria-label="Ordini da stampare">${coda.map(card).join('')}</ol>`
+    ${fisseHtml}
+    ${listaCoda.length
+      ? `<ol class="dtf-timeline" aria-label="Ordini da stampare">${listaCoda.map(({ x, i }, n) => card(x, i).replace(/(<span class="dtf-pos" aria-hidden="true">)\d+(<\/span>)/, `$1${n + 1}$2`)).join('')}</ol>`
       : `<div class="empty-list">${q ? `Nessun ordine da stampare trovato per "${escapeHtml(DtfState.qInterno.trim())}".` : DtfState.tag ? `Nessun ordine "${escapeHtml(DtfState.tag)}" da stampare.` : 'Nessun ordine da stampare. 🎉'}</div>`}`;
 }
 

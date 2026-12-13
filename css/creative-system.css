@@ -794,6 +794,19 @@ html.dark .lav-box.dff-terzi:not(:disabled) { background: color-mix(in srgb, #14
 html.dark .lav-box.dff-terzi .lav-box-sotto { color: #99f6e4; }
 .lav-box.dff-terzi.active, html.dark .lav-box.dff-terzi.active { background: #0f766e; color: #fff; box-shadow: 0 10px 22px -10px rgba(15, 118, 110, 0.8); }
 .lav-box.dff-terzi.active .lav-box-sotto { color: inherit; }
+/* Coda di stampa: Negozi e Conto terzi come due schede sulla stessa riga, coi totali */
+.dtf-fisse { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.dtf-fissa { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 20px; corner-shape: squircle;
+  background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.dtf-fissa-nome { font-size: 1rem; font-weight: 800; }
+.dtf-fissa-numeri { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.dtf-fissa-numeri span { display: flex; flex-direction: column; }
+.dtf-fissa-numeri strong { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.dtf-fissa-numeri small { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.dtf-fissa-ct { background: color-mix(in srgb, #14b8a6 12%, var(--bg-card)); box-shadow: var(--shadow-sm), inset 0 0 0 1.5px color-mix(in srgb, #14b8a6 45%, transparent); }
+.dtf-fissa-ct .dtf-fissa-nome { color: #0f766e; }
+html.dark .dtf-fissa-ct .dtf-fissa-nome { color: #5eead4; }
+@media (max-width: 600px) { .dtf-fisse { grid-template-columns: 1fr; } }
 /* Coda di stampa e Conto terzi dentro la lista Ordini: niente seconda cornice */
 .dff-dtf.dtf-box { padding: 0; }
 .dff-nota { margin: 0 0 12px; font-size: 0.8rem; color: var(--text-muted); }
