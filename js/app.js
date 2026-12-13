@@ -491,7 +491,6 @@ function legendaOrdiniHtml() {
         <p class="leg-nota">Gli ordini evasi non diventano mai arancioni né rossi.</p>
       </section>
       <section><h4>Cose che mancano</h4>
-        ${voce(`<span class="orc-attenzione leg-tri">${Icons.attenzione(16)}</span>`, 'Nella striscia a sinistra, rosso: all\'ordine manca qualcosa tra lavorazione, totale in €, modulo d\'ordine e bozze. Cliccalo: si apre «Cosa manca» e sistemi tutto da lì.')}
         ${voce(btn('manca', '<span class="manca-ico">📋</span>') + btn('bozze-btn manca', Icons.maglietta(17)), 'Riquadro rosso: manca il modulo d\'ordine o mancano le bozze (clic per sistemare).')}
         ${voce('<span class="pay-manca">€ —</span>', 'Manca il totale in € (clic per scriverlo).')}
         ${voce('<span class="leg-tratteggio"></span>', 'Manca la lavorazione (interna o esterna) e l\'ordine non è Neutro (clic per sceglierla).')}
@@ -722,12 +721,7 @@ function renderOrderRow(o) {
   // Gli ordini Neutri non hanno lavorazione né bozze.
   const nBozze = BozzeOrdini.di(o.id).length;
   const manca = ordineManca(o);
-  const mancanti = Object.keys(ORDINE_MANCA_NOMI).filter(k => manca[k]);
   // Triangolo rosso: il clic apre «Cosa manca» (js/ordine-manca.js), da cui si sistema tutto
-  const attenzione = mancanti.length
-    ? `<button type="button" class="orc-attenzione" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" onkeydown="event.stopPropagation()"
-        title="Manca: ${mancanti.map(k => ORDINE_MANCA_NOMI[k]).join(', ')} · clic per sistemare" aria-label="Manca: ${mancanti.map(k => ORDINE_MANCA_NOMI[k]).join(', ')}. Apri per sistemare">${Icons.attenzione(15)}</button>` : '';
-
   const moduleBtn  = !manca.modulo && (o.orderModule?.rows?.length || 0) > 0
     ? `<button class="file-quick-btn ${orderPrevCount(o) ? 'has-prev' : ''}" onclick="event.stopPropagation();previewOrderModule('${o.id}')" title="Visualizza modulo d'ordine${orderPrevCount(o) ? ' (con preventivi da approvare)' : ''}">📋</button>`
     : manca.modulo ? `<button type="button" class="file-quick-btn manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il modulo d'ordine: clic per sistemare"><span class="manca-ico">📋</span></button>` : '';
@@ -797,7 +791,6 @@ function renderOrderRow(o) {
   return `
     <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
-      ${attenzione}
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
         <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
         <div class="orc-tags">${tagPills}</div>
