@@ -564,6 +564,16 @@ async function dtfStampatoRichiedi(nomi) {
   const at = new Date().toISOString();
   nomi.forEach(n => { tutte[n] = { at }; });
   await TCFactory.setSetting(DTF_STAMPATO_KEY, tutte);
+  nomi.forEach(dtfRegistraStampa);   // metri per il Report (solo cartelle senza ordine)
+}
+
+// Report (DTF-FILE → Report): i metri di una cartella senza ordine stampata (gli ordini si contano dai loro file,
+// il conto terzi dal suo calendario, i negozi dal database: sql/dtf-report.sql)
+function dtfRegistraStampa(nome) {
+  const c = (typeof DtfCartella !== 'undefined' ? DtfCartella.info()?.cartelle || [] : []).find(x => x.nome === nome);
+  if (!c || c.ordine || c.ct || c.negozio || !(c.metri > 0)) return;
+  supabaseClient.from('dtf_stampe').insert({ tipo: 'cartella', nome, metri: Math.round(c.metri * 100) / 100, files: c.files || null })
+    .then(({ error }) => { if (error) console.error('[dtf report]', error); else if (typeof DtfFile !== 'undefined') DtfFile.reportAt = 0; });
 }
 
 // Cartella senza ordine stampata: la sposta il Mac mini in 00 - Stampato (prima stava nella coda DTF-STAMPA dei Task)
