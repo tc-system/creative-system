@@ -13,6 +13,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
 import { haCivico, righeIndirizzo, soloCivico } from '../_shared/ordini-dati.ts';
 import { inviaRisposta } from '../_shared/mail.ts';
+import { creaRistampa } from './ristampa.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -115,9 +116,8 @@ async function applica(db: SupabaseClient, t: Row) {
   const stampato = (order.tags || []).some((x: string) => ['stampato', 'auto-stampato'].includes(x.toLowerCase()));
   const blocco = order.cancelledAt ? 'ordine annullato'
     : order.displayFulfillmentStatus !== 'UNFULFILLED' ? `ordine non più da evadere (${order.displayFulfillmentStatus})`
-    // Completare la via (stessa città e CAP) non cambia la destinazione dei fogli già stampati
-    : a.indirizzo_stato === 'da_applicare' && stampato && !a.indirizzo_nuovo?.dal_ordine ? 'ordine già stampato: sui fogli c\'è il vecchio indirizzo'
     : '';
+  // Ordine già stampato: si cambia lo stesso, poi task «RISTAMPARE DDT» e la conferma aspetta la ristampa (ristampa.ts)
   if (blocco) return { blocco };
 
   const n = a.indirizzo_nuovo, ora = order.shippingAddress || {};
@@ -143,7 +143,7 @@ async function applica(db: SupabaseClient, t: Row) {
     },
   } });
   if (orderUpdate.userErrors?.length) throw new Error(`Shopify: ${orderUpdate.userErrors.map((e: Row) => e.message).join('; ').slice(0, 300)}`);
-  return { blocco: '' };
+  return { blocco: '', stampato, nuovo: [riga1, n.dal_ordine ? `${ora.zip || ''} ${ora.city || ''}` : `${n.cap} ${n.citta}`].join(', ').replace(/\s+/g, ' ').trim() };
 }
 
 export async function applicaIndirizzi(db: SupabaseClient) {
@@ -154,9 +154,18 @@ export async function applicaIndirizzi(db: SupabaseClient) {
   for (const t of (tasks || []) as Row[]) {
     const salva = (extra: Row, resto: Row = {}) => db.from('tasks').update({ analisi: { ...t.analisi, ...extra }, ...resto }).eq('id', t.id);
     try {
-      const { blocco } = await applica(db, t);
+      const { blocco, stampato, nuovo } = await applica(db, t);
       if (blocco) {
         await salva({ indirizzo_stato: 'fermato', dubbi: `Indirizzo NON cambiato in automatico: ${blocco}.` });
+      } else if (stampato) {
+        const { negozio, numero } = t.analisi.indirizzo_ordine;
+        const ristampa = await creaRistampa(db, { negozio, numero, cosa: `nuovo indirizzo ${nuovo}`, di: t.id });
+        await salva({ indirizzo_stato: 'applicato', ristampa_task: ristampa }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS (ordine già stampato: DDT da ristampare)' });
+        // La conferma (nata dal trigger) parte da sola solo dopo la ristampa, e solo se il cambio l'ha deciso il cervello
+        if (t.analisi.indirizzo_stato === 'da_applicare') {
+          const { data: c } = await db.from('tasks').select('id, analisi').eq('fonte_rif->>conferma_di', t.id).maybeSingle();
+          if (c) await db.from('tasks').update({ analisi: { ...c.analisi, attende_ristampa: ristampa } }).eq('id', c.id);
+        }
       } else {
         await salva({ indirizzo_stato: 'applicato' }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS' });
         if (t.analisi.indirizzo_stato === 'da_applicare') await confermaDaSola(db, t.id);
