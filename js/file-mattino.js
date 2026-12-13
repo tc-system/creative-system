@@ -11,9 +11,10 @@
  * stampa da qualsiasi Mac con la finestra di stampa del sistema (driver Epson). Dal 27/11 i PDF hanno una pagina
  * per pezzo, in ordine di arrivo, al massimo 20 pagine. Nei giorni prima le stampe identiche erano su una pagina
  * sola: le copie di ogni pagina arrivano dallo script del mattino in "<nome>.copie.json" e si leggono qui.
+ * Ogni DDT ha una casella: i DDT scelti di un giorno si stampano insieme in un PDF solo, in ordine di numerazione.
  */
 
-const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {} };
+const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {}, scelti: new Set() };
 // Una scheda per negozio, in quest'ordine; il negozio si riconosce dall'inizio del nome del file o della cartella
 const FM_NEGOZI = [['ciucciami', 'Ciucciami'], ['bienjugado', 'Bienjugado'], ['boxfactorylab', 'Box Factory Lab'], ['asteroidi', 'Asteroidi']];
 const fmNegozioDi = (nome) => (FM_NEGOZI.find(([, n]) => nome.startsWith(n)) || [null])[0];
@@ -146,7 +147,7 @@ function fmRigaFile(f) {
     <li class="fm-file">
       <span class="fm-file-nome">${escapeHtml(f.nome)}${copie}</span>
       <span class="fm-file-peso">${escapeHtml(stato)}</span>
-      <span class="fm-azioni">${apri}
+      <span class="fm-azioni">${apri}${stampa ? fmCasella(f) : ''}
       <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.percorso)}"
         onclick="${stampa ? 'fmStampa' : 'fmScarica'}(this)"
         aria-label="${azione} ${escapeHtml(f.nome)}${s ? `, già ${stampa ? 'stampato' : 'scaricato'}` : ''}">${stampa ? Icons.printer(15) : Icons.download(15)} ${azione}</button>${fmBottoneDdt(f)}
@@ -159,7 +160,7 @@ function fmBottoneDdt(f) {
   if (!f.ddt) return '';
   const s = FileMattino.stampe[f.ddt.percorso];
   const titolo = s ? `DDT stampato ${fmQuando(s.stampato_at)}${s.stampato_da ? ` da ${s.stampato_da}` : ''}${fmPrimo(s)}` : 'Stampa i DDT di questi ordini';
-  return `
+  return `${fmCasella(f.ddt)}
       <button type="button" class="btn btn-secondary fm-scarica ${s ? 'is-fatto' : ''}" data-percorso="${escapeHtml(f.ddt.percorso)}"
         onclick="fmStampa(this)" title="${escapeHtml(titolo)}"
         aria-label="Stampa il DDT di ${escapeHtml(f.nome)}${s ? ', già stampato' : ''}">${Icons.printer(15)} DDT</button>`;
@@ -223,6 +224,7 @@ function fmRenderGiorno(g) {
   return `
     <section class="glass-card fm-giorno" aria-labelledby="fm-${g.giorno}">
       <h2 id="fm-${g.giorno}">${fmGiorno(g.giorno)}</h2>
+      ${fmBarraScelti(g.giorno)}
       ${comuni.length ? lista(comuni) : ''}${cartelle(altre)}
       ${scelto ? `
         <div class="segmented fm-negozi" role="tablist" aria-label="Negozi">
@@ -270,6 +272,21 @@ function fmQuando(iso) {
 }
 
 // Il PDF si apre in un riquadro nascosto della pagina e parte la finestra di stampa del browser
+function fmStampaBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  document.getElementById('fm-stampa-frame')?.remove();
+  const frame = document.createElement('iframe');
+  frame.id = 'fm-stampa-frame';
+  frame.className = 'fm-stampa-frame';
+  frame.title = 'DDT da stampare';
+  frame.src = url;
+  frame.onload = () => {
+    try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+    catch { window.open(url, '_blank', 'noopener'); }   // browser che non stampano dal riquadro: si apre in una scheda
+  };
+  document.body.appendChild(frame);
+}
+
 async function fmStampa(btn) {
   const percorso = btn.dataset.percorso;
   if (!(await fmConferma(percorso, true))) return;
@@ -277,19 +294,100 @@ async function fmStampa(btn) {
   try {
     const { data, error } = await fmBucket().download(percorso);
     if (error) throw error;
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
-    document.getElementById('fm-stampa-frame')?.remove();
-    const frame = document.createElement('iframe');
-    frame.id = 'fm-stampa-frame';
-    frame.className = 'fm-stampa-frame';
-    frame.title = 'DDT da stampare';
-    frame.src = url;
-    frame.onload = () => {
-      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
-      catch { window.open(url, '_blank', 'noopener'); }   // browser che non stampano dal riquadro: si apre in una scheda
-    };
-    document.body.appendChild(frame);
+    fmStampaBlob(new Blob([data], { type: 'application/pdf' }));
     await fmSegna(percorso);
+  } catch (e) {
+    uiAlert(`Stampa non riuscita: ${e.message || e}`);
+    btn.disabled = false;
+  }
+}
+
+// ── Più DDT insieme ──
+// Casella accanto a ogni bottone di stampa di un DDT
+function fmCasella(f) {
+  return `
+      <label class="fm-scegli" title="Scegli per stamparlo insieme ad altri DDT">
+        <input type="checkbox" data-percorso="${escapeHtml(f.percorso)}" ${FileMattino.scelti.has(f.percorso) ? 'checked' : ''}
+          onchange="fmScegli(this)" aria-label="Scegli ${escapeHtml(f.nome)} per la stampa insieme">
+      </label>`;
+}
+
+const fmSceltiDi = (giorno) => [...FileMattino.scelti].filter(p => p.startsWith(`${giorno}/`));
+
+// Barra del giorno: compare quando c'è almeno un DDT scelto
+function fmBarraScelti(giorno) {
+  const n = fmSceltiDi(giorno).length;
+  return `<div class="fm-scelti" id="fm-scelti-${giorno}" ${n ? '' : 'hidden'}>
+      <span>${n} DDT ${n === 1 ? 'scelto' : 'scelti'}</span>
+      <button type="button" class="btn btn-secondary fm-scarica" onclick="fmAnnullaScelti('${giorno}')">Annulla</button>
+      <button type="button" class="btn btn-primary fm-scarica" onclick="fmStampaScelti('${giorno}', this)">${Icons.printer(15)} Stampa insieme</button>
+    </div>`;
+}
+
+function fmAggiornaBarra(giorno) {
+  const el = document.getElementById(`fm-scelti-${giorno}`);
+  if (el) el.outerHTML = fmBarraScelti(giorno);
+}
+
+function fmScegli(input) {
+  const p = input.dataset.percorso;
+  if (input.checked) FileMattino.scelti.add(p); else FileMattino.scelti.delete(p);
+  fmAggiornaBarra(p.split('/')[0]);
+}
+
+function fmAnnullaScelti(giorno) {
+  fmSceltiDi(giorno).forEach(p => FileMattino.scelti.delete(p));
+  renderFileMattino();
+}
+
+// Ordine di numerazione: il primo numero nel nome ("Ciucciami - 6373-6390 DDT.pdf" → 6373); quelli senza numero in fondo
+function fmOrdineNumero(a, b) {
+  const num = (p) => { const m = p.split('/').pop().match(/\d+/); return m ? Number(m[0]) : Infinity; };
+  return num(a) - num(b) || a.localeCompare(b, 'it');
+}
+
+let fmPdfLib = null;
+function fmCaricaPdfLib() {
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  return fmPdfLib ??= new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+    s.onload = () => ok(window.PDFLib);
+    s.onerror = () => { fmPdfLib = null; ko(new Error('libreria PDF non caricata')); };
+    document.head.appendChild(s);
+  });
+}
+
+// Scarica i DDT scelti, li unisce in un PDF solo in ordine di numerazione e apre la finestra di stampa
+async function fmStampaScelti(giorno, btn) {
+  const percorsi = fmSceltiDi(giorno).sort(fmOrdineNumero);
+  if (!percorsi.length) return;
+  const gia = percorsi.filter(p => FileMattino.stampe[p]);
+  if (gia.length) {
+    const righe = gia.map(p => { const s = FileMattino.stampe[p]; return `${p.split('/').pop()}: ${fmQuando(s.stampato_at)}${s.stampato_da ? ` da ${s.stampato_da}` : ''}`; });
+    const ok = await uiConfirm(`${gia.length === 1 ? 'Un DDT è già stato stampato' : `${gia.length} DDT sono già stati stampati`}. Stampare di nuovo?\n\n${righe.join(' · ')}`,
+      { title: 'Attenzione', ok: 'Sì', cancel: 'No' });
+    if (!ok) return;
+  }
+  btn.disabled = true;
+  try {
+    const [PDFLib, file] = await Promise.all([fmCaricaPdfLib(), Promise.all(percorsi.map(async p => {
+      const { data, error } = await fmBucket().download(p);
+      if (error) throw new Error(`${p.split('/').pop()}: ${error.message || error}`);
+      return data.arrayBuffer();
+    }))]);
+    const unito = await PDFLib.PDFDocument.create();
+    for (const byte of file) {
+      const pdf = await PDFLib.PDFDocument.load(byte);
+      (await unito.copyPages(pdf, pdf.getPageIndices())).forEach(pg => unito.addPage(pg));
+    }
+    fmStampaBlob(new Blob([await unito.save()], { type: 'application/pdf' }));
+    for (const p of percorsi) {
+      const { data, error } = await supabaseClient.rpc('tc_file_mattino_stampato', { p_percorso: p });
+      if (error) console.warn('Stampa non segnata', p, error); else FileMattino.stampe[p] = data;
+    }
+    percorsi.forEach(p => FileMattino.scelti.delete(p));
+    renderFileMattino();
   } catch (e) {
     uiAlert(`Stampa non riuscita: ${e.message || e}`);
     btn.disabled = false;

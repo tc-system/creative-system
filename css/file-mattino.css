@@ -16,6 +16,11 @@
 .fm-azioni { display: inline-flex; gap: 8px; }
 
 .fm-scarica.is-fatto { --lq-fill: #16a34a; --lq-fill-hover: #15803d; --text-primary: #fff; --x-on: #fff; }
+.fm-scegli { display: inline-flex; align-items: center; padding: 0 2px; cursor: pointer; }
+.fm-scegli input { width: 18px; height: 18px; accent-color: var(--brand-gold); cursor: pointer; }
+.fm-scelti { position: sticky; top: 8px; z-index: 2; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 14px; border-radius: 16px; background: var(--fill-hover); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.fm-scelti[hidden] { display: none; }
+.fm-scelti span { font-weight: 700; margin-right: auto; }
 .fm-stampa-frame { position: fixed; width: 1px; height: 1px; right: 0; bottom: 0; border: 0; opacity: 0; pointer-events: none; }
 
 @media (max-width: 600px) {
