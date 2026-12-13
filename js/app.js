@@ -284,9 +284,9 @@ function renderOrderList() {
     const on = (AppState.filterLav || '') === key && (key ? AppState.view !== 'dtffile' : AppState.view === 'active');
     // Senza ordini è grigia e non si clicca (se era già scelta resta cliccabile per toglierla)
     const off = !n && !on;
-    return `<button type="button" class="lav-box ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
-      onclick="${key ? `setLavFilter('${escapeHtml(key)}')` : 'setOrdiniTutti()'}" title="${off ? `Nessun ordine con ${escapeHtml(nome)} in questa scheda` : key ? `Solo gli ordini con ${escapeHtml(nome)}` : 'Tutti gli ordini della scheda'}">
-      <span class="lav-box-sotto">${sotto}</span>
+    // Nome e numero sulla stessa riga; Interna/Esterna la dice il gruppo (sotto)
+    return `<button type="button" class="lav-box lav-box-riga ${key ? '' : 'lav-box-tutti'} ${on ? 'active' : ''} ${n ? '' : 'is-vuota'}" aria-pressed="${on}" ${off ? 'disabled' : ''}
+      onclick="${key ? `setLavFilter('${escapeHtml(key)}')` : 'setOrdiniTutti()'}" title="${off ? `Nessun ordine con ${escapeHtml(nome)} in questa scheda` : key ? `Solo gli ordini con ${escapeHtml(nome)} (${sotto.toLowerCase()})` : 'Tutti gli ordini della scheda'}">
       <span class="lav-box-nome">${escapeHtml(nome)}</span>
       <span class="lav-box-n">${n}</span>
     </button>`;
@@ -294,16 +294,22 @@ function renderOrderList() {
   const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile', bozzeOn = AppState.view === 'bozze';
   const nDff = typeof DtfFile !== 'undefined' ? DtfFile.totale() : 0;
   const lavBoxRow = `<div class="lav-boxes-wrap">
-    <div class="lav-boxes" role="group" aria-label="Filtra per lavorazione">
+    <div class="lav-boxes ord-lav" role="group" aria-label="Filtra per lavorazione">
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
-      ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
+      ${[['interne', 'Interne', 'Interna'], ['esterne', 'Esterne', 'Esterna']].map(([k, titolo, sotto]) => {
+        const del = lavBoxes.filter(l => l.kind === k);
+        return del.length ? `<div class="lav-gruppo lav-gruppo-${k}" role="group" aria-label="Lavorazioni ${titolo.toLowerCase()}">
+          <span class="lav-gruppo-nome">${titolo}</span>
+          <div class="lav-gruppo-boxes">${del.map(l => lavBox(l.key, l.nome, sotto, lavCount.get(l.key))).join('')}</div>
+        </div>` : '';
+      }).join('')}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
       title="${dffOn ? 'Torna agli ordini' : 'Stampa DTF: coda, file, conto terzi, report e scorte'}">
-      ${Icons.printer(22)}<span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span>
+      ${Icons.printer(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span></span>
     </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">
-      ${Icons.archive(22)}<span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span>
+      ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Archivio</span><span class="lav-box-archivio-n">${nArchived}</span></span>
     </button>
     </div>
   </div>`;

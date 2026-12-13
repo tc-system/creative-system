@@ -779,6 +779,34 @@ html.dark .list-shell .stage-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 
 .lav-boxes > .lav-box-archivio { flex: 0 0 96px; width: auto; height: auto; min-height: 84px; aspect-ratio: auto; }
 @media (max-width: 700px) { .lav-boxes > .lav-box-archivio { flex-basis: 72px; min-height: 72px; } }
 
+/* ── Ordini: lavorazioni raggruppate (2026-12-13). Nome e numero sulla stessa riga, numero in rilievo;
+   Interne ed Esterne in due gruppi col bordo colorato e la scritta sopra, una sola per gruppo ── */
+.lav-boxes.ord-lav { align-items: stretch; flex-wrap: nowrap; }
+.ord-lav > .lav-box-tutti { flex: 0 0 auto; min-width: 118px; }
+.lav-gruppo { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border-radius: 22px; corner-shape: squircle;
+  background: color-mix(in srgb, var(--g) 7%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--g) 45%, transparent); }
+.lav-gruppo-interne { --g: #3b82f6; }
+.lav-gruppo-esterne { --g: #f59e0b; }
+.lav-gruppo-nome { padding: 0 6px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 80%, #000); }
+html.dark .lav-gruppo-nome { color: color-mix(in srgb, var(--g) 70%, #fff); }
+.lav-gruppo-boxes { flex: 1; display: flex; gap: 8px; min-width: 0; }
+.lav-gruppo-boxes > .lav-box { flex: 1 1 auto; min-width: min-content; }
+@media (max-width: 1500px) {
+  .lav-gruppo-boxes { gap: 6px; } .lav-gruppo { padding: 5px 6px 6px; }
+  .lav-box.lav-box-riga { padding: 8px 10px; gap: 6px; } .lav-box-riga .lav-box-n { font-size: 1.4rem; }
+}
+.lav-box.lav-box-riga { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 10px 14px; }
+.lav-box-riga .lav-box-nome { align-self: center; min-width: 0; font-size: clamp(0.74rem, 0.8vw, 0.95rem); overflow-wrap: normal; word-break: normal; hyphens: none; }
+.lav-box-riga .lav-box-n { flex: none; font-size: 1.7rem;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 6px rgba(15, 23, 42, 0.22), 0 8px 16px rgba(15, 23, 42, 0.12); }
+html.dark .lav-box-riga .lav-box-n, .lav-box-riga.active .lav-box-n { text-shadow: 0 2px 4px rgba(0, 0, 0, 0.55), 0 6px 14px rgba(0, 0, 0, 0.35); }
+.lav-box-riga:disabled .lav-box-n { text-shadow: none; }
+.lav-gruppo .lav-box-riga.active { box-shadow: 0 8px 18px -10px rgba(34, 38, 44, 0.7); }
+.ord-lav > .lav-box-archivio { min-height: 0; flex-basis: 100px; }
+.ord-lav > .lav-box-archivio .lav-box-archivio-nome { font-size: 0.62rem; }
+.lav-box-archivio-riga { display: inline-flex; align-items: baseline; gap: 6px; }
+@media (max-width: 1400px) { .lav-boxes.ord-lav { flex-wrap: wrap; } .lav-gruppo { flex-basis: 100%; } .lav-gruppo-boxes { flex-wrap: wrap; } .lav-gruppo-boxes > .lav-box { flex-basis: 110px; } }
+
 /* ── Ordini: DTF-FILE (js/dtf-file.js), quadrata accanto ad Archivio ── */
 .lav-box-dff { background: var(--bg-card); }
 .lav-box-dff.has-n:not(.active) { color: #7e22ce; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #a855f7 45%, transparent), var(--shadow-sm);
