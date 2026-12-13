@@ -736,7 +736,6 @@ function renderOrderRow(o) {
   const payDone  = o.paymentDone || false;
   const invConf  = o.invoiceConfirmed || false;
   const importo  = parseFloat(o.importo) || 0;
-  const impColor = payDone ? '#22c55e' : (importo > 0 ? '#ef4444' : 'var(--text-muted)');
   const impStr   = importo > 0 ? `€ ${importo.toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2})}` : '';
 
   // Pagamento su una riga: fattura, €, poi l'importo (grande)
@@ -747,15 +746,12 @@ function renderOrderRow(o) {
           onclick="event.stopPropagation();toggleInvoiceConfirmed('${o.id}',${!invConf})"
           title="${invConf ? 'Fattura confermata' : 'Conferma fattura'}"
           style="font-size:0.82rem;padding:2px 6px;">🧾</button>
-        <button class="stage-pill ${payDone?'done':''}"
-          onclick="event.stopPropagation();togglePayment('${o.id}',${!payDone})"
-          title="${payDone ? 'Pagato' : 'Segna come pagato'}"
-          style="font-size:0.82rem;padding:2px 8px;font-weight:700;">€</button>
       </div>
-      ${manca.totale ? `<button type="button" class="pay-manca manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il totale in €: clic per scriverlo">€ —</button>` : ''}
-      ${impStr ? `<div class="pay-importo">
-        ${impStr ? `<span class="pay-cifra" style="color:${impColor};">${impStr}</span>` : ''}
-      </div>` : ''}
+      ${manca.totale
+        ? `<button type="button" class="pay-euro pay-manca manca" onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca il totale in €: clic per scriverlo">€ —</button>`
+        : `<button type="button" class="pay-euro ${payDone ? 'pagato' : importo > 0 ? 'da-pagare' : ''}"
+          onclick="event.stopPropagation();togglePayment('${o.id}',${!payDone})"
+          title="${payDone ? 'Pagato (clic per togliere)' : 'Segna come pagato'}">${impStr || '€'}</button>`}
     </div>`;
 
   const scadenzaCell = `<div class="orc-deadline">${dl
