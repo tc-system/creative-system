@@ -826,12 +826,12 @@ html.dark .lav-box.dff-terzi .lav-box-sotto { color: #99f6e4; }
 /* Coda di stampa: numeri principali in cinque box uguali, stato del Mac mini e prova DTF come pillole */
 .dtf-cq-kpi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 10px; margin: 0 0 12px; }
 /* Coda: solo nome e numero sulla stessa riga; Stampati quadrato alto quanto la riga */
-.dtf-cq-kpi .dtf-cq-k { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; min-height: 76px; padding: 10px 18px; }
+.dtf-cq-kpi .dtf-cq-k { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; padding: 8px 18px; }
 .dtf-cq-kpi .dtf-cq-k span { font-size: 0.78rem; }
 .dtf-cq-kpi .dtf-cq-k strong { white-space: nowrap; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 6px rgba(15, 23, 42, 0.2); }
 html.dark .dtf-cq-kpi .dtf-cq-k strong { text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5); }
-.dtf-cq-kpi > .dtf-cq-stampati { width: 76px; height: 76px; min-height: 0; aspect-ratio: 1; padding: 4px; gap: 2px; }
-.dtf-cq-stampati .lav-box-archivio-riga { flex-direction: column; align-items: center; gap: 0; }
+.dtf-cq-kpi > .dtf-cq-stampati { width: auto; height: auto; min-height: 58px; aspect-ratio: auto; flex-direction: row; gap: 8px; padding: 6px 14px; }
+.dtf-cq-stampati .lav-box-archivio-riga { flex-direction: column; align-items: flex-start; gap: 0; }
 .dtf-cq-stampati .lav-box-archivio-nome { font-size: 0.56rem; }
 .dtf-cq-k { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; text-align: left; border: none; border-radius: 20px; corner-shape: squircle;
   background: var(--bg-card); color: var(--text-primary); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); font: inherit; }
