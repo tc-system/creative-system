@@ -118,8 +118,6 @@ Puoi seguire la consegna qua:
 {tracking}
 {link}
 
-Se oggi non sei a casa, rispondi a questa mail con le indicazioni per il corriere (citofono, interno, orari).
-
 Grazie,
 {negozio}', 'Oggi ti arriva l''ordine {ordine}', 'Ciao {nome},
 oggi il corriere GLS consegna il tuo ordine {ordine}.
@@ -127,8 +125,6 @@ oggi il corriere GLS consegna il tuo ordine {ordine}.
 Puoi seguire la consegna qua:
 {tracking}
 {link}
-
-Se oggi non sei a casa, rispondi a questa mail con le indicazioni per il corriere (citofono, interno, orari).
 
 Grazie,
 {negozio}', '[{"nome":"nome","descrizione":"nome del cliente (se manca sparisce: «Ciao {nome},» diventa «Ciao,»)"},{"nome":"ordine","descrizione":"numero dell''ordine"},{"nome":"tracking","descrizione":"numero di spedizione GLS"},{"nome":"link","descrizione":"link del tracking (riga tolta se non c''è)"},{"nome":"negozio","descrizione":"nome del negozio (firma)"}]'::jsonb),

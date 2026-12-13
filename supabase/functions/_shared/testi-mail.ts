@@ -119,8 +119,6 @@ Puoi seguire la consegna qua:
 {tracking}
 {link}
 
-Se oggi non sei a casa, rispondi a questa mail con le indicazioni per il corriere (citofono, interno, orari).
-
 Grazie,
 {negozio}`,
   },
