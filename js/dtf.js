@@ -414,9 +414,12 @@ function renderDtfInterno() {
         </div>
         <button type="button" class="dtf-main" onclick="openOrderDetail('${o.id}')">
           <strong>${escapeHtml(o.nome)}</strong>
-          ${mancanti.has(o.id) ? '<b class="dtf-gia-stampato" title="La cartella non è più in 1. Stampare: controlla e premi Stampato">Probabilmente già stampato</b>' : ''}
-          <span>${[orderDesc(o) ? escapeHtml(orderDesc(o)) : '', client && TCFactory.clientName(client) !== o.nome ? escapeHtml(TCFactory.clientName(client)) : '', o.tags.map(escapeHtml).join(', ')].filter(Boolean).join(' · ')}</span>
+          <span>${[orderDesc(o) ? escapeHtml(orderDesc(o)) : '', client && TCFactory.clientName(client) !== o.nome ? escapeHtml(TCFactory.clientName(client)) : ''].filter(Boolean).join(' · ')}${o.tags.map(t => {
+            const c = TCFactory.getTags().find(x => x.name === t)?.color || '#94A3B8';
+            return ` <i class="dtf-tag" style="--t:${escapeHtml(c)}">${escapeHtml(t)}</i>`;
+          }).join('')}</span>
         </button>
+        ${mancanti.has(o.id) ? '<b class="dtf-gia-stampato" title="La cartella non è più in 1. Stampare: controlla e premi Stampato">Probabilmente già stampato</b>' : ''}
         <div class="dtf-cols ${st.files ? '' : 'empty'}" role="group" aria-label="Lunghezza, tempo e costo">
           <span class="dtf-col"><strong>${st.files ? `${dtfMetri(st.metri)} m` : '—'}</strong><small>lunghezza</small></span>
           <span class="dtf-col"><strong>${st.files ? dtfFmtTime(st.ore) : '—'}</strong><small>tempo</small></span>
