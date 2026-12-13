@@ -201,10 +201,19 @@ A presto,
   'ordine-non-trovato-staff': {
     oggetto: '',
     testo: `{saluto}
-{se:tu}senza il numero dell'ordine o il nome e cognome con cui l'hai fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarti da qui.
+{se:tu}con le informazioni che hai fornito non riusciamo a collegare la tua richiesta a nessun ordine, quindi non siamo in grado di aiutarti.
 {se:tu}La tua mail passa a una persona dello staff di {negozio}, che ti risponde appena possibile.
-{se:lei}senza il numero dell'ordine o il nome e cognome con cui l'ha fatto non riusciamo a trovarlo, quindi non siamo in grado di aiutarla da qui.
+{se:lei}con le informazioni che ha fornito non riusciamo a collegare la sua richiesta a nessun ordine, quindi non siamo in grado di aiutarla.
 {se:lei}La sua mail passa a una persona dello staff di {negozio}, che le risponde appena possibile.
+
+A presto,
+{negozio}`,
+  },
+  'dati-discordanti': {
+    oggetto: '',
+    testo: `{saluto}
+{se:tu}non possiamo prendere in carico la tua richiesta perché i dati che ci hai dato (email e nome) non corrispondono a quelli dell'ordine.
+{se:lei}non possiamo prendere in carico la sua richiesta perché i dati che ci ha dato (email e nome) non corrispondono a quelli dell'ordine.
 
 A presto,
 {negozio}`,

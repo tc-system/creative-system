@@ -19,7 +19,8 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { applicaIndirizzi, indirizzoDaMail } from './indirizzi.ts';
-import { applicaArticoli, articoloDaMail } from './articoli.ts';
+import { applicaArticoli, articoloDaMail, rispondiDiscordante } from './articoli.ts';
+import { inviaDopoRistampa } from './ristampa.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
@@ -134,7 +135,7 @@ Campi:
 - categoria: stato_ordine, reso_cambio, problema_ordine, modifica_ordine, info_prodotto, preventivo, pagamenti, bonifico, sviluppo, altro. "sviluppo" per il lavoro tecnico sui sistemi di T&C Factory, che si fa con Claude Code: il gestionale Creative System, il sito Live Printing, la piattaforma Kamon (errori, deploy e avvisi di Railway, Supabase, Vercel o GitHub; integrazioni, API, EDI o import ordini con i fornitori). "bonifico" se il cliente manda la contabile di un bonifico o scrive di aver pagato con bonifico: non confermare mai di aver ricevuto il pagamento, lo verifica una persona. Se la mail contiene più richieste, scegli la categoria di quella che chiede più lavoro all'operatore (per esempio stato ordine + cambio indirizzo = modifica_ordine).
 - argomento: di cosa parla la mail, per smistare la posta. "ordine" per un ordine fatto (stato, modifica, reso, problema); "informazioni" per domande su prodotti, taglie, spedizioni, pagamenti prima di comprare; "preventivo" per richieste di prezzo per quantità o lavori su misura (squadre, aziende, eventi, gare); "collaborazione" per influencer, creator, ambassador, sponsorizzazioni e scambi con i nostri prodotti; "rivenditore" per negozi che vogliono rivendere i nostri prodotti; "candidatura" per chi cerca lavoro da noi; "incasso" per soldi che il negozio deve RICEVERE (cliente che ha pagato con bonifico o ne manda la contabile, cliente o azienda che deve ancora pagarci, richiesta di fattura per un acquisto fatto da noi, rimborsi da PayPal o dal corriere a nostro favore); "pagamento" per soldi che il negozio deve PAGARE (fatture, solleciti, avvisi di scadenza o di addebito di fornitori, utenze, abbonamenti, tasse, commercialista); "fornitore" per altre comunicazioni di fornitori e corrieri senza soldi da pagare; "altro" per il resto.
 - ordine_non_trovato: true solo se il cliente parla di un suo ordine e l'unico motivo per cui non puoi rispondere è che non trovi l'ordine (nessun ordine trovato, o nessuno che corrisponda a lui con le regole del dubbio 1); false in tutti gli altri casi. In quel caso la mail che gli chiede numero d'ordine, nome e cognome dell'ordine la manda il gestionale: la bozza scrivila comunque.
-- modifica: "indirizzo" se la categoria è modifica_ordine e l'unica cosa chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un suo ordine non ancora spedito, con lo stesso prodotto; "altro" per le altre modifiche o se l'indirizzo è chiesto insieme ad altro; "nessuna" in tutti gli altri casi.
+- modifica: "indirizzo" se la categoria è modifica_ordine e l'unica cosa chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme ad altro; "nessuna" in tutti gli altri casi.
 - ordine_modifica: se modifica è "indirizzo" o "articolo", il numero dell'ordine da modificare; "" se non è chiaro quale.
 - cambio_articolo: se modifica è "articolo": articolo (il nome del prodotto come è scritto nell'ordine), taglia_attuale e taglia_nuova, colore_attuale e colore_nuovo (i valori come li scrive l'ordine; "" per quello che non cambia). Se modifica non è "articolo", tutti i campi "". La bozza scrivila come se il cambio fosse fatto: parte solo dopo che il gestionale l'ha fatto su Shopify.
 - nuovo_indirizzo: se modifica è "indirizzo", i dati copiati dalla mail senza correggerli né completarli: presso (azienda o "presso …", e anche scala, interno, piano, palazzina, citofono: mai il civico), via con numero civico (senza scala, interno o piano: quelli vanno in presso) (il civico va sempre qui, anche se il cliente lo scrive a parte; se il cliente dice che è senza numero civico o scrive SNC, al posto del numero scrivi "SNC", per esempio "Via Roma SNC" o solo "SNC" se manda solo quello), cap, citta, provincia (sigla di 2 lettere: se il cliente non la scrive e la città italiana è certa, mettila tu, es. Tivoli → RM), paese (codice ISO di 2 lettere: se non lo scrive e l'indirizzo è in Italia, IT). Gli altri dati che la mail non dà restano "" (il CAP non inventarlo: se la città è quella dell'ordine lo prende il gestionale dall'ordine). Se modifica non è "indirizzo", tutti i campi "". Se la grafia dell'indirizzo o del nome è dubbia, scrivilo in "dubbi".
@@ -962,6 +963,12 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       await chiudi(db, evento.id, `Chiesti al cliente i dati dell'ordine (${a.categoria})`, taskId);
       return { evento: evento.id, esito: 'richiesta ordine', categoria: a.categoria };
     }
+    // Cambio di taglia o colore con email e nome diversi da quelli dell'ordine: dati discordanti
+    if (taskId && casella && a.modifica === 'articolo' && articoloDaMail(a, mail, mittente, ordini)?.articolo_stato === 'discordante'
+        && await rispondiDiscordante(db, casella, mail, a, taskId)) {
+      await chiudi(db, evento.id, 'Dati discordanti: richiesta non presa in carico', taskId);
+      return { evento: evento.id, esito: 'dati discordanti', categoria: a.categoria };
+    }
     await chiudi(db, evento.id, `Task creato (${a.categoria})`, taskId);
     return { evento: evento.id, esito: 'task', categoria: a.categoria };
   } catch (e) {
@@ -1058,6 +1065,7 @@ Deno.serve(async (req) => {
 
   await applicaIndirizzi(db);
   await applicaArticoli(db).catch(e => console.error('Cambio articoli', e));
+  await inviaDopoRistampa(db).catch(e => console.error('Conferme dopo la ristampa', e));
   await archiviaDoppioni(db).catch(e => console.error('Archivio doppioni', e));
 
   const { data: eventi, error } = await db.rpc('_tc_eventi_prendi', { p_n: PER_GIRO });

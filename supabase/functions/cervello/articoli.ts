@@ -1,8 +1,9 @@
 // T&C Factory — Cambio di taglia o colore di un articolo su Shopify, deciso dal cervello (modifica "articolo").
 //
 // Il cambio parte da solo solo se:
-//   • la mail viene dall'email dell'ordine (non dal modulo contatti) e l'ordine è uno solo;
-//   • l'ordine è ancora da evadere e NON è stampato (DDT e fogli di stampa già usciti: resta a una persona);
+//   • la mail viene dall'email dell'ordine O porta il nome e cognome dell'ordine (non dal modulo contatti), un solo ordine;
+//     se nessuno dei due coincide si risponde che i dati sono discordanti (mail_testi 'dati-discordanti');
+//   • l'ordine è ancora da evadere (se è già stampato si cambia lo stesso: task «RISTAMPARE DDT», vedi ristampa.ts);
 //   • l'articolo non è personalizzato (Shopify, cambiando la variante, perderebbe i campi della personalizzazione);
 //   • la variante nuova esiste nello stesso prodotto, è in vendita e costa uguale (niente differenze da pagare).
 // Modalità in automazioni_impostazioni 'cambio-articolo' (Centro di controllo → Automazioni):
@@ -12,6 +13,8 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
 import { inviaRisposta } from '../_shared/mail.ts';
+import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
+import { creaRistampa } from './ristampa.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -22,20 +25,52 @@ const daModuloContatti = (mail: Row) => /@shopify\.com>?$/i.test(mail.message_id
 const TAGLIA = /taglia|size|misura/i;
 const COLORE = /colore|color|colour/i;
 
+// Nome e cognome dell'ordine (almeno due parole) presenti nel nome del mittente o nella sua mail
+const parole = (s: unknown) => norm(s).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(p => p.length >= 2);
+function stessoNome(cliente: unknown, mail: Row) {
+  const nome = parole(cliente);
+  if (nome.length < 2) return false;
+  const dove = new Set([...parole(mail.da_nome), ...parole(String(mail.testo || '').slice(0, 3000))]);
+  return nome.every(p => dove.has(p));
+}
+
+// Dati discordanti: email e nome diversi da quelli dell'ordine. Risposta automatica (solo italiano) e task chiuso:
+// quando il cliente risponde, la sua mail torna al cervello
+export async function rispondiDiscordante(db: SupabaseClient, casella: Row, mail: Row, a: Row, taskId: string) {
+  if ((a.lingua || 'it') !== 'it') return false;
+  const primaRiga = String(a.bozza || '').trim().split('\n')[0] || '';
+  const lei = /^(buongiorno|buonasera|gentile|salve)\b/i.test(primaRiga);
+  const nome = (primaRiga.match(/^(?:ciao|buongiorno|buonasera|gentile|salve)\s+([^,\n]{2,40}),/i) || [])[1] || '';
+  const testo = mailOriginale(await testiMail(db), 'dati-discordanti', {
+    saluto: lei ? 'Buongiorno,' : nome ? `Ciao ${nome},` : 'Ciao,', tu: !lei, lei, negozio: casella.nome || '',
+  }).testo;
+  const { data: t } = await db.from('tasks').select('analisi').eq('id', taskId).maybeSingle();
+  try {
+    await inviaRisposta(db, casella, mail, testo);
+    await db.from('tasks').update({ stato: 'completato', motivo: 'Dati discordanti: email e nome diversi da quelli dell\'ordine, richiesta non presa in carico',
+      risposta_inviata_at: new Date().toISOString(), analisi: { ...(t?.analisi || {}), automatica: true } }).eq('id', taskId);
+    return true;
+  } catch (e) {
+    console.error('Dati discordanti', taskId, e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
 // Campi da aggiungere all'analisi se il cambio può essere preparato da solo; null se resta a una persona
 export function articoloDaMail(a: Row, mail: Row, mittente: string, ordini: Row[]): Row | null {
-  if (a.categoria !== 'modifica_ordine' || a.modifica !== 'articolo' || (a.dubbi || '').trim() || a.chiede_rimborso) return null;
-  if (daModuloContatti(mail) || !(a.bozza || '').trim()) return null;
-  const c = a.cambio_articolo || {};
-  if (!(c.articolo || '').trim() || (!(c.taglia_nuova || '').trim() && !(c.colore_nuovo || '').trim())) return null;
+  if (a.categoria !== 'modifica_ordine' || a.modifica !== 'articolo' || daModuloContatti(mail)) return null;
   const cercato = senzaCancelletto(a.ordine_modifica);
   const trovati = ordini.filter(o => senzaCancelletto(o.numero) === cercato);
-  if (!cercato || trovati.length !== 1 || (trovati[0].email || '').toLowerCase() !== mittente) return null;
-  return {
-    articolo_stato: 'da_applicare',
-    articolo_cambio: c,
-    articolo_ordine: { negozio: trovati[0].store_id, numero: trovati[0].numero },
-  };
+  if (!cercato || trovati.length !== 1) return null;
+  const ordine = { negozio: trovati[0].store_id, numero: trovati[0].numero };
+  // Regola di Riccardo (2026-12-13): email dell'ordine O nome e cognome dell'ordine uguali a quelli di chi scrive;
+  // se nessuno dei due coincide, la richiesta non si prende in carico (dati discordanti)
+  const stessaMail = (trovati[0].email || '').toLowerCase() === mittente;
+  if (!stessaMail && !stessoNome(trovati[0].cliente, mail)) return { articolo_stato: 'discordante', articolo_ordine: ordine };
+  if ((a.dubbi || '').trim() || a.chiede_rimborso || !(a.bozza || '').trim()) return null;
+  const c = a.cambio_articolo || {};
+  if (!(c.articolo || '').trim() || (!(c.taglia_nuova || '').trim() && !(c.colore_nuovo || '').trim())) return null;
+  return { articolo_stato: 'da_applicare', articolo_cambio: c, articolo_ordine: ordine };
 }
 
 async function shopify(store: Store, token: string, query: string, variables: Row) {
@@ -77,8 +112,8 @@ async function prepara(db: SupabaseClient, a: Row) {
 
   if (order.cancelledAt) return { blocco: 'ordine annullato' };
   if (order.displayFulfillmentStatus !== 'UNFULFILLED') return { blocco: `ordine non più da evadere (${order.displayFulfillmentStatus})` };
-  if ((order.tags || []).some((x: string) => ['stampato', 'auto-stampato'].includes(x.toLowerCase())))
-    return { blocco: 'ordine già stampato: DDT e fogli di stampa hanno la taglia o il colore di prima' };
+  // Già stampato: si cambia lo stesso, poi task «RISTAMPARE DDT» e la risposta aspetta la ristampa (ristampa.ts)
+  const stampato = (order.tags || []).some((x: string) => ['stampato', 'auto-stampato'].includes(x.toLowerCase()));
 
   // La riga: stesso prodotto (nome come nell'ordine) e, se il cliente le scrive, taglia e colore di adesso
   const opz = (v: Row, re: RegExp) => (v?.selectedOptions || []).find((o: Row) => re.test(o.name))?.value || '';
@@ -108,7 +143,7 @@ async function prepara(db: SupabaseClient, a: Row) {
   if (nuova.id === riga.variant.id) return { blocco: 'la variante chiesta è già quella dell\'ordine' };
   if (!nuova.availableForSale) return { blocco: `la variante «${nuova.title}» non è disponibile` };
   if (Number(nuova.price) !== Number(riga.variant.price)) return { blocco: `prezzo diverso (${riga.variant.price} → ${nuova.price} €)` };
-  return { blocco: '', store, token, ordineId: ordine.shopify_id, riga, nuova, descr: `${riga.title}: ${riga.variant.title} → ${nuova.title}` };
+  return { blocco: '', stampato, store, token, ordineId: ordine.shopify_id, riga, nuova, descr: `${riga.title}: ${riga.variant.title} → ${nuova.title}` };
 }
 
 async function esegui(p: Row, numero: string) {
@@ -144,8 +179,14 @@ export async function applicaArticoli(db: SupabaseClient) {
         continue;
       }
       await esegui(p, t.analisi.articolo_ordine.numero);
-      await salva({ articolo_stato: 'applicato', articolo_fatto: p.descr });
-      await rispondi(db, t, p.descr);
+      if (p.stampato) {
+        const { negozio, numero } = t.analisi.articolo_ordine;
+        const ristampa = await creaRistampa(db, { negozio, numero, cosa: p.descr, di: t.id });
+        await salva({ articolo_stato: 'applicato', articolo_fatto: p.descr, attende_ristampa: ristampa });
+      } else {
+        await salva({ articolo_stato: 'applicato', articolo_fatto: p.descr });
+        await rispondi(db, t, p.descr);
+      }
     } catch (e) {
       const motivo = `Cambio di taglia/colore non riuscito: ${e instanceof Error ? e.message : e}`;
       console.error('Articolo', t.id, motivo);
