@@ -165,6 +165,8 @@ function scorteHtml() {
   const sotto = tutte.reduce((t, f) => t + f.sotto, 0);
   const articoli = tutte.some(f => f.articolo);
   const dal = ScorteStampe.dal ? new Date(ScorteStampe.dal).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  // Calzini (2026-12-13): solo i box, senza ricerca, filtri, spiegazione e spunte
+  if (articoli && tutte.every(f => f.articolo)) return `<div class="scorte-tabella">${scorteArticoliRiga(tutte)}</div>`;
   return `
     <div class="scorte-testa">
       <div class="search-box"><input type="text" id="scorte-cerca" placeholder="Cerca prodotto o colore" value="${escapeHtml(ScorteStampe.cerca)}"
@@ -242,18 +244,14 @@ function scorteRigaHtml(r, prima, campi) {
     </div>`;
 }
 
-// Calzini (2026-12-13): tutti gli articoli su una riga sola: spunte in alto, poi un box per taglia di tutte le famiglie
+// Calzini (2026-12-13): tutti gli articoli contati su una riga sola, un box per taglia di tutte le famiglie
 function scorteArticoliRiga(fam) {
   if (!fam.length) return '<div class="empty-list">Nessun articolo</div>';
-  const spunte = fam.map(f => `<label class="check-inline scorte-check"><input type="checkbox" id="sf-${scorteChiave(f.nome)}" ${f.conteggia ? 'checked' : ''}
-      onchange="scorteConteggia(${escapeHtml(JSON.stringify(f.nome))}, this.checked)"><span class="scorte-nome">${escapeHtml(f.nome)}</span></label>
-      <span class="scorte-meta">${f.venduti} vendut${f.venduti === 1 ? 'o' : 'i'}</span>`).join('');
   const box = fam.filter(f => f.conteggia).flatMap(f => {
     const singola = f.righe.length === 1 && !f.righe[0].colore;
     return f.righe.map(r => scorteBoxHtml(r, singola ? f.nome : r.colore || '—'));
   });
-  return `<div class="scorte-art-spunte">${spunte}</div>
-    ${box.length ? `<div class="dff-scorte scorte-box" style="--n:${box.length}">${box.join('')}</div>` : ''}`;
+  return `${box.length ? `<div class="dff-scorte scorte-box" style="--n:${box.length}">${box.join('')}</div>` : ''}`;
 }
 
 // Box di un articolo: pezzi con − e +, soglia, pezzi per arrivo, merce arrivata e previsione della settimana
