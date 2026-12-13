@@ -318,24 +318,29 @@ function renderDtfInterno() {
       ? `${escapeHtml(giaO.nome)} è già ${printed.includes(giaO) ? 'segnato stampato' : 'tolto dalla lista'}: sposta la cartella in Stampato o ripristina l'ordine`
       : 'Cartella senza ordine: crea l\'ordine o rinomina la cartella col nome dell\'ordine';
     return `
-      <li class="dtf-item dtf-cartella-row" draggable="true" data-id="${escapeHtml(id)}"
+      <li class="dtf-item dtf-riga dtf-cartella-row" draggable="true" data-id="${escapeHtml(id)}"
           ondragstart="dtfDragStart(event,${idJs})" ondragend="dtfDragEnd()" ondragover="dtfDragOver(event)" ondrop="dtfDrop(event)">
         <span class="dtf-pos" aria-hidden="true">${i + 1}</span>
-        <div class="dtf-when" title="${c.ristampa ? 'Ristampe' : 'Cartella senza ordine'}"><strong>${Icons.paperclip(14)}</strong><span>${c.ristampa ? 'ristampa' : 'cartella'}</span></div>
         <div class="dtf-main dtf-main-static">
           <strong>${escapeHtml(c.nome)}</strong>
           <span>${nota}</span>
         </div>
+        <div class="dtf-r-tag"><i class="dtf-sigla" style="--t:#64748B" title="${c.ristampa ? 'Ristampe' : 'Cartella senza ordine'}">${c.ristampa ? 'RIST' : 'CART'}</i></div>
+        <div class="dtf-when"><strong>—</strong></div>
+        <div class="dtf-r-info">${c.ristampa ? '<b class="dtf-info is-blu">Ristampa</b>' : '<b class="dtf-info is-rosso">Senza ordine</b>'}</div>
         <div class="dtf-cols" role="group" aria-label="Lunghezza, tempo e costo">
           <span class="dtf-col"><strong>${dtfMetri(st.metri)} m</strong><small>lunghezza</small></span>
           <span class="dtf-col"><strong>${dtfFmtTime(st.ore)}</strong><small>tempo</small></span>
           ${costoAttivo ? `<span class="dtf-col"><strong>${euro(st.costo)}</strong><small>costo</small></span>` : ''}
         </div>
         <span class="dtf-files-btn dtf-files-static">${Icons.paperclip(14)}<span><strong>${st.files} file</strong><small>${c.ristampa ? 'ristampe' : 'senza ordine'}</small></span></span>
-        ${giaO ? `<button type="button" class="btn btn-secondary btn-sm" onclick="dtfRipristinaDaCartella('${giaO.id}', ${!printed.includes(giaO)})"
-          title="Rimette ${escapeHtml(giaO.nome)} tra gli ordini da stampare: la cartella si riabbina">Ripristina ordine</button>` : ''}
-        <button type="button" class="btn btn-sm dtf-done-btn" onclick="dtfCartellaStampata(${escapeHtml(JSON.stringify(c.nome))})"
-          title="Stampata: il Mac mini sposta la cartella in 00 - Stampato">${Icons.checkCircle('currentColor', 15)} Stampata</button>
+        <div class="dtf-r-azioni">
+          ${giaO ? `<button type="button" class="btn btn-secondary btn-sm" onclick="dtfRipristinaDaCartella('${giaO.id}', ${!printed.includes(giaO)})"
+            title="Rimette ${escapeHtml(giaO.nome)} tra gli ordini da stampare: la cartella si riabbina">Ripristina</button>` : ''}
+          <button type="button" class="dtf-done-btn" onclick="dtfCartellaStampata(${escapeHtml(JSON.stringify(c.nome))})"
+            title="Stampata: il Mac mini sposta la cartella in 00 - Stampato">${Icons.checkCircle('currentColor', 16)} Stampata</button>
+        </div>
+        <span class="dtf-remove-vuoto" aria-hidden="true"></span>
       </li>`;
   };
 
@@ -404,22 +409,30 @@ function renderDtfInterno() {
     const prep = DtfPrep.get(o.id);
     const client = TCFactory.getClient(o.clientId);
     const st = stats[i];
+    const ritardo = dl && dl.date < today, oggiScade = dl && dl.date === today;
+    const info = [
+      mancanti.has(o.id) ? '<b class="dtf-info is-giallo" title="La cartella non è più in 1. Stampare: controlla e premi Stampato">Probabilmente già stampato</b>' : '',
+      ritardo ? `<b class="dtf-info is-rosso" title="Scadenza passata">In ritardo${(() => { const g = Math.round((new Date(today) - new Date(dl.date)) / 864e5); return g > 0 ? ` di ${g} ${g === 1 ? 'giorno' : 'giorni'}` : ''; })()}</b>` : '',
+      oggiScade ? '<b class="dtf-info is-arancio">Scade oggi</b>' : '',
+      isUrgentOrder(o) && !ritardo && !oggiScade ? '<b class="dtf-info is-rosa">Urgente</b>' : '',
+    ].filter(Boolean).join('');
     return `
-      <li class="dtf-item ${isUrgentOrder(o) ? 'dtf-urgent' : ''} ${st.files ? '' : 'dtf-missing'} ${mancanti.has(o.id) ? 'dtf-mancante' : ''}" draggable="true" data-id="${o.id}"
+      <li class="dtf-item dtf-riga ${isUrgentOrder(o) ? 'dtf-urgent' : ''} ${st.files ? '' : 'dtf-missing'} ${mancanti.has(o.id) ? 'dtf-mancante' : ''}" draggable="true" data-id="${o.id}"
           ondragstart="dtfDragStart(event,'${o.id}')" ondragend="dtfDragEnd()" ondragover="dtfDragOver(event)" ondrop="dtfDrop(event)">
         <span class="dtf-pos" aria-hidden="true">${i + 1}</span>
-        <div class="dtf-when ${dl && dl.date < today ? 'late' : ''}" title="Scadenza">
+        <button type="button" class="dtf-main" onclick="openOrderDetail('${o.id}')">
+          <strong>${escapeHtml(o.nome)}</strong>
+          <span>${[orderDesc(o) ? escapeHtml(orderDesc(o)) : '', client && TCFactory.clientName(client) !== o.nome ? escapeHtml(TCFactory.clientName(client)) : ''].filter(Boolean).join(' · ')}</span>
+        </button>
+        <div class="dtf-r-tag">${o.tags.map(t => {
+          const c = TCFactory.getTags().find(x => x.name === t)?.color || '#94A3B8';
+          return `<i class="dtf-sigla" style="--t:${escapeHtml(c)}" title="${escapeHtml(t)}">${escapeHtml(typeof siglaTipologia === 'function' ? siglaTipologia(t) : t)}</i>`;
+        }).join('')}</div>
+        <div class="dtf-when ${ritardo ? 'late' : ''}" title="Scadenza">
           <strong>${dl ? fmt(dl.date) : '—'}</strong>
           <span>${dl ? new Date(dl.date + 'T00:00:00').toLocaleDateString('it-IT', { weekday: 'short' }) : ''}</span>
         </div>
-        <button type="button" class="dtf-main" onclick="openOrderDetail('${o.id}')">
-          <strong>${escapeHtml(o.nome)}</strong>
-          <span>${[orderDesc(o) ? escapeHtml(orderDesc(o)) : '', client && TCFactory.clientName(client) !== o.nome ? escapeHtml(TCFactory.clientName(client)) : ''].filter(Boolean).join(' · ')}${o.tags.map(t => {
-            const c = TCFactory.getTags().find(x => x.name === t)?.color || '#94A3B8';
-            return ` <i class="dtf-tag" style="--t:${escapeHtml(c)}">${escapeHtml(t)}</i>`;
-          }).join('')}</span>
-        </button>
-        ${mancanti.has(o.id) ? '<b class="dtf-gia-stampato" title="La cartella non è più in 1. Stampare: controlla e premi Stampato">Probabilmente già stampato</b>' : ''}
+        <div class="dtf-r-info">${info}</div>
         <div class="dtf-cols ${st.files ? '' : 'empty'}" role="group" aria-label="Lunghezza, tempo e costo">
           <span class="dtf-col"><strong>${st.files ? `${dtfMetri(st.metri)} m` : '—'}</strong><small>lunghezza</small></span>
           <span class="dtf-col"><strong>${st.files ? dtfFmtTime(st.ore) : '—'}</strong><small>tempo</small></span>
@@ -434,7 +447,7 @@ function renderDtfInterno() {
           title="${st.files ? 'Vedi e modifica i file' : 'Manca il DTF: aggiungi i file da stampare'}">
           ${Icons.paperclip(14)}<span>${st.files ? `<strong>${st.files} file</strong>${st.senzaMisura ? `<small>${st.senzaMisura} senza misura</small>` : ''}` : '<strong>Manca il DTF</strong><small>Aggiungi file</small>'}</span>
         </button>`}
-        <button type="button" class="btn btn-sm dtf-done-btn" onclick="dtfMarkPrinted('${o.id}')">${Icons.checkCircle('currentColor', 15)} Stampato</button>
+        <div class="dtf-r-azioni"><button type="button" class="dtf-done-btn" onclick="dtfMarkPrinted('${o.id}')">${Icons.checkCircle('currentColor', 16)} Stampato</button></div>
         <button type="button" class="btn-icon dtf-remove" onclick="dtfRemove('${o.id}')" aria-label="Togli ${escapeHtml(o.nome)} dalla lista DTF" title="Non serve il DTF: togli dalla lista">${Icons.x(14)}</button>
       </li>`;
   };

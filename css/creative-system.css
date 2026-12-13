@@ -1447,14 +1447,35 @@ html.dark .evas-trk-link { color: color-mix(in srgb, var(--trk) 55%, #fff); }
   .cambia-ind-riga label { grid-column: 1 / -1; margin-top: 6px; }
 }
 
-/* Coda di stampa (2026-12-13): bordo rosso = manca qualcosa, e la cosa che manca è cerchiata (file DTF);
-   bordo giallo = cartella sparita da 1. Stampare, scritto in grande «Probabilmente già stampato» */
+/* Coda di stampa (2026-12-13): righe a colonne come la lista Ordini
+   # · nome e descrizione · tipologia · scadenza · info · metri/tempo/costo · file · Stampato · togli
+   Bordo rosso = manca qualcosa (la cosa che manca è cerchiata: file DTF); bordo giallo = cartella sparita */
+.dtf-timeline .dtf-item.dtf-riga { display: grid; align-items: center; gap: 12px; padding: 10px 10px 10px 12px;
+  grid-template-columns: 26px minmax(180px, 1.6fr) 64px 52px minmax(150px, 1fr) auto 140px 128px 30px; }
+.dtf-riga .dtf-r-tag { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.dtf-sigla { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 4px 8px; border-radius: 10px; corner-shape: squircle;
+  font-style: normal; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.02em; color: var(--t);
+  background: color-mix(in srgb, var(--t) 14%, var(--bg-card)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--t) 40%, transparent); }
+.dtf-riga .dtf-r-info { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.dtf-info { display: inline-block; max-width: 100%; padding: 5px 12px; border-radius: 10px; corner-shape: squircle; white-space: normal; line-height: 1.25;
+  font-size: 0.82rem; font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--b), 0 2px 6px -3px var(--b); color: var(--c); background: var(--f); }
+.dtf-info.is-giallo  { --c: #854d0e; --f: #fef08a; --b: #eab308; }
+.dtf-info.is-rosso   { --c: #b91c1c; --f: #fee2e2; --b: #ef4444; }
+.dtf-info.is-arancio { --c: #9a3412; --f: #ffedd5; --b: #f97316; }
+.dtf-info.is-rosa    { --c: #9d174d; --f: #fce7f3; --b: #ec4899; }
+.dtf-info.is-blu     { --c: #1e40af; --f: #dbeafe; --b: #3b82f6; }
+html.dark .dtf-info { --f: color-mix(in srgb, var(--b) 22%, transparent); --c: #fff; }
+.dtf-riga .dtf-files-btn { width: auto; }
+.dtf-riga .dtf-r-azioni { display: flex; gap: 6px; justify-content: flex-end; }
+/* Stampato: più squadrato e con profondità */
+.dtf-riga .dtf-done-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; padding: 8px 12px;
+  border: none; border-radius: 10px; cursor: pointer; font: inherit; font-size: 0.84rem; font-weight: 800;
+  background: linear-gradient(180deg, #e3f7ea, #c7ecd4); color: #166534;
+  box-shadow: inset 0 0 0 1.5px #4ade80, 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 4px 10px -4px rgba(22, 101, 52, 0.55); transition: transform .12s, box-shadow .15s; }
+.dtf-riga .dtf-done-btn:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1.5px #22c55e, 0 6px 14px -5px rgba(22, 101, 52, 0.6); }
+.dtf-riga .dtf-done-btn:active { transform: translateY(1px); box-shadow: inset 0 0 0 1.5px #22c55e, inset 0 2px 4px rgba(22, 101, 52, 0.25); }
+html.dark .dtf-riga .dtf-done-btn { background: linear-gradient(180deg, #14532d, #0f3d22); color: #bbf7d0; }
+.dtf-riga .dtf-r-azioni:has(.btn-secondary) .dtf-done-btn { width: auto; }
+@media (max-width: 900px) { .dtf-timeline .dtf-item.dtf-riga { display: flex; flex-wrap: wrap; } }
 .dtf-item.dtf-missing .dtf-files-btn.empty { box-shadow: inset 0 0 0 2px #dc2626; background: color-mix(in srgb, #ef4444 8%, var(--bg-card)); }
 html.dark .dtf-item.dtf-missing .dtf-files-btn.empty { box-shadow: inset 0 0 0 2px #f87171; }
-.dtf-gia-stampato { flex: none; align-self: center; display: inline-block; margin: 0 8px; padding: 6px 14px; white-space: nowrap; border-radius: 999px;
-  font-size: 1rem; font-weight: 800; letter-spacing: 0.01em; color: #854d0e; background: #fef08a; box-shadow: inset 0 0 0 1.5px #eab308; }
-html.dark .dtf-gia-stampato { color: #1c1917; background: #facc15; }
-/* Tipologia dell'ordine nella coda: pillola col colore vero del tag */
-.dtf-main .dtf-tag { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-style: normal; font-size: 0.7rem; font-weight: 700;
-  color: var(--t); background: color-mix(in srgb, var(--t) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 35%, transparent); }
-.dtf-main span > .dtf-tag:first-child { margin-left: 0; }
