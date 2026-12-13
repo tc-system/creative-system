@@ -77,7 +77,8 @@ class GiaNumerato(Exception):
 def numera(sorgente, destinazione, pagine):
     """Da file a file (i PDF arrivano a 170 MB: in memoria il server si ferma)."""
     reader = PdfReader(sorgente)
-    if (reader.metadata or {}).get(SEGNO):
+    info = reader.metadata or {}
+    if info.get(SEGNO) or m.SEGNO_NUMERATO in str(info.get('/Keywords') or ''):   # numerato qui o già dal giro
         raise GiaNumerato()
     if len(reader.pages) != len(pagine):
         raise RuntimeError(f'{len(reader.pages)} pagine nel PDF, {len(pagine)} dal conto degli ordini')
