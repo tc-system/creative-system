@@ -285,6 +285,7 @@ const DtfFile = {
       <div class="dff-scorta" style="--mat:${m.colore}">
         <span class="dff-scorta-dot" aria-hidden="true"></span>
         <strong class="dff-scorta-nome">${m.nome}</strong>
+        ${typeof DtfAcq !== 'undefined' ? DtfAcq.prezzoCard(m.id) : ''}
         <div class="dff-scorta-q">
           <button type="button" class="dff-scorta-btn" onclick="DtfFile.cambia('${m.id}', -1)" aria-label="Uno in meno: ${m.nome}" ${n ? '' : 'disabled'}>−</button>
           <input type="number" min="0" step="1" inputmode="numeric" value="${n}" aria-label="Quantità: ${m.nome}"
@@ -293,7 +294,7 @@ const DtfFile = {
         </div>
         ${this._prev(m.id, n)}
       </div>`;
-    }).join('')}</div>`;
+    }).join('')}</div>${typeof DtfAcq !== 'undefined' ? DtfAcq.html() : ''}`;
   },
   cambia(id, d) { this.salva(id, (Number(this.scorte()[id]) || 0) + d); },
   async salva(id, v) {
