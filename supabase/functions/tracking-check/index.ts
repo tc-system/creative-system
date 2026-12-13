@@ -14,6 +14,7 @@
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova, inviaRisposta } from '../_shared/mail.ts';
+import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { ripartitaDopo, storicoGiacenza, svincoliFatti } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { SNC } from '../_shared/ordini-dati.ts';
@@ -220,32 +221,19 @@ const DA_AVVISARE = new Set(['Giacenza in deposito GLS', 'Indirizzo errato']);
 
 const maiuscola = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s;
 
-function testoAvviso(s: Row, ordine: Row, firma: string, anomalie: string[] = [], dest: Row | null = null) {
+// Testo in Centro di controllo → Mail (mail_testi 'giacenza')
+function testoAvviso(testi: Map<string, Row>, s: Row, ordine: Row, firma: string, anomalie: string[] = [], dest: Row | null = null) {
   const nome = maiuscola(String(s.cliente || ordine.cliente || '').trim().split(/\s+/)[0] || '');
   const ind = ordine.indirizzo || {};
   const citta = [ind.cap, ind.citta].filter(Boolean).join(' ') + (ind.provincia ? ` (${ind.provincia})` : '');
   const indirizzo = [ind.via, citta.trim()].filter(Boolean).join(', ');
   const telefono = String(ordine.telefono || s.telefono || '').replace(/\D/g, '').length >= 6;
-  return [
-    nome ? `Ciao ${nome},` : 'Ciao,',
-    `il corriere GLS non è riuscito a consegnare il tuo ordine ${s.numero_ordine} e ora il pacco è fermo nel loro deposito.`,
-    '',
-    ...(indirizzo ? ['L\'indirizzo di consegna che abbiamo è:', indirizzo, ''] : []),
-    ...(anomalie.length && dest?.via ? [
-      'Sull\'etichetta del corriere però risulta:', [dest.via, [dest.cap, dest.citta].filter(Boolean).join(' ')].filter(Boolean).join(', '),
-      'Controlla e confermaci l\'indirizzo completo, con numero civico, frazione, interno e nome sul campanello.', '',
-    ] : []),
-    'Rispondi a questa mail scegliendo come vuoi riceverlo:',
-    '1. Nuova consegna allo stesso indirizzo, con una telefonata del corriere prima di passare.',
-    '2. Consegna a un altro indirizzo, oppure all\'indirizzo corretto: scrivici l\'indirizzo completo, con frazione, interno e nome sul campanello se servono.',
-    '3. Ritiro alla sede GLS della tua zona.',
-    '',
-    ...(telefono ? [] : ['Scrivici anche un numero di telefono: serve al corriere per avvisarti.', '']),
-    'GLS tiene il pacco solo per pochi giorni, poi torna da noi: rispondici appena puoi.',
-    '',
-    'Grazie,',
-    firma,
-  ].join('\n');
+  const diverso = anomalie.length && dest?.via;
+  return mailOriginale(testi, 'giacenza', {
+    nome, ordine: s.numero_ordine, indirizzo, negozio: firma,
+    indirizzo_etichetta: diverso ? [dest.via, [dest.cap, dest.citta].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '',
+    indirizzo_diverso: !!diverso, senza_telefono: !telefono,
+  });
 }
 
 // Ritorna una riga per il registro, o null se non c'era niente da mandare
@@ -262,7 +250,8 @@ async function avvisaCliente(db: SupabaseClient, s: Row, esito: Row, dest: Row |
     if (!casella) throw new Error(`Nessuna casella per il negozio ${s.store_id}`);
     const { data: ordine } = await db.from('shopify_orders').select('cliente, telefono, indirizzo').eq('id', s.ordine_id).maybeSingle();
     const anomalie = anomalieIndirizzo(dest, ordine?.indirizzo);
-    await inviaNuova(db, casella, s.email, s.cliente || null, `Il tuo ordine ${s.numero_ordine} è fermo da GLS`, testoAvviso(s, ordine || {}, casella.nome, anomalie, dest));
+    const m = testoAvviso(await testiMail(db), s, ordine || {}, casella.nome, anomalie, dest);
+    await inviaNuova(db, casella, s.email, s.cliente || null, m.oggetto, m.testo);
     await db.from('spedizioni_tracking').update({ avviso_cliente_esito: 'inviata' }).eq('ordine_id', s.ordine_id);
     return { ...riga, esito: 'inviata' };
   } catch (e) {
@@ -499,7 +488,8 @@ async function rispondiPartito(db: SupabaseClient, s: Row) {
     const prima = String(t.bozza_risposta || '').trim().split('\n')[0].trim();
     const tu = /^ciao\b/i.test(prima);
     const saluto = tu ? (prima.length <= 40 && prima.endsWith(',') ? prima : 'Ciao,') : 'Buongiorno,';
-    const testo = `${saluto}\nl'ordine è in viaggio, ${tu ? 'puoi' : 'può'} seguire la spedizione qua: ${s.tracking}${url ? `\n${url}` : ''}`;
+    // Testo in Centro di controllo → Mail (mail_testi 'ordine-partito')
+    const testo = mailOriginale(await testiMail(db), 'ordine-partito', { saluto, tu, lei: !tu, tracking: s.tracking, link: url || '' }).testo;
 
     // Prima si prenota il task (un altro giro non lo manda di nuovo), poi la mail
     const adesso = new Date().toISOString();

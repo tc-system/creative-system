@@ -1,0 +1,49 @@
+/* Centro di controllo → Mail: elenco delle mail automatiche a sinistra, testo a destra */
+.mauto { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 16px; align-items: start; }
+.mauto-elenco { padding: 14px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; max-height: calc(100vh - 140px); overflow: auto; }
+.mauto-gruppo h3 { margin: 0 0 6px 6px; font-size: 0.74rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.mauto-gruppo { display: flex; flex-direction: column; gap: 2px; }
+.mauto-voce {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left;
+  padding: 9px 12px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); cursor: pointer; font: inherit;
+}
+.mauto-voce strong { font-size: 0.88rem; font-weight: 600; }
+.mauto-voce .ctrl-status { font-size: 0.74rem; color: var(--text-secondary); }
+.mauto-voce:hover, .mauto-voce:focus-visible { background: var(--fill-hover); outline: none; }
+.mauto-voce.is-on { background: color-mix(in srgb, var(--accent, #dc2626) 10%, transparent); }
+.mauto-cambiato { font-size: 0.72rem; font-weight: 650; color: #a16207; }
+
+.mauto-scheda { padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mauto-testa { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mauto-testa h2 { margin: 0; font-size: 1.15rem; }
+.mauto-info { margin: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--fill-hover); }
+.mauto-info div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; }
+.mauto-info dt { font-size: 0.8rem; font-weight: 650; color: var(--text-secondary); }
+.mauto-info dd { margin: 0; font-size: 0.86rem; line-height: 1.45; }
+.mauto-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent, #dc2626); font-weight: 650; cursor: pointer; }
+.mauto-aiuto { margin: 0; font-size: 0.84rem; color: var(--text-secondary); }
+.mauto-campo { display: flex; flex-direction: column; gap: 6px; }
+.mauto-campo > span { font-size: 0.8rem; font-weight: 650; color: var(--text-secondary); }
+.mauto-testo { font-family: inherit; font-size: 0.9rem; line-height: 1.5; resize: vertical; min-height: 160px; }
+.mauto-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mauto-chips > span { font-size: 0.78rem; font-weight: 650; color: var(--text-secondary); margin-right: 2px; }
+.mauto-chip {
+  border: 0; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  color: #1d4ed8; background: color-mix(in srgb, #3b82f6 13%, transparent);
+}
+.mauto-chip:hover, .mauto-chip:focus-visible { background: color-mix(in srgb, #3b82f6 22%, transparent); outline: none; }
+.mauto-chip.is-se { color: #6d28d9; background: color-mix(in srgb, #8b5cf6 13%, transparent); }
+.mauto-chip.is-se:hover, .mauto-chip.is-se:focus-visible { background: color-mix(in srgb, #8b5cf6 22%, transparent); }
+.mauto-vars { font-size: 0.84rem; color: var(--text-secondary); }
+.mauto-vars summary { cursor: pointer; font-weight: 650; }
+.mauto-vars ul { margin: 8px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.mauto-vars code { font-size: 0.8rem; color: var(--text-primary); background: var(--fill-hover); padding: 1px 5px; border-radius: 6px; }
+.mauto-vars p { margin: 6px 0 0; }
+.mauto-errore { margin: 0; color: #dc2626; font-size: 0.86rem; font-weight: 600; }
+.mauto-azioni { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  .mauto { grid-template-columns: 1fr; }
+  .mauto-elenco { position: static; max-height: none; }
+  .mauto-info div { grid-template-columns: 1fr; gap: 2px; }
+}

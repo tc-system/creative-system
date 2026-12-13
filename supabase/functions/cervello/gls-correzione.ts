@@ -10,6 +10,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
+import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { haCivico } from '../_shared/ordini-dati.ts';
 import { mittenteVerificato } from './indirizzi.ts';
 
@@ -73,21 +74,15 @@ const rigaIndirizzo = (i: Row) => [
   i.presso, i.via, `${i.cap || ''} ${i.citta || ''}${i.provincia ? ` (${i.provincia})` : ''}`.trim(),
 ].map(s => String(s || '').trim()).filter(Boolean);
 
-export function testoGls(c: { ordine: Row; tracking: Row; indirizzo: Row; telefono: string }) {
+// Testo in Centro di controllo → Mail (mail_testi 'gls-correzione')
+export function testoGls(testi: Map<string, Row>, c: { ordine: Row; tracking: Row; indirizzo: Row; telefono: string }) {
   const vecchio = c.tracking.indirizzo || c.ordine.indirizzo || {};
-  return [
-    'Buongiorno,',
-    `per la spedizione ${c.tracking.numero} (ordine ${c.ordine.numero}) destinata a ${c.ordine.cliente || vecchio.nome || ''} vi chiediamo di correggere l'indirizzo di consegna.`,
-    '',
-    'Indirizzo corretto:',
-    c.ordine.cliente || vecchio.nome || '',
-    ...rigaIndirizzo(c.indirizzo),
-    ...(c.telefono ? [`Telefono: ${c.telefono}`] : []),
-    '',
-    `Indirizzo sull'etichetta: ${[vecchio.via, `${vecchio.cap || ''} ${vecchio.citta || ''}`.trim(), vecchio.provincia].filter(Boolean).join(', ')}`,
-    '',
-    'Grazie per la collaborazione.',
-  ].filter((r, i, tutte) => r !== '' || tutte[i - 1] !== '').join('\n');
+  const cliente = c.ordine.cliente || vecchio.nome || '';
+  return mailOriginale(testi, 'gls-correzione', {
+    tracking: c.tracking.numero, ordine: c.ordine.numero, cliente, telefono: c.telefono || '',
+    indirizzo_corretto: [cliente, ...rigaIndirizzo(c.indirizzo)].filter(Boolean).join('\n'),
+    indirizzo_etichetta: [vecchio.via, `${vecchio.cap || ''} ${vecchio.citta || ''}`.trim(), vecchio.provincia].filter(Boolean).join(', '),
+  });
 }
 
 // Manda la correzione, una volta sola per tracking. Ritorna i campi da mettere nell'analisi del task.
@@ -98,8 +93,7 @@ export async function mandaCorrezioneGls(db: SupabaseClient, c: Row): Promise<Ro
   if (gia?.length) return { gls_correzione: { tracking, gia_mandata: true } };
   const { data: casella } = await db.from('mail_caselle').select('*').eq('id', GLS_CASELLA).maybeSingle();
   if (!casella) return { gls_correzione: { tracking, errore: 'casella riccardo@tcfactory.it non trovata' } };
-  const oggetto = `Correzione indirizzo - Spedizione ${tracking} - ordine ${c.ordine.numero} - ${c.ordine.cliente || ''}`.replace(/ - $/, '');
-  const testo = testoGls(c as { ordine: Row; tracking: Row; indirizzo: Row; telefono: string });
+  const { oggetto, testo } = testoGls(await testiMail(db), c as { ordine: Row; tracking: Row; indirizzo: Row; telefono: string });
   try {
     await inviaNuova(db, casella, GLS_MAIL, 'GLS', oggetto, testo);
     return { gls_correzione: { tracking, a: GLS_MAIL, indirizzo: c.indirizzo, inviata_at: new Date().toISOString() } };

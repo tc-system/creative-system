@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from './mail.ts';
+import { mailOriginale, testiMail } from './testi-mail.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -36,15 +37,11 @@ export async function chiediNuovoNumero(db: SupabaseClient, s: { ordine_id: stri
     if (!casella) throw new Error('casella riccardo@tcfactory.it non trovata');
     const quando = s.spedito_at ? new Date(s.spedito_at).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long' }) : '';
     const rif = [s.numero_ordine ? `ordine ${s.numero_ordine}` : '', s.cliente ? `destinatario ${s.cliente}` : ''].filter(Boolean).join(', ');
-    const oggetto = ['Verifica ritiro', `Spedizione ${s.numero}`, s.numero_ordine ? `ordine ${s.numero_ordine}` : '', s.cliente || ''].filter(Boolean).join(' - ');
-    const testo = [
-      'Buongiorno,',
-      `siamo il mittente della spedizione ${s.numero}${rif ? ` (${rif})` : ''}${quando ? `, con etichetta creata il ${quando}` : ''}: sul tracking non risulta ancora nessuna scansione.`,
-      '',
-      'Potete verificare se il pacco è stato ritirato? Se è stato rietichettato con un altro numero, ci indicate il nuovo numero di spedizione?',
-      '',
-      'Grazie per la collaborazione.',
-    ].join('\n');
+    // Testo in Centro di controllo → Mail (mail_testi 'gls-rietichettata')
+    const { oggetto, testo } = mailOriginale(await testiMail(db), 'gls-rietichettata', {
+      tracking: s.numero, ordine: s.numero_ordine || '', cliente: s.cliente || '',
+      dettagli: `${rif ? ` (${rif})` : ''}${quando ? `, con etichetta creata il ${quando}` : ''}`,
+    });
     await inviaNuova(db, casella, GLS_LUCCA, 'GLS', oggetto, testo);
     return ora;
   } catch (e) {

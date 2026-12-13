@@ -12,7 +12,8 @@
 //   4. 24 ore dopo la mail senza risposta: seconda mail (dalle 8 alle 21); altre 24 ore senza risposta: task per contattarlo a mano
 //   5. riscontro degli ordini nuovi sulle mappe (sql/verifica-ordini.sql): la via esiste in quel comune?
 //      Se manca solo "Via"/"Piazza" la corregge su Shopify (in Automatica), gli altri dubbi li mostra la scheda Shop.
-//      Corregge anche le mail col dominio scritto male (iclou.com → icloud.com), anche su ordini già spediti
+//      Spenta dal 2026-12-12 (Riccardo): gli indirizzi non si controllano più sulle mappe.
+//   6. mail col dominio scritto male (iclou.com → icloud.com), anche su ordini già spediti: automazione a sé, 'correggi-mail'
 //
 // Con { azione: 'leggi-indirizzo', ordine_id } (un admin dalla sezione Mail): l'indirizzo di spedizione com'è ora su Shopify.
 // Con { azione: 'cambia-indirizzo', ordine_id, via, presso?, cap?, citta?, provincia?, telefono?, fonte? } (un admin dalla sezione Mail o,
@@ -25,6 +26,7 @@
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
+import { testiMail } from '../_shared/testi-mail.ts';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
 import { MANCA_INDIRIZZO, SHOP_DA_EVADERE, civicoDaFatturazione, haCivico, righeIndirizzo, separaExtra, conRitiro, mailCorretta, problemiOrdine, testoRichiesta } from '../_shared/ordini-dati.ts';
 import { rigaConVia, verificaIndirizzo } from '../_shared/verifica-indirizzo.ts';
@@ -345,11 +347,13 @@ Deno.serve(async (req) => {
     catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
   }
 
-  const { data: imp } = await db.from('automazioni_impostazioni').select('nome, modo').in('nome', ['richiesta-dati', 'verifica-indirizzi']);
+  const { data: imp } = await db.from('automazioni_impostazioni').select('nome, modo').in('nome', ['richiesta-dati', 'verifica-indirizzi', 'correggi-mail']);
   const modi = new Map((imp || []).map((r: Row) => [r.nome, r.modo]));
   const modo = modi.get('richiesta-dati') || 'prova';
   const modoVerifica = modi.get('verifica-indirizzi') || 'prova';
-  if (modo === 'spenta' && modoVerifica === 'spenta') return reply({ success: true, modo });
+  // Mail col dominio scritto male: da sola, separata dalle mappe (Riccardo 2026-12-12: mappe spente, mail corrette sì)
+  const modoMail = modi.get('correggi-mail') || 'automatica';
+  if (modo === 'spenta' && modoVerifica === 'spenta' && modoMail === 'spenta') return reply({ success: true, modo });
 
   const [{ data: ordini, error }, { data: richieste }] = await Promise.all([
     db.from('shopify_orders').select('id, shopify_id, store_id, numero, creato_at, cliente, email, telefono, indirizzo, spedizione, ritiro, stato_pagamento')
@@ -365,14 +369,24 @@ Deno.serve(async (req) => {
   if (modoVerifica !== 'spenta') {
     const regVerifica: string[] = [];
     const v = await verificaOrdini(db, (ordini || []) as Row[], modoVerifica === 'automatica', regVerifica);
-    const m = modoVerifica === 'automatica' ? await correggiMail(db, regVerifica) : { corrette: 0, errori: 0 };
     if (regVerifica.length) {
       await db.from('automazione_esecuzioni').insert({
-        nome: 'verifica-indirizzi', stato: v.errori + m.errori ? 'errore' : modoVerifica === 'prova' ? 'prova' : 'ok', fine: new Date().toISOString(),
-        riepilogo: { verificati: v.verificati, corretti: v.corretti, mail_corrette: m.corrette, errori: v.errori + m.errori }, output: regVerifica.join('\n'),
+        nome: 'verifica-indirizzi', stato: v.errori ? 'errore' : modoVerifica === 'prova' ? 'prova' : 'ok', fine: new Date().toISOString(),
+        riepilogo: { verificati: v.verificati, corretti: v.corretti, errori: v.errori }, output: regVerifica.join('\n'),
       });
     }
   }
+  if (modoMail === 'automatica') {
+    const regMail: string[] = [];
+    const m = await correggiMail(db, regMail);
+    if (regMail.length) {
+      await db.from('automazione_esecuzioni').insert({ nome: 'correggi-mail', stato: m.errori ? 'errore' : 'ok', fine: new Date().toISOString(),
+        riepilogo: { mail_corrette: m.corrette, errori: m.errori }, output: regMail.join('\n') });
+    }
+  }
+  // Con le mappe spente un vecchio dubbio sulla via non entra più nelle mail al cliente
+  const leggiVerifica = async (id: string) => modoVerifica === 'spenta' ? null
+    : (await db.from('ordini_verifiche').select('esito, suggerimento').eq('ordine_id', id).maybeSingle()).data;
   // Scala, interno, piano… scritti nella riga 1 dopo il civico: passano nella riga 2 su Shopify (righeIndirizzo)
   const regRighe: string[] = [];
   let erroriRighe = 0;
@@ -398,6 +412,7 @@ Deno.serve(async (req) => {
 
   if (modo === 'spenta') return reply({ success: true, modo });
 
+  const testi = await testiMail(db);   // testi delle mail (Centro di controllo → Mail)
   // Telefoni che il cliente ci ha già dato per mail
   const emails = [...new Set((ordini || []).map((o: Row) => String(o.email || '').toLowerCase()).filter(Boolean))];
   const memoria = new Map<string, string>();
@@ -461,10 +476,10 @@ Deno.serve(async (req) => {
         ordine_id: o.id, store_id: o.store_id, mancanti: probs.map(p => p[1]), inviata_at: new Date().toISOString(), inviata_da: 'automatica', esito: 'in invio',
       }, { onConflict: 'ordine_id', ignoreDuplicates: true }).select('ordine_id');
       if (!prenotata?.length) continue;
-      const { data: verifica } = await db.from('ordini_verifiche').select('esito, suggerimento').eq('ordine_id', o.id).maybeSingle();
-      const { oggetto, corpo } = testoRichiesta(o, probs, verifica);
+      const verifica = await leggiVerifica(o.id);
+      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, false, testi, casella.nome);
       try {
-        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, `${corpo}\n\n${casella.nome}`);
+        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, corpo);
         await db.from('ordini_richieste_dati').update({ esito: 'inviata' }).eq('ordine_id', o.id);
         inviate++;
         registro.push(`${o.numero} (${o.store_id}) · ${probs.map(p => p[1]).join(', ')} · ${o.email} · inviata`);
@@ -498,10 +513,10 @@ Deno.serve(async (req) => {
       const { data: prenotato } = await db.from('ordini_richieste_dati').update({ sollecito_at: ora })
         .eq('ordine_id', r.ordine_id).is('sollecito_at', null).select('ordine_id');
       if (!prenotato?.length) continue;
-      const { data: verifica } = await db.from('ordini_verifiche').select('esito, suggerimento').eq('ordine_id', o.id).maybeSingle();
-      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, true);
+      const verifica = await leggiVerifica(o.id);
+      const { oggetto, corpo } = testoRichiesta(o, probs, verifica, true, testi, casella.nome);
       try {
-        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, `${corpo}\n\n${casella.nome}`);
+        await inviaNuova(db, casella, o.email, o.cliente || null, oggetto, corpo);
         inviate++;
         registro.push(`${o.numero} (${o.store_id}) · nessuna risposta in 24 ore: seconda mail inviata a ${o.email}`);
       } catch (e) {

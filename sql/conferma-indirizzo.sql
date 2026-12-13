@@ -41,9 +41,11 @@ begin
    where p.id = t.tipo_id;
 
   if t.analisi->>'lingua' = 'it' then
-    v_bozza := 'Buongiorno' || coalesce(' ' || nullif(o.cliente, ''), '') || ',' || E'\n\n'
-            || 'le confermiamo che abbiamo aggiornato l''indirizzo di spedizione del suo ordine ' || o.numero || ':' || E'\n\n'
-            || v_indirizzo || E'\n\n' || 'Grazie e buona giornata,' || E'\n' || coalesce(v_negozio, '');
+    -- Testo in Centro di controllo → Mail (mail_testi 'conferma-indirizzo', sql/mail-testi.sql)
+    v_bozza := tc_mail_componi(
+      coalesce(nullif((select testo from mail_testi where id = 'conferma-indirizzo'), ''),
+               E'Buongiorno {cliente},\n\nle confermiamo che abbiamo aggiornato l''indirizzo di spedizione del suo ordine {ordine}:\n\n{indirizzo}\n\nGrazie e buona giornata,\n{negozio}'),
+      jsonb_build_object('cliente', coalesce(o.cliente, ''), 'ordine', o.numero, 'indirizzo', v_indirizzo, 'negozio', coalesce(v_negozio, '')));
   end if;
 
   insert into tasks (tipo_id, titolo, descrizione, priorita, macroarea, mail_id, bozza_risposta, analisi, fonte, fonte_rif, giorno, assegnato_a, creato_da)

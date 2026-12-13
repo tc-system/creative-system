@@ -12,6 +12,7 @@
 
 import { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from '../_shared/mail.ts';
+import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -27,11 +28,11 @@ const giorno = (iso: string | Date) => new Date(iso).toLocaleDateString('sv-SE',
 const fmtData = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long' });
 const senzaAccenti = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-export type Avvisi = { modi: Map<string, string>; registro: Map<Tipo, string[]>; errori: number };
+export type Avvisi = { modi: Map<string, string>; registro: Map<Tipo, string[]>; errori: number; testi: Map<string, Row> };
 
 export async function preparaAvvisi(db: SupabaseClient): Promise<Avvisi> {
   const { data } = await db.from('automazioni_impostazioni').select('nome, modo').in('nome', TIPI_AVVISO.map(t => `avviso-${t}`));
-  return { modi: new Map((data || []).map((r: Row) => [r.nome, r.modo])), registro: new Map(), errori: 0 };
+  return { modi: new Map((data || []).map((r: Row) => [r.nome, r.modo])), registro: new Map(), errori: 0, testi: await testiMail(db) };
 }
 
 const modo = (a: Avvisi, t: Tipo) => a.modi.get(`avviso-${t}`) || 'prova';
@@ -79,51 +80,16 @@ function puntoGls(nota: string): string[] {
   return [p[0], `${via}, ${[cap, citta].filter(Boolean).join(' ')}${pr ? ` (${pr})` : ''}`];
 }
 
-function testo(tipo: Tipo, x: { nome: string; ordine: string; tracking: string; url: string | null; ev: Evento; firma: string; negozio: string }) {
-  const saluto = x.nome ? `Ciao ${x.nome},` : 'Ciao,';
-  const link = [x.tracking, ...(x.url ? [x.url] : [])];
-  const chiusura = ['', 'Grazie,', x.negozio];
-  switch (tipo) {
-    case 'in-consegna': return {
-      oggetto: `Oggi ti arriva l'ordine ${x.ordine}`,
-      testo: [saluto, `oggi il corriere GLS consegna il tuo ordine ${x.ordine}.`, '', 'Puoi seguire la consegna qua:', ...link,
-        '', 'Se oggi non sei a casa, rispondi a questa mail con le indicazioni per il corriere (citofono, interno, orari).', ...chiusura].join('\n'),
-    };
-    case 'mancata': {
-      const come = x.ev.codice === '1'
-        ? ['GLS ti ha mandato una mail o un SMS per prenotare la nuova consegna: prenotala entro 3 giorni lavorativi, così il pacco non va in giacenza.']
-        : x.ev.codice === '8'
-          ? ['Il corriere ha trovato chiuso: riproverà il giorno lavorativo successivo.']
-          : ['Il corriere riproverà il primo giorno lavorativo disponibile.'];
-      return {
-        oggetto: `Il corriere non è riuscito a consegnare l'ordine ${x.ordine}`,
-        testo: [saluto, `oggi il corriere GLS è passato per consegnare il tuo ordine ${x.ordine}, ma non è riuscito a consegnarlo.`, '', ...come, '',
-          'Se vuoi darci indicazioni per il corriere (citofono, interno, nome sul campanello, orari in cui sei a casa), rispondi a questa mail.',
-          '', 'Puoi seguire la spedizione qua:', ...link, ...chiusura].join('\n'),
-      };
-    }
-    case 'gls-point': return {
-      oggetto: `Il tuo ordine ${x.ordine} ti aspetta al GLS Point`,
-      testo: [saluto, `il tuo ordine ${x.ordine} è disponibile per il ritiro presso il GLS Point:`, ...puntoGls(x.ev.nota), '',
-        'Ritiralo appena puoi: dopo alcuni giorni il pacco non è più disponibile al punto e torna indietro.', '', 'Lo trovi anche qua:', ...link, ...chiusura].join('\n'),
-    };
-    case 'fermo': return {
-      oggetto: `Aggiornamento sulla spedizione dell'ordine ${x.ordine}`,
-      testo: [saluto, `ti scriviamo perché il pacco del tuo ordine ${x.ordine} risulta fermo sul tracking GLS da qualche giorno: l'ultimo aggiornamento è di ${fmtData(x.ev.at)}.`, '',
-        'Lo stiamo seguendo e ti scriviamo appena si muove. Puoi controllare anche tu qua:', ...link, ...chiusura].join('\n'),
-    };
-    case 'consegna-terzi': {
-      const punto = PUNTO_RITIRO.test(x.firma);
-      return {
-        oggetto: `Il tuo ordine ${x.ordine} è stato consegnato`,
-        testo: [saluto, punto
-          ? `GLS ci segnala che ${fmtData(x.ev.at)} ha lasciato il tuo ordine ${x.ordine} presso: ${x.firma}.`
-          : `GLS ci segnala che ${fmtData(x.ev.at)} ha consegnato il tuo ordine ${x.ordine}, con la firma di: ${x.firma}.`, '',
-          punto ? 'Puoi ritirarlo lì.' : 'Se non l\'hai ancora ricevuto, controlla presso vicini, familiari o portineria.',
-          'Se non lo trovi, rispondi a questa mail e ti aiutiamo.', ...chiusura].join('\n'),
-      };
-    }
-  }
+// Testi in Centro di controllo → Mail (mail_testi 'avviso-<tipo>'); le varianti sono righe {se:…}
+function testo(testi: Map<string, Row>, tipo: Tipo, x: { nome: string; ordine: string; tracking: string; url: string | null; ev: Evento; firma: string; negozio: string }) {
+  const punto = PUNTO_RITIRO.test(x.firma);
+  return mailOriginale(testi, `avviso-${tipo}`, {
+    nome: x.nome, ordine: x.ordine, tracking: x.tracking, link: x.url || '', negozio: x.negozio,
+    da_prenotare: x.ev.codice === '1', chiuso: x.ev.codice === '8', altro_motivo: !['1', '8'].includes(String(x.ev.codice || '')),
+    punto: tipo === 'gls-point' ? puntoGls(x.ev.nota).join('\n') : '',
+    ultimo_aggiornamento: fmtData(x.ev.at), data_consegna: fmtData(x.ev.at),
+    firma: x.firma, punto_ritiro: punto, firmato_da_altri: !punto,
+  });
 }
 
 async function manda(db: SupabaseClient, a: Avvisi, tipo: Tipo, s: Row, ev: Evento, firma = '') {
@@ -144,7 +110,7 @@ async function manda(db: SupabaseClient, a: Avvisi, tipo: Tipo, s: Row, ev: Even
     const url = t.url || (/^[A-Z]{2}\d+$/.test(s.tracking)
       ? `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${s.tracking.slice(2)}&locpartenza=${s.tracking.slice(0, 2)}` : null);
     const nome = maiuscola(String(s.cliente || ordine?.cliente || '').trim().split(/\s+/)[0] || '');
-    const m2 = testo(tipo, { nome, ordine: s.numero_ordine, tracking: s.tracking, url, ev, firma, negozio: casella.nome });
+    const m2 = testo(a.testi, tipo, { nome, ordine: s.numero_ordine, tracking: s.tracking, url, ev, firma, negozio: casella.nome });
     if (m === 'automatica') {
       await inviaNuova(db, casella, s.email, s.cliente || null, m2.oggetto, m2.testo);
       righe.push(`${s.numero_ordine} (${s.store_id}) · ${s.email} · inviata`);

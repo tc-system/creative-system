@@ -633,6 +633,7 @@ function renderMailList() {
         ${tutte ? `<i class="ctrl-dot" style="--m:${mailColore(f.casella_id)};" title="${escapeHtml(mailNomeCasella(f.casella_id))}" aria-label="${escapeHtml(mailNomeCasella(f.casella_id))}"></i>` : ''}
         <strong class="mail-row-who">${escapeHtml(f.persona || f.email || 'Mittente sconosciuto')}</strong>
         ${f.messaggi > 1 ? `<span class="mail-row-count" aria-label="${f.messaggi} messaggi">${f.messaggi}</span>` : ''}
+        ${(f.tag || []).includes('risolta') && MailTag.get('risolta')?.attivo ? `<span class="mail-row-risolta" title="Risolta in automatico: non serve altro" aria-label="Risolta in automatico">${Icons.checkCircle('currentColor', 15)}</span>` : ''}
         <span class="mail-row-date">${mailFmtData(f.ultima_at)}</span>
       </span>
       <span class="mail-row-subj">${f.ultima_out ? `<span class="mail-row-replied" title="Ultimo messaggio: nostra mail">${Icons.reply(12)}</span>` : ''}${escapeHtml(f.oggetto || '(senza oggetto)')}${f.allegati ? ` <span class="mail-row-clip" aria-label="${f.allegati} allegati">${Icons.paperclip(11)}</span>` : ''}</span>
@@ -1639,12 +1640,13 @@ const MailTag = {
 
 const MAIL_TAG_COLORI = ['#dc2626', '#ef4444', '#e11d48', '#be123c', '#f97316', '#d97706', '#a16207', '#16a34a', '#0d9488', '#0ea5e9', '#3b82f6', '#8b5cf6', '#7c3aed', '#64748b'];
 
+// «Risolta in automatico» (risposta automatica, niente da fare) ha la spunta verde al posto del pallino
 function mailTagPill(t, rimuovi = null) {
-  return `<span class="mail-tag" style="--t:${t.colore};" ${t.tipo === 'auto' ? 'title="Tag automatico"' : ''}><i aria-hidden="true"></i>${escapeHtml(t.nome)}${rimuovi ? `<button type="button" onclick="event.stopPropagation();${rimuovi}" aria-label="Togli il tag ${escapeHtml(t.nome)}">${Icons.x(11)}</button>` : ''}</span>`;
+  return `<span class="mail-tag ${t.id === 'risolta' ? 'mail-tag-risolta' : ''}" style="--t:${t.colore};" ${t.tipo === 'auto' ? 'title="Tag automatico"' : ''}>${t.id === 'risolta' ? Icons.checkCircle('currentColor', 12) : '<i aria-hidden="true"></i>'}${escapeHtml(t.nome)}${rimuovi ? `<button type="button" onclick="event.stopPropagation();${rimuovi}" aria-label="Togli il tag ${escapeHtml(t.nome)}">${Icons.x(11)}</button>` : ''}</span>`;
 }
 
 function mailTagPills(ids, max = 99) {
-  const tags = (ids || []).map(id => MailTag.get(id)).filter(t => t?.attivo);
+  const tags = (ids || []).filter(id => id !== 'risolta').map(id => MailTag.get(id)).filter(t => t?.attivo);   // la spunta è già in alto
   if (!tags.length) return '';
   return `<span class="mail-row-tags">${tags.slice(0, max).map(t => mailTagPill(t)).join('')}${tags.length > max ? `<span class="mail-tag mail-tag-more">+${tags.length - max}</span>` : ''}</span>`;
 }
