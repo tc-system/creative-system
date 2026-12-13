@@ -55,7 +55,7 @@ const DtfFile = {
         <span class="lav-box-n">${p.n}</span>
       </button>`;
     };
-    return `<div class="lav-boxes dff-parti" role="group" aria-label="DTF-FILE">${parti.map(box).join('')}</div>`;
+    return `<div class="lav-boxes dff-parti" role="group" aria-label="DTF">${parti.map(box).join('')}</div>`;
   },
 
   html() {

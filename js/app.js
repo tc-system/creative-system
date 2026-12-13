@@ -298,8 +298,8 @@ function renderOrderList() {
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
       ${lavBoxes.map(l => lavBox(l.key, l.nome, l.kind === 'interne' ? 'Interna' : 'Esterna', lavCount.get(l.key))).join('')}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
-      title="${dffOn ? 'Torna agli ordini' : 'Coda di stampa, file DTF da caricare, TIF da creare, file da rinominare, conto terzi'}">
-      ${Icons.paperclip(22)}<span class="lav-box-archivio-nome">DTF-FILE</span><span class="lav-box-archivio-n">${nDff}</span>
+      title="${dffOn ? 'Torna agli ordini' : 'Stampa DTF: coda, file, conto terzi, report e scorte'}">
+      ${Icons.printer(22)}<span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span>
     </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">

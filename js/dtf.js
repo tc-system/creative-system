@@ -284,12 +284,10 @@ function renderDtfInterno() {
   const { todo: all, printed, removedList } = dtfLists();
 
   // Filtro tipologia: solo tra le tipologie presenti negli ordini da stampare
-  if (DtfState.tag === null) DtfState.tag = dtfLs.get(DTF_TAG_KEY) || null;
-  const tagsInList = TCFactory.getTags().filter(t => all.some(o => o.tags.includes(t.name)));
-  if (DtfState.tag && !tagsInList.some(t => t.name === DtfState.tag)) DtfState.tag = null;
+  DtfState.tag = '';   // niente filtro per tipologia: si stampa per priorità
   const q = DtfState.qInterno.trim().toLowerCase();
   const matches = (o) => dtfMatchInterno(o, q);
-  const todo = (DtfState.tag ? all.filter(o => o.tags.includes(DtfState.tag)) : all).filter(matches);
+  const todo = all.filter(matches);
   // Con la ricerca: quanti ne trova anche tra stampati e rimossi
   const altrove = q ? printed.filter(matches).length + removedList.filter(x => matches(x.o)).length : 0;
   const today = localISODate(new Date());
@@ -436,46 +434,38 @@ function renderDtfInterno() {
       </li>`;
   };
 
-  const tagBar = tagsInList.length > 1 || DtfState.tag ? `
-    <div class="dtf-tags" role="group" aria-label="Filtra per tipologia">
-      <span class="dtf-tags-label">Tipologia</span>
-      ${tagsInList.map(t => {
-        const on = DtfState.tag === t.name, n = all.filter(o => o.tags.includes(t.name)).length;
-        return `<button type="button" class="chip chip-btn" aria-pressed="${on}" onclick="dtfSetTag('${escapeHtml(t.name).replace(/'/g, '&#39;')}')"
-          style="background:${on ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`};color:${on ? '#fff' : t.color};">
-          <span class="chip-dot" style="background:${on ? '#fff' : t.color};"></span>${escapeHtml(t.name)} · ${n}</button>`;
-      }).join('')}
-      ${DtfState.tag ? `<button type="button" class="btn btn-ghost btn-sm" onclick="dtfSetTag(DtfState.tag)">× Tutte</button>` : ''}
-    </div>` : '';
+  // Tipologie tolte (2026-12-13): in stampa niente preferenze, si va per priorità
 
   root.innerHTML = `
     <div class="dtf-box-head">
-      <div><h2>Da stampare</h2><p>${todo.length}${DtfState.tag || q ? ` di ${all.length}` : ''} ${todo.length === 1 ? 'ordine' : 'ordini'}${coda.length > todo.length ? ` e ${coda.length - todo.length} ${coda.length - todo.length === 1 ? 'cartella' : 'cartelle'} senza ordine` : ''} · per scadenza, trascina per dare priorità</p></div>
+      <div><h2>Da stampare</h2><p>Si stampa dall'alto in basso · trascina per cambiare la priorità</p></div>
       <div class="dtf-head-actions">
         ${dtfSearchBox('dtf-q-interno', DtfState.qInterno, 'Cerca ordine, cliente, file…', 'dtfSearchInterno(this.value)')}
         <button type="button" class="btn btn-secondary btn-sm" onclick="dtfOpenHistory()">Stampati e rimossi · ${printed.length + removedList.length}</button>
       </div>
     </div>
     ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati e rimossi</button>.</p>` : ''}
-    ${tagBar}
-    <div class="dtf-summary dtf-summary-interno">
-      <div class="dtf-kpi"><span>Metri da stampare</span><strong>${dtfMetri(tot.metri)} m</strong></div>
-      <div class="dtf-kpi"><span>Tempo di stampa</span><strong>${dtfFmtTime(tot.ore)}</strong></div>
+    <div class="dtf-cq-kpi">
+      <div class="dtf-cq-k"><span>Ordini</span><strong>${todo.length}</strong>${coda.length > todo.length ? `<small>+ ${coda.length - todo.length} ${coda.length - todo.length === 1 ? 'cartella' : 'cartelle'} senza ordine</small>` : ''}</div>
+      <div class="dtf-cq-k"><span>Metri</span><strong>${dtfMetri(tot.metri)} m</strong></div>
+      <div class="dtf-cq-k"><span>Tempo</span><strong>${dtfFmtTime(tot.ore)}</strong></div>
       ${costoAttivo
-        ? `<div class="dtf-kpi dtf-kpi-total"><span>Costo</span><strong>${euro(tot.costo)}</strong></div>`
-        : `<button type="button" class="dtf-kpi dtf-kpi-hint" onclick="Nav.go('impostazioni')"><span>Costo</span><strong>Imposta i costi</strong></button>`}
+        ? `<div class="dtf-cq-k"><span>Costo</span><strong>${euro(tot.costo)}</strong></div>`
+        : `<button type="button" class="dtf-cq-k dtf-cq-hint" onclick="Nav.go('impostazioni')"><span>Costo</span><strong>Imposta i costi</strong></button>`}
+      <div class="dtf-cq-k ${senzaFile ? 'is-rosso' : ''}"><span>Senza DTF</span><strong>${senzaFile}</strong><small>${senzaFile ? 'esclusi da metri e tempo' : 'tutti hanno i file'}</small></div>
     </div>
-    ${typeof DtfCartella !== 'undefined' ? DtfCartella.html() : ''}
-    ${(() => {
-      const pr = DtfPrep.precisione(), da = DtfPrep.daControllare().length;
-      if (DtfPrep.modo() === 'automatica') return '';
-      return `<p class="dtf-note dtf-prep-note">DTF degli ordini nuovi <strong>in prova</strong>: ogni proposta va approvata qui${da ? ` · <strong>${da} da controllare</strong>` : ''} · precisione ultimi ${pr.totale || 10} riscontri: <strong>${pr.totale ? `${pr.giusti}/${pr.totale}` : '—'}</strong>${pr.totale === 10 && pr.giusti === 10 ? ' · 100%: si può passare all\'automatico (lo decide Riccardo)' : ''}</p>`;
-    })()}
-    ${senzaFile ? `<p class="dtf-note dtf-missing-note">${senzaFile} ${senzaFile === 1 ? 'ordine senza DTF' : 'ordini senza DTF'} (in rosso): metri e tempo li contano solo quando ci sono i file.</p>` : ''}
+    <div class="dtf-cq-stato">
+      ${typeof DtfCartella !== 'undefined' ? DtfCartella.html() : ''}
+      ${(() => {
+        const pr = DtfPrep.precisione(), da = DtfPrep.daControllare().length;
+        if (DtfPrep.modo() === 'automatica') return '';
+        return `<span class="dtf-cq-pill ${da ? 'is-giallo' : ''}">DTF automatico in prova${da ? ` · <strong>${da} da controllare</strong>` : ''} · precisione ${pr.totale ? `${pr.giusti}/${pr.totale}` : '—'}${pr.totale === 10 && pr.giusti === 10 ? ' · si può passare all\'automatico' : ''}</span>`;
+      })()}
+    </div>
     ${fisseHtml}
     ${listaCoda.length
       ? `<ol class="dtf-timeline" aria-label="Ordini da stampare">${listaCoda.map(({ x, i }, n) => card(x, i).replace(/(<span class="dtf-pos" aria-hidden="true">)\d+(<\/span>)/, `$1${n + 1}$2`)).join('')}</ol>`
-      : `<div class="empty-list">${q ? `Nessun ordine da stampare trovato per "${escapeHtml(DtfState.qInterno.trim())}".` : DtfState.tag ? `Nessun ordine "${escapeHtml(DtfState.tag)}" da stampare.` : 'Nessun ordine da stampare. 🎉'}</div>`}`;
+      : `<div class="empty-list">${q ? `Nessun ordine da stampare trovato per "${escapeHtml(DtfState.qInterno.trim())}".` : 'Nessun ordine da stampare. 🎉'}</div>`}`;
 }
 
 function dtfSearchInterno(v) {
