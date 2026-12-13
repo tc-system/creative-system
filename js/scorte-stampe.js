@@ -115,7 +115,6 @@ function renderScortePage() {
   // Materiali DTF (supporto, inchiostri, liquido, DDT): js/dtf-file.js + js/dtf-acquisti.js
   if (dtfOn && Date.now() - DtfFile.storicoAt > 5 * 60 * 1000) setTimeout(() => DtfFile.caricaStorico());
   const corpo = dtfOn ? `<div id="scorte-dtf-root">${DtfFile._scorte()}</div>` : renderScorteStampe(neg);
-  const nRep = (rep) => typeof DtfFile !== 'undefined' ? DtfFile.daRiordinare(rep) : '';
   root.innerHTML = `
     <div class="glass-card list-shell">
       <div class="scorte-testa">
@@ -124,9 +123,9 @@ function renderScortePage() {
           const rep = ['dtf', 'sub', 'gf'].includes(id);
           if (rep && typeof DtfFile === 'undefined') return '';
           const on = id === neg;
-          const n = rep ? nRep(id) : ScorteStampe.contate || ScorteStampe.stampe ? scorteSottoSoglia(id) : 0;
-          return `<button type="button" class="lav-box lav-box-riga ${on ? 'active' : ''}" aria-pressed="${on}" onclick="scorteScegliNegozio('${id}')" title="${rep ? 'Materiali da ordinare subito' : 'Sotto soglia'}">
-            <span class="lav-box-nome">${nome}</span><span class="lav-box-n">${n}</span>
+          // Solo il nome (2026-12-13: i numeri sui box non servono)
+          return `<button type="button" class="lav-box lav-box-riga ${on ? 'active' : ''}" aria-pressed="${on}" onclick="scorteScegliNegozio('${id}')">
+            <span class="lav-box-nome">${nome}</span>
           </button>`;
         }).join('')}
       </div>
