@@ -25,36 +25,24 @@ const DtfFile = {
   },
 
   // Numero sul tasto DTF-FILE: solo quello che manca ai file (non la coda né il conto terzi)
-  totale() { const r = this.righe(); return r.caricare.length + r.tif.length + r.rinominare.length; },
+  // Numero sul tasto DTF: ordini da stampare (2026-12-13)
+  totale() { return this.righe().coda; },
 
   // Coda e Conto terzi usano le schede DTF di sempre (js/dtf.js), che scrivono nel loro contenitore
   _dtf() { return ['coda', 'terzi'].includes(this.parte); },
   // Schede che non si ricostruiscono a ogni aggiornamento in tempo reale
   _ferma() { return ['coda', 'terzi', 'report', 'scorte'].includes(this.parte); },
 
+  // Niente più schede (2026-12-13): si apre la coda; Conto terzi, Report e Scorte si aprono dalla coda
+  // e hanno il tasto per tornare indietro
   partiHtml() {
-    const r = this.righe();
-    const parti = [
-      { id: 'coda',       nome: 'Da stampare', n: r.coda,              fisso: true },
-      { id: 'caricare',   nome: 'Caricare',    n: r.caricare.length },
-      { id: 'tif',        nome: 'Creare TIF',  n: r.tif.length },
-      { id: 'rinominare', nome: 'Rinominare',  n: r.rinominare.length },
-      { id: 'terzi',      nome: 'Conto terzi', n: '',                  fisso: true, cls: 'dff-terzi' },
-      { id: 'report',     nome: 'Report',      n: '',                  fisso: true },
-      { id: 'scorte',     nome: 'Scorte',      n: '',                  fisso: true },
-    ];
-    if (!parti.some(p => p.id === this.parte)) this.parte = 'coda';
-    // Solo nome e numero sulla stessa riga (2026-12-13)
-    const box = (p) => {
-      const on = p.id === this.parte, vuota = !p.fisso && !p.n;
-      return `
-      <button type="button" class="lav-box lav-box-riga ${p.cls || ''} ${on ? 'active' : ''} ${vuota ? 'is-vuota' : ''}" aria-pressed="${on}"
-        ${vuota && !on ? 'disabled' : ''} onclick="DtfFile.scegli('${p.id}')">
-        <span class="lav-box-nome">${p.nome}</span>
-        ${p.n === '' ? '' : `<span class="lav-box-n">${p.n}</span>`}
-      </button>`;
-    };
-    return `<div class="lav-boxes dff-parti" role="group" aria-label="DTF">${parti.map(box).join('')}</div>`;
+    if (!['coda', 'terzi', 'report', 'scorte'].includes(this.parte)) this.parte = 'coda';
+    if (this.parte === 'coda') return '<div class="dff-parti" hidden></div>';
+    const nome = { terzi: 'Conto terzi', report: 'Report', scorte: 'Scorte' }[this.parte];
+    return `<div class="dff-parti dff-torna dff-torna-${this.parte}">
+      <button type="button" class="dff-torna-btn" onclick="DtfFile.scegli('coda')">${Icons.chevronLeft(16)} Da stampare</button>
+      <h2>${nome}</h2>
+    </div>`;
   },
 
   html() {

@@ -392,8 +392,9 @@ function renderDtfInterno() {
   const schedaFissa = (kind, nome) => {
     const t = coda.reduce((a, x, i) => x.kind !== kind ? a : { files: a.files + (stats[i].files || 0), metri: a.metri + (stats[i].metri || 0),
       ore: a.ore + (stats[i].ore || 0), costo: a.costo + (stats[i].costo || 0) }, { files: 0, metri: 0, ore: 0, costo: 0 });
+    const apri = kind === 'ct' ? ` role="button" tabindex="0" title="Apri il Conto terzi" onclick="DtfFile.scegli('terzi')" onkeydown="if(event.key==='Enter')DtfFile.scegli('terzi')"` : '';
     return `
-      <div class="dtf-fissa dtf-fissa-${kind}">
+      <div class="dtf-fissa dtf-fissa-${kind} ${apri ? 'is-cliccabile' : ''}"${apri}>
         <strong class="dtf-fissa-nome">${nome}</strong>
         <div class="dtf-fissa-numeri">
           <span><small>Metri</small><strong>${dtfMetri(t.metri)} m</strong></span>
@@ -466,6 +467,12 @@ function renderDtfInterno() {
       <div class="dtf-cq-k ${senzaFile ? 'is-rosso' : ''}"><span>Senza DTF</span><strong>${senzaFile}</strong></div>
       <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="dtfOpenHistory()" title="Cartella 00-Stampato: file da ristampare">
         ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Stampati</span><span class="lav-box-archivio-n">${typeof DtfCartella !== 'undefined' && Array.isArray(DtfCartella.info()?.stampato) ? DtfCartella.info().stampato.length : printed.length}</span></span>
+      </button>
+      <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="DtfFile.scegli('report')" title="Metri stampati ogni mese">
+        ${Icons.grafico(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Report</span></span>
+      </button>
+      <button type="button" class="lav-box-archivio dtf-cq-stampati" onclick="DtfFile.scegli('scorte')" title="Supporto, inchiostri e liquido di manutenzione">
+        ${Icons.package(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Scorte</span></span>
       </button>
     </div>
     <div class="dtf-cq-stato">

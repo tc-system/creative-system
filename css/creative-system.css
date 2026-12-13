@@ -824,7 +824,7 @@ html.dark .lav-box.dff-terzi .lav-box-sotto { color: #99f6e4; }
 .lav-box.dff-terzi.active, html.dark .lav-box.dff-terzi.active { background: #0f766e; color: #fff; box-shadow: 0 10px 22px -10px rgba(15, 118, 110, 0.8); }
 .lav-box.dff-terzi.active .lav-box-sotto { color: inherit; }
 /* Coda di stampa: numeri principali in cinque box uguali, stato del Mac mini e prova DTF come pillole */
-.dtf-cq-kpi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 10px; margin: 0 0 12px; }
+.dtf-cq-kpi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto auto auto; gap: 10px; margin: 0 0 12px; }
 /* Coda: solo nome e numero sulla stessa riga; Stampati quadrato alto quanto la riga */
 .dtf-cq-kpi .dtf-cq-k { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; padding: 8px 18px; }
 .dtf-cq-kpi .dtf-cq-k span { font-size: 0.78rem; }
@@ -1490,3 +1490,15 @@ html.dark .dtf-riga .dtf-done-btn { background: linear-gradient(180deg, #14532d,
 @media (max-width: 900px) { .dtf-timeline .dtf-item.dtf-riga { display: flex; flex-wrap: wrap; } }
 .dtf-item.dtf-missing .dtf-files-btn.empty { box-shadow: inset 0 0 0 2px #dc2626; background: color-mix(in srgb, #ef4444 8%, var(--bg-card)); }
 html.dark .dtf-item.dtf-missing .dtf-files-btn.empty { box-shadow: inset 0 0 0 2px #f87171; }
+
+/* DTF senza schede (2026-12-13): Conto terzi si apre dalla sua riga; Report e Scorte accanto a Stampati */
+.dtf-fissa.is-cliccabile { cursor: pointer; transition: transform .12s, box-shadow .12s; }
+.dtf-fissa.is-cliccabile:hover { transform: translateY(-1px); box-shadow: 0 8px 18px -8px rgba(13, 148, 136, 0.55); }
+.dtf-fissa.is-cliccabile:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.dff-torna { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+.dff-torna h2 { margin: 0; font-size: 1.25rem; font-weight: 800; }
+.dff-torna-terzi h2 { color: #0f766e; }
+html.dark .dff-torna-terzi h2 { color: #5eead4; }
+.dff-torna-btn { display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px 8px 10px; border: none; border-radius: 999px; cursor: pointer;
+  font-family: inherit; font-size: 0.85rem; font-weight: 700; color: var(--text-primary); background: var(--bg-card); box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.25); }
+.dff-torna-btn:hover { filter: brightness(0.96); }
