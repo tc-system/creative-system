@@ -34,14 +34,13 @@ const DtfFile = {
 
   partiHtml() {
     const r = this.righe();
-    const nTerzi = typeof DtfState !== 'undefined' && (DtfState.loaded || DtfState._dashClients) ? DtfState.clients.length : '';
     const parti = [
       { id: 'coda',       nome: 'Da stampare', n: r.coda,              fisso: true },
       { id: 'caricare',   nome: 'Caricare',    n: r.caricare.length },
       { id: 'tif',        nome: 'Creare TIF',  n: r.tif.length },
       { id: 'rinominare', nome: 'Rinominare',  n: r.rinominare.length },
-      { id: 'terzi',      nome: 'Conto terzi', n: nTerzi,              fisso: true, cls: 'dff-terzi' },
-      { id: 'report',     nome: 'Report',      n: this.metriMese(),    fisso: true },
+      { id: 'terzi',      nome: 'Conto terzi', n: '',                  fisso: true, cls: 'dff-terzi' },
+      { id: 'report',     nome: 'Report',      n: '',                  fisso: true },
       { id: 'scorte',     nome: 'Scorte',      n: '',                  fisso: true },
     ];
     if (!parti.some(p => p.id === this.parte)) this.parte = 'coda';
