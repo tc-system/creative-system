@@ -12,7 +12,7 @@
  * il lavoro è fatto la riga sparisce da sola. */
 
 const DtfFile = {
-  parte: 'coda',   // coda | caricare | tif | rinominare | terzi | report | scorte
+  parte: 'coda',   // coda | terzi | report (le scorte DTF stanno nella pagina Scorte)
   report: null,    // righe di tc_dtf_report: [{mese, ordini, negozi, terzi, cartelle, totale}]
   reportAt: 0,
 
@@ -31,14 +31,14 @@ const DtfFile = {
   // Coda e Conto terzi usano le schede DTF di sempre (js/dtf.js), che scrivono nel loro contenitore
   _dtf() { return ['coda', 'terzi'].includes(this.parte); },
   // Schede che non si ricostruiscono a ogni aggiornamento in tempo reale
-  _ferma() { return ['coda', 'terzi', 'report', 'scorte'].includes(this.parte); },
+  _ferma() { return ['coda', 'terzi', 'report'].includes(this.parte); },
 
   // Niente più schede (2026-12-13): si apre la coda; Conto terzi, Report e Scorte si aprono dalla coda
   // e hanno il tasto per tornare indietro
   partiHtml() {
-    if (!['coda', 'terzi', 'report', 'scorte'].includes(this.parte)) this.parte = 'coda';
+    if (!['coda', 'terzi', 'report'].includes(this.parte)) this.parte = 'coda';
     if (this.parte === 'coda') return '<div class="dff-parti" hidden></div>';
-    const nome = { terzi: 'Conto terzi', report: 'Report', scorte: 'Scorte' }[this.parte];
+    const nome = { terzi: 'Conto terzi', report: 'Report' }[this.parte];
     return `<div class="dff-parti dff-torna dff-torna-${this.parte}">
       <button type="button" class="dff-torna-btn" onclick="DtfFile.scegli('coda')">${Icons.chevronLeft(16)} Da stampare</button>
       <h2>${nome}</h2>
@@ -50,7 +50,6 @@ const DtfFile = {
     const corpo = parte === 'coda' ? '<div class="dtf-box dff-dtf" id="dtf-interno-root"></div>'
       : parte === 'terzi' ? '<div class="dtf-box dff-dtf" id="dtf-terzi-root"><div class="empty-list">Caricamento…</div></div>'
       : parte === 'report' ? this._report()
-      : parte === 'scorte' ? this._scorte()
       : this._lista(parte);
     return `${this.partiHtml()}<div id="dff-corpo" data-parte="${parte}">${corpo}</div>`;
   },
@@ -77,11 +76,21 @@ const DtfFile = {
     else if (this.parte === 'terzi') { if (DtfState.loaded) dtfSyncClientOrder(); }
     else this.ridisegna();
   },
-  // Report e Scorte: si riscrive solo il contenuto (non mentre si scrive in un campo)
+  // Report: si riscrive solo il contenuto (non mentre si scrive in un campo)
   ridisegna() {
-    const corpo = document.querySelector(`#orderlist-root #dff-corpo[data-parte="${this.parte}"]`);
-    if (!corpo || corpo.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    corpo.innerHTML = this.parte === 'report' ? this._report() : this._scorte();
+    const corpo = document.querySelector(`#orderlist-root #dff-corpo[data-parte="report"]`);
+    if (this.parte !== 'report' || !corpo || corpo.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    corpo.innerHTML = this._report();
+  },
+  // Scorte DTF: nella pagina Scorte della navbar (2026-12-13), box «DTF»
+  ridisegnaScorte() {
+    const el = document.getElementById('scorte-dtf-root');
+    if (!el || el.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+    el.innerHTML = this._scorte();
+  },
+  daRiordinare() {   // materiali da ordinare subito (numero sul box DTF in Scorte)
+    if (!this.ritmo()) return '';
+    return this.MATERIALI.filter(m => this.previsione(m.id, Number(this.scorte()[m.id]) || 0)?.subito).length;
   },
 
   // Dopo aver scritto l'HTML: riempie Coda e Conto terzi (prima apertura: carica clienti e righe)
@@ -206,7 +215,8 @@ const DtfFile = {
     ]);
     if (log.error || giorni.error) { console.error('[dtf scorte]', log.error || giorni.error); this.storicoAt = 0; return; }
     this.storico = { log: log.data || [], giorni: giorni.data || [] };
-    if (this.parte === 'scorte') this.ridisegna();
+    // Pagina Scorte: ridisegna anche il numero sul box «Materiali DTF»
+    if (typeof Nav !== 'undefined' && Nav.current === 'scorte' && typeof renderScortePage === 'function') renderScortePage();
   },
   _lav(iso) {
     if (typeof ctrlLavorativo === 'function') return ctrlLavorativo(iso);
@@ -272,7 +282,7 @@ const DtfFile = {
     try { await TCFactory.setSetting('dtf_materiali', { ...this.scorte(), rese: { ...(this.scorte().rese || {}), [id]: n } }); }
     catch (e) { console.error('[dtf scorte]', e); showToast('Non salvato: riprova', 'error'); }
     if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur();
-    this.ridisegna();
+    this.ridisegnaScorte();
   },
   _scorte() {
     const q = this.scorte();
@@ -310,7 +320,7 @@ const DtfFile = {
       }
     } catch (e) { console.error('[dtf scorte]', e); showToast('Non salvato: riprova', 'error'); }
     if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur();
-    this.ridisegna();
+    this.ridisegnaScorte();
   },
 
   _riga(titolo, sotto, azioni, onclick = '') {

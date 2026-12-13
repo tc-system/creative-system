@@ -853,7 +853,7 @@ html.dark .dtf-cq-pill.is-giallo { color: #fcd34d; }
 @media (max-width: 900px) { .dtf-cq-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Coda di stampa: Negozi e Conto terzi come due schede sulla stessa riga, coi totali */
-.dtf-fisse { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; gap: 10px; margin: 0 0 14px; }
+.dtf-fisse { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 10px; margin: 0 0 14px; }
 .dtf-fissa { display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 18px; border-radius: 20px; corner-shape: squircle;
   background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); min-width: 0; }
 .dtf-fissa-nome { flex: none; font-size: 1rem; font-weight: 800; white-space: nowrap; }

@@ -405,7 +405,7 @@ function renderDtfInterno() {
       </div>`;
   };
   const apriBtn = (id, ico, nome, title) => `<button type="button" class="dtf-apri dtf-apri-${id}" onclick="DtfFile.scegli('${id}')" title="${title}">${ico}<span>${nome}</span></button>`;
-  const fisseHtml = !DtfState.tag && !q ? `<div class="dtf-fisse">${schedaFissa('negozio', 'Negozi')}${schedaFissa('ct', 'Conto terzi')}${apriBtn('report', Icons.grafico(20), 'Report', 'Metri stampati ogni mese')}${apriBtn('scorte', Icons.package(20), 'Scorte', 'Supporto, inchiostri e liquido di manutenzione')}</div>` : '';
+  const fisseHtml = !DtfState.tag && !q ? `<div class="dtf-fisse">${schedaFissa('negozio', 'Negozi')}${schedaFissa('ct', 'Conto terzi')}${apriBtn('report', Icons.grafico(20), 'Report', 'Metri stampati ogni mese')}</div>` : '';
   const cardOrdine = (o, i) => {
     const dl = TCFactory.getEffectiveDeadline(o);
     const prep = DtfPrep.get(o.id);

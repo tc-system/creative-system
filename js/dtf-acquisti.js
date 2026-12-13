@@ -22,7 +22,7 @@ const DtfAcq = {
       .order('data', { ascending: false, nullsFirst: false }).order('creato', { ascending: false }).limit(500);
     if (error) { console.error('[dtf acquisti]', error); this.errore = error.message; this.at = 0; }
     else { this.lista = data || []; this.errore = null; }
-    if (DtfFile.parte === 'scorte') DtfFile.ridisegna();
+    DtfFile.ridisegnaScorte();
   },
 
   // ── Spese ──

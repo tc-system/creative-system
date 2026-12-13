@@ -101,11 +101,16 @@ function renderScorteStampe(negozio) {
 function renderScortePage() {
   const root = document.getElementById('scorte-page-root');
   if (!root) return;
-  if (!SCORTE_NEGOZI.some(x => x.id === ScorteStampe.negozio)) ScorteStampe.negozio = null;
+  if (!SCORTE_NEGOZI.some(x => x.id === ScorteStampe.negozio) && ScorteStampe.negozio !== 'dtf') ScorteStampe.negozio = null;
   const neg = ScorteStampe.negozio || SCORTE_NEGOZI[0].id;
+  const dtfOn = neg === 'dtf' && typeof DtfFile !== 'undefined';
+  if (dtfOn && document.activeElement?.closest?.('#scorte-dtf-root') && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
   // Il numero sul box sta tra le cifre che si stanno scrivendo: non si ridisegna sotto le mani
   if (document.activeElement?.closest?.('#scorte-root input[type="text"], #scorte-root input[type="number"]')) return;
-  const corpo = renderScorteStampe(neg);
+  // Materiali DTF (supporto, inchiostri, liquido, DDT): js/dtf-file.js + js/dtf-acquisti.js
+  if (dtfOn && Date.now() - DtfFile.storicoAt > 5 * 60 * 1000) setTimeout(() => DtfFile.caricaStorico());
+  const corpo = dtfOn ? `<div id="scorte-dtf-root">${DtfFile._scorte()}</div>` : renderScorteStampe(neg);
+  const nDtf = typeof DtfFile !== 'undefined' ? DtfFile.daRiordinare() : '';
   root.innerHTML = `
     <div class="glass-card list-shell">
       <div class="lav-boxes scorte-negozi" role="group" aria-label="Negozio">
@@ -117,6 +122,11 @@ function renderScortePage() {
             <span class="lav-box-n">${n}</span>
           </button>`;
         }).join('')}
+        ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box ${dtfOn ? 'active' : ''}" aria-pressed="${dtfOn}" onclick="scorteScegliNegozio('dtf')">
+            <span class="lav-box-sotto">Da ordinare</span>
+            <span class="lav-box-nome">Materiali DTF</span>
+            <span class="lav-box-n">${nDtf}</span>
+          </button>` : ''}
       </div>
       ${corpo}
     </div>`;
