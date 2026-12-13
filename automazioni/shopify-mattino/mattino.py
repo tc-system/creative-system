@@ -409,6 +409,24 @@ def serve_file(negozio, titolo):
     return titolo.startswith(SENZA_FILE_SOLO.get(negozio, '')) and not patch_ricamata(titolo)
 
 
+def nome_riga(o, l):
+    """"CIC-8038, Calzini - ... (Verde / L) x2": come la riga compare nel riepilogo del giro."""
+    variante = l.get('variantTitle') if l.get('variantTitle') not in (None, '', 'Default Title') else ''
+    return f"{o['name']}, {l['title']}" + (f" ({variante})" if variante else '') \
+        + (f" x{l['unfulfilledQuantity']}" if l['unfulfilledQuantity'] > 1 else '')
+
+
+# Righe che il giro lascia fuori dai PDF di stampa (il resto dell'ordine si stampa) e ordini lasciati fuori del tutto
+MOTIVI_RIGA_FUORI = ('non è nella libreria dei calzini', 'prodotto non più su Shopify')
+
+
+def fuori_dal_giro(output):
+    """Dal registro di un giro: (righe senza pagina come nome_riga, ordini senza nessuna pagina per un file non riuscito)."""
+    righe = set(re.findall(r'^\[ \] (.+?): (?:' + '|'.join(map(re.escape, MOTIVI_RIGA_FUORI)) + ')', output or '', re.M))
+    ordini = set(re.findall(r'^ATTENZIONE: (\S+?), .*?: file di stampa non riuscito', output or '', re.M))
+    return righe, ordini
+
+
 def senza_file_motivo(o, l, motivo=None):
     """Riga del riepilogo per un file non prodotto: ordine, prodotto, perché e (se c'è) la personalizzazione."""
     if motivo:
@@ -417,9 +435,7 @@ def senza_file_motivo(o, l, motivo=None):
         motivo = 'Customily non ha dato il file di produzione'
     else:
         motivo = 'prodotto senza file automatico (non è su Customily), da preparare a mano'
-    variante = l.get('variantTitle') if l.get('variantTitle') not in (None, '', 'Default Title') else ''
-    testo = f"{o['name']}, {l['title']}" + (f" ({variante})" if variante else '') \
-        + (f" x{l['unfulfilledQuantity']}" if l['unfulfilledQuantity'] > 1 else '') + f": {motivo}"
+    testo = f"{nome_riga(o, l)}: {motivo}"
     # I link (loghi caricati dal cliente) non si leggono su carta: basta sapere che c'è il file
     pers = [f"{a['key'].strip()}: {'file caricato dal cliente' if e_link(a['value']) else ' '.join(a['value'].split())}"
             for a in attributi_visibili(l) if (a['value'] or '').strip()]
@@ -1215,6 +1231,8 @@ def sistema_file_mac(args, giorno, g, prima):
         problemi = righe_riepilogo(g['output'], "file non generato, c'è una richiesta di modifica")
         non_pagati = righe_riepilogo(g['output'], 'file non generato, ordine non pagato')
         rimandati = righe_riepilogo((prima or {}).get('output'), "file non ancora pronto, l'ordine passa a domani")
+        # Calzini non in libreria (il resto dell'ordine c'è) e ordini col file non riuscito: nel PDF non hanno pagine
+        righe_fuori, ordini_fuori = fuori_dal_giro(g['output'])
         dal = (prima or {}).get('at') or (dt.datetime.combine(giorno, dt.time(5), ROMA) - dt.timedelta(days=1)).isoformat()
         al = (leggi_data(g['at']) + dt.timedelta(minutes=2)).isoformat()
         reg.scrivi(f"Giro del Mac: {g['at'][:16]} → {(g.get('fine') or '')[:16]} ({g['stato']}); ordini creati dal {dal[:16]} al {al[:16]}")
@@ -1240,8 +1258,9 @@ def sistema_file_mac(args, giorno, g, prima):
         else:
             reg.scrivi('DDT già divisi: non toccati')
         # 2. Numero d'ordine sui calzini (i PDF già numerati restano com'erano)
-        fatti, falliti = numera_pdf.numera_giorno(giorno.isoformat(), gruppi, dal, al, problemi, non_pagati + rimandati,
-                                                  prova=bool(os.environ.get('CS_PREFISSO_GESTIONALE')), scrivi=reg.scrivi)
+        fatti, falliti = numera_pdf.numera_giorno(giorno.isoformat(), gruppi, dal, al, sorted(set(problemi) | ordini_fuori),
+                                                  non_pagati + rimandati, prova=bool(os.environ.get('CS_PREFISSO_GESTIONALE')),
+                                                  scrivi=reg.scrivi, righe_fuori=righe_fuori)
         if falliti:
             stato = 'errore'
         reg.chiudi(stato, {'pdf_numerati': fatti, 'pdf_non_toccati': falliti})

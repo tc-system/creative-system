@@ -30,8 +30,9 @@ import mattino as m
 SEGNO = '/CSNumerato'   # nei metadati del PDF numerato: non si numera due volte
 
 
-def pagine_attese(negozio, ordini, problemi, dettaglio=None):
-    """[(numero, mezzo)] una voce per pezzo, come le mette in fila il giro; mezzo = calzino corto (due per pagina)."""
+def pagine_attese(negozio, ordini, problemi, dettaglio=None, righe_fuori=frozenset()):
+    """[(numero, mezzo)] una voce per pezzo, come le mette in fila il giro; mezzo = calzino corto (due per pagina).
+    righe_fuori: righe (m.nome_riga) che il giro ha lasciato fuori, es. calzino non nella libreria."""
     voci = []
     for o in ordini:
         if o['name'] in problemi:
@@ -43,7 +44,7 @@ def pagine_attese(negozio, ordini, problemi, dettaglio=None):
             if dettaglio is not None:
                 dettaglio.append(f"{o['name']} {o['createdAt']} | {l['title']} | {l['variantTitle']} | q{l['quantity']}/u{l['unfulfilledQuantity']} | "
                                  f"url={'s' if m.url_file_stampa(l) else 'n'} calz={libreria_calzini.e_calzino(negozio, l)} pers={libreria_calzini.personalizzata(l)}")
-            if not ha_file:
+            if not ha_file or m.nome_riga(o, l) in righe_fuori:
                 continue
             # Personalizzato (nome in basso): la metà bassa non è vuota e il giro lo mette su una pagina intera
             mezzo = any(t in l['title'].lower() for t in m.DUE_PER_PAGINA) and not libreria_calzini.personalizzata(l)
@@ -114,7 +115,7 @@ def negozio_pdf(nome):
     return (i, int(r.group(2)), int(r.group(3) or r.group(2))) if i else None
 
 
-def numera_giorno(giorno, nomi_pdf, dal, al, problemi=(), anche=(), prova=False, scrivi=print):
+def numera_giorno(giorno, nomi_pdf, dal, al, problemi=(), anche=(), prova=False, scrivi=print, righe_fuori=frozenset()):
     """Numera i PDF di stampa del giorno nel gestionale. Torna (numerati, non toccati).
     anche: ordini fuori dalla fascia (rimandati del giro prima); prova: in prova-server/<giorno>/numerati/."""
     negozi = {n['id']: n for n in m.dati_gestionale()['negozi']}
@@ -136,7 +137,7 @@ def numera_giorno(giorno, nomi_pdf, dal, al, problemi=(), anche=(), prova=False,
                                     and o['displayFinancialStatus'] in m.PAGAMENTI_DA_STAMPARE], key=lambda o: o['createdAt'])
             dentro = [o for o in ordini[i] if da <= m.numero_ordine(o['name']) <= a]
             dettaglio = []
-            pagine = pagine_attese(i, dentro, set(problemi), dettaglio)
+            pagine = pagine_attese(i, dentro, set(problemi), dettaglio, set(righe_fuori))
             percorso = f'{giorno}/{nome}'
             dest = f'prova-server/{giorno}/numerati/{nome}' if prova else percorso
             with tempfile.TemporaryDirectory() as tmp:
@@ -177,13 +178,14 @@ def main():
     ap.add_argument('--pdf', action='append', required=True)
     ap.add_argument('--problemi', action='append', default=[])
     ap.add_argument('--anche', action='append', default=[])
+    ap.add_argument('--fuori', action='append', default=[], help='riga lasciata fuori dal giro, come nel riepilogo: "CIC-8038, Calzini - ... (Verde / L)"')
     ap.add_argument('--prova', action='store_true', help='i PDF numerati in prova-server/<giorno>/numerati/, la scheda non li mostra')
     ap.add_argument('--env', type=Path, default=m.QUI / '.env')
     args = ap.parse_args()
     m.carica_env(args.env)
     m.registra_font()
     fatti, falliti = numera_giorno(args.giorno, args.pdf, args.dal, args.al, args.problemi, args.anche, args.prova,
-                                   lambda t: print(t, flush=True))
+                                   lambda t: print(t, flush=True), set(args.fuori))
     print(f'Fine: {len(fatti)} numerati, {len(falliti)} non toccati', flush=True)
     return 0   # mai 1: il servizio lanciato una volta sola ripartirebbe da capo
 
