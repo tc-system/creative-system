@@ -456,7 +456,7 @@ function renderDtfInterno() {
 
   root.innerHTML = `
     <div class="dtf-box-head">
-      <div><h2>Da stampare</h2><p>Si stampa dall'alto in basso · trascina per cambiare la priorità</p></div>
+      <div></div>
       <div class="dtf-head-actions">
         ${dtfSearchBox('dtf-q-interno', DtfState.qInterno, 'Cerca ordine, cliente, file…', 'dtfSearchInterno(this.value)')}
       </div>
