@@ -99,14 +99,13 @@ function renderClientList() {
 
   return `
     <div class="glass-card page-card list-shell">
+      <div class="lav-boxes ctrl-schede clienti-tipi" role="tablist" aria-label="Tipo cliente">
+        ${ctrlSchede([['tutti', 'Tutti', all.length], ['azienda', 'Aziende', all.filter(c => c.tipo === 'azienda').length], ['privato', 'Privati', all.filter(c => c.tipo === 'privato').length]], ClientState.tipo, 'setClientTipo')}
+      </div>
       <div class="table-toolbar">
         <div class="search-box">
           ${Icons.search()}
           <input id="client-search" type="text" placeholder="Cerca nome, città, P.IVA, email…" value="${escapeHtml(ClientState.search)}" oninput="setClientSearch(this.value)">
-        </div>
-        <div class="segmented" role="tablist" aria-label="Tipo cliente">
-          ${[['tutti','Tutti'],['azienda','Aziende'],['privato','Privati']].map(([id, l]) =>
-            `<button role="tab" aria-selected="${ClientState.tipo===id}" class="${ClientState.tipo===id?'active':''}" onclick="setClientTipo('${id}')">${l}</button>`).join('')}
         </div>
         <span class="table-count">${list.length} di ${all.length}</span>
       </div>

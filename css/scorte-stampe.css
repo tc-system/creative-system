@@ -40,3 +40,12 @@ html.dark .scorte-stato.is-verde { color: #4ade80; }
   .scorte-colore { padding-left: 0; }
   .scorte-tr > [data-label]::before { content: attr(data-label); display: block; font-size: .7rem; font-weight: 700; color: var(--text-muted); margin-bottom: 2px; }
 }
+
+/* Grafica come Ordini (2026-12-14): righe-card separate al posto delle righe divisorie */
+.scorte-tabella { gap: 6px; }
+.scorte-th { border-bottom: 0; padding: 0 14px 2px; }
+.scorte-tabella > .scorte-tr:not(.scorte-th), .scorte-fam > .scorte-tr { padding: 4px 10px 4px 14px; border-radius: 14px; corner-shape: squircle;
+  background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.scorte-fam { display: flex; flex-direction: column; gap: 6px; border-bottom: 0; padding: 0; }
+/* Nome del gruppo (Bandierine…) sopra le sue righe: titolo, non card */
+.scorte-fam > .scorte-tr:has(> :only-child) { background: none; box-shadow: none; padding: 10px 14px 0; min-height: 0; }

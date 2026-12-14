@@ -73,3 +73,15 @@
   .kl-tbl td.full { grid-column: 1 / -1; }
   .kl-tbl td[data-l]::before { content: attr(data-l) ' '; color: var(--muted); font-size: 12px; }
 }
+
+/* Grafica come Ordini (2026-12-14): niente pannello bianco, ogni prodotto è una riga-card separata */
+@media (min-width: 701px) {
+  .kl-card:not(.kl-empty) { background: none; padding: 0; overflow: visible; }
+  .kl-tbl { border-collapse: separate; border-spacing: 0 8px; margin-top: -8px; }
+  .kl-tbl th { border-bottom: 0; padding: 4px 12px 0; }
+  .kl-tbl td { border-bottom: 0; background: var(--bg-card); box-shadow: inset 0 1px 0 var(--border), inset 0 -1px 0 var(--border); padding: 10px 12px; }
+  .kl-tbl td:first-child { border-radius: 16px 0 0 16px; box-shadow: inset 1px 1px 0 var(--border), inset 0 -1px 0 var(--border); padding-left: 18px; }
+  .kl-tbl td:last-child { border-radius: 0 16px 16px 0; box-shadow: inset -1px 1px 0 var(--border), inset 0 -1px 0 var(--border); }
+  .kl-tbl tbody tr { filter: drop-shadow(0 4px 10px rgba(34, 44, 80, 0.07)); }
+  .kl-tbl tbody tr:hover td { background: color-mix(in srgb, var(--text-primary) 3%, var(--bg-card)); }
+}

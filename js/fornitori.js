@@ -70,7 +70,7 @@ function renderFornitoriPage() {
   root.innerHTML = `
     <div class="glass-card list-shell">
       <div class="scorte-testa">
-        <div class="lav-boxes scorte-negozi" role="group" aria-label="Categorie">
+        <div class="lav-boxes scorte-negozi ctrl-schede" role="group" aria-label="Categorie">
           ${[['tutti', 'Tutti'], ['abbigliamento', 'Abbigliamento'], ['materiali', 'Materiali di stampa'], ['altro', 'Altro']].map(([k, n]) => {
             const on = FornState.categoria === k;
             return `<button type="button" class="lav-box lav-box-riga ${on ? 'active' : ''}" aria-pressed="${on}" onclick="FornState.categoria='${k}';renderFornitoriPage()"><span class="lav-box-nome">${n}</span></button>`;
