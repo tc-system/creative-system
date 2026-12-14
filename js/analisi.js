@@ -4,7 +4,7 @@
  * Analytics, Report e ADV dei negozi Shopify: prima erano schede di Brand. Stessa grafica di Brand
  * (loghi dei negozi in alto, schede come i box di Ordini). Solo chi ha la gestione economica.
  *  #/analisi                      → il primo negozio dell'ordine di Brand, su Analytics
- *  #/analisi/<negozio>/<scheda>   → quel negozio e quella scheda (analytics, report, adv)
+ *  #/analisi/<negozio>/<scheda>   → quel negozio e quella scheda (analytics, report, adv, live)
  * I vecchi indirizzi #/comunicazione/<negozio>/analytics|report|adv arrivano qui.
  */
 
@@ -12,6 +12,7 @@ const ANALISI_SCHEDE = [
   { id: 'analytics', label: 'Analytics' },
   { id: 'report',    label: 'Report' },
   { id: 'adv',       label: 'ADV' },
+  { id: 'live',      label: 'Live' },
 ];
 const ANALISI_NEGOZI = ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'];
 
@@ -43,6 +44,6 @@ function renderAnalisiPage() {
       ${ANALISI_SCHEDE.map(s => `<button type="button" class="com-canale ${s.id === Analisi.canale ? 'is-on' : ''}" role="tab" aria-selected="${s.id === Analisi.canale}"
         onclick="analisiScegli('${Analisi.negozio}', '${s.id}')">${COM_LOGHI[s.id]()}<span>${s.label}</span></button>`).join('')}
     </div>
-    <div class="com-body">${Analisi.canale === 'report' ? renderReport(negozio) : Analisi.canale === 'adv' ? renderAdv(negozio) : renderAnalytics(negozio)}</div>
+    <div class="com-body">${Analisi.canale === 'report' ? renderReport(negozio) : Analisi.canale === 'adv' ? renderAdv(negozio) : Analisi.canale === 'live' ? renderLive(negozio) : renderAnalytics(negozio)}</div>
   </div>`;
 }
