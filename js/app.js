@@ -499,7 +499,7 @@ function legendaOrdiniHtml() {
         <p class="leg-nota">Gli ordini Neutri non hanno lavorazione né bozze; gli ordini in archivio non vengono segnalati.</p>
       </section>
       <section><h4>Colonne</h4>
-        ${voce('<span class="leg-sigle"><span class="leg-sigla" style="--tag:#E5484D">BFL</span><span class="leg-sigla" style="--tag:#F59E0B">BJ</span><span class="leg-sigla" style="--tag:#22A34A">SAL</span><span class="leg-sigla" style="--tag:#2F6FCB">T&amp;C</span></span>', '<b>Tipo</b>: Box Factory Lab, Bienjugado, Salvatore, T&amp;C Factory. Cliccando filtri gli ordini di quel negozio.')}
+        ${voce(`<span class="leg-sigle"><span class="leg-sigla" style="--tag:${coloreNegozio('boxfactorylab')}">BFL</span><span class="leg-sigla" style="--tag:${coloreNegozio('bienjugado')}">BJ</span><span class="leg-sigla" style="--tag:${coloreNegozio('salvatore')}">SAL</span><span class="leg-sigla" style="--tag:${coloreNegozio('tcfactory')}">T&amp;C</span></span>`, '<b>Tipo</b>: Box Factory Lab, Bienjugado, Salvatore, T&amp;C Factory. Cliccando filtri gli ordini di quel negozio.')}
         ${voce('<span class="leg-date"><span>21/10/26</span><b>05/11/26</b></span>', '<b>Creato</b>: data dell\'ordine. <b>Scade</b>: la scadenza. Cliccando l\'intestazione si ordina la lista.')}
         ${voce(btn('allegati-btn', '📄<span class="file-quick-n">3</span>') + btn('', '📋') + btn('bozze-btn', Icons.maglietta(17)), '<b>Ordine</b>: allegati (un\'icona sola, il numero dice quanti sono: cliccala e scorrili con le frecce), modulo d\'ordine, bozze (maglietta blu = ci sono, cliccala per vederle).')}
         ${voce('<span class="prev-badge">Preventivo da approvare</span>', 'Accanto al nome: ci sono righe in preventivo, non ordinarle finché il cliente non approva.')}
@@ -3481,9 +3481,9 @@ function renderSettingsDialog() {
           <div style="padding:12px 14px;display:flex;flex-direction:column;gap:6px;">
             ${tags.map(t => `
               <div class="config-row">
-                <div class="color-dot-picker" style="background:${t.color};">
+                ${t.fisso ? `<div class="color-dot-picker" style="background:${t.color};cursor:default;" title="Colore fisso del negozio"></div>` : `<div class="color-dot-picker" style="background:${t.color};">
                   <input type="color" value="${t.color}" onchange="updateTagColorSetting('${escapeHtml(t.name)}', this.value)">
-                </div>
+                </div>`}
                 <span style="flex:1;font-size:0.88rem;">${escapeHtml(t.name)}</span>
                 <button class="btn-icon" style="color:var(--priority-urgent);" onclick="deleteTagConfirm('${escapeHtml(t.name)}')">${Icons.trash(15)}</button>
               </div>

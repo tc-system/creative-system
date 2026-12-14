@@ -93,6 +93,21 @@ function resetCassaFilters() {
   renderCassaPage();
 }
 
+// Cassa con dentro i Corrispettivi (dal 2026-12-14): due schede come i box di Ordini.
+//  #/cassa → Cassa (o Corrispettivi per chi ha solo quel permesso)   #/cassa/corrispettivi → Corrispettivi
+function openCassaPage() {
+  const schede = [TCAuth.canViewEconomics() && ['cassa', 'Cassa'], TCAuth.canViewCorrispettivi() && ['corrispettivi', 'Corrispettivi']].filter(Boolean);
+  const attiva = schede.some(([id]) => id === Nav.param) ? Nav.param : schede[0]?.[0];
+  const bar = document.getElementById('cassa-schede');
+  if (bar) bar.innerHTML = schede.length > 1 ? `<div class="lav-boxes-wrap ctrl-schede"><div class="lav-boxes" role="tablist" aria-label="Scheda">
+    ${schede.map(([id, label]) => `<button type="button" role="tab" aria-selected="${attiva === id}" class="lav-box lav-box-riga ${attiva === id ? 'active' : ''}"
+      onclick="Nav.go('cassa', '${id}')"><span class="lav-box-nome">${label}</span></button>`).join('')}</div></div>` : '';
+  const corr = attiva === 'corrispettivi';
+  document.getElementById('economic-root').hidden = corr;
+  document.getElementById('corrispettivi-root').hidden = !corr;
+  if (corr) renderCorrispettiviPage(); else renderCassaPage();
+}
+
 function renderCassaPage() {
   const root = document.getElementById('economic-root');
   if (!root) return;

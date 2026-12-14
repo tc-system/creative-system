@@ -218,20 +218,21 @@ function fmRenderGiorno(g) {
   const cartelle = (gruppi) => gruppi.map(s => `<h3>${escapeHtml(s.nome)}</h3>${lista(s.file)}`).join('');
   const comuni = g.file.filter(f => !fmNegozioDi(f.nome));
   const negozi = FM_NEGOZI.map(([id, nome]) => ({ id, nome, file: g.file.filter(f => fmNegozioDi(f.nome) === id),
-    gruppi: g.gruppi.filter(s => fmNegozioDi(s.nome) === id) })).filter(n => n.file.length || n.gruppi.length);
+    gruppi: g.gruppi.filter(s => fmNegozioDi(s.nome) === id) }));   // tutti i negozi, anche senza file (2026-12-14)
   const altre = g.gruppi.filter(s => !fmNegozioDi(s.nome));
-  const scelto = negozi.find(n => n.id === FileMattino.negozio[g.giorno]) || negozi[0];
+  const conFile = (n) => n.file.length || n.gruppi.length;
+  const scelto = negozi.find(n => n.id === FileMattino.negozio[g.giorno]) || negozi.find(conFile) || negozi[0];
   return `
     <section class="glass-card fm-giorno" aria-labelledby="fm-${g.giorno}">
       <h2 id="fm-${g.giorno}">${fmGiorno(g.giorno)}</h2>
       ${fmBarraScelti(g.giorno)}
       ${comuni.length ? lista(comuni) : ''}${cartelle(altre)}
       ${scelto ? `
-        <div class="segmented fm-negozi" role="tablist" aria-label="Negozi">
-          ${negozi.map(n => `<button type="button" role="tab" aria-selected="${n === scelto}" class="${n === scelto ? 'active' : ''}"
-            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')">${escapeHtml(n.nome)}</button>`).join('')}
+        <div class="tag-sezioni fm-negozi" role="tablist" aria-label="Negozi">
+          ${negozi.map(n => `<button type="button" role="tab" aria-selected="${n === scelto}" class="tag-sezione ${n === scelto ? 'active' : ''}" style="--tag:${coloreNegozio(n.id) || '#64748b'};"
+            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')"><span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(n.nome)}</span><span class="tag-sezione-n">${n.file.length + n.gruppi.reduce((t, s) => t + s.file.length, 0)}</span></button>`).join('')}
         </div>
-        <div class="fm-negozio" role="tabpanel">${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}</div>` : ''}
+        <div class="fm-negozio" role="tabpanel">${conFile(scelto) ? `${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}` : `<div class="empty-list">Nessun file di ${escapeHtml(scelto.nome)} oggi.</div>`}</div>` : ''}
     </section>`;
 }
 

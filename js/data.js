@@ -16,6 +16,24 @@ const EVASIONE_DEFS = [
   { id: 'spedito',             label: 'Evaso',                shortLabel: 'Evaso' },
 ];
 
+// Colori dei negozi: sempre gli stessi in tutto il gestionale (tag di Ordini, Centro di controllo,
+// Brand, Analytics, Report). Per id del negozio o per nome del tag. Chiesto da Riccardo il 2026-12-14.
+// Se cambi un colore qui, cambialo anche in js/intro.js (si carica prima di questo file).
+const NEGOZI_COLORI = {
+  boxfactorylab:     '#ff0000',   // rosso
+  salvatore:         '#009100',   // verde
+  tcfactory:         '#1d4ed8',   // blu scuro
+  bienjugado:        '#ff9600',   // arancione
+  ciucciamilcalzino: '#38bdf8',   // celeste chiaro
+  asteroidi:         '#14b8a6',   // verde acqua
+  liveprinting:      '#8b5cf6',   // viola
+};
+const NEGOZI_ALIAS = { ciucciamiilcalzino: 'ciucciamilcalzino', ciucciami: 'ciucciamilcalzino', asteroidistore: 'asteroidi', bienjugado: 'bienjugado' };
+function coloreNegozio(idONome) {
+  const k = String(idONome || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return NEGOZI_COLORI[NEGOZI_ALIAS[k] || k] || null;
+}
+
 // Compatibilità con vecchio codice
 const STAGE_DEFS = [...LAVORAZIONE_DEFS, ...EVASIONE_DEFS];
 
@@ -546,8 +564,9 @@ const TCFactory = {
   // TAG
   // ─────────────────────────────────────────────
 
-  getTags() { return this._tags; },
-  getTagColor(name) { return this._tags.find(t => t.name === name)?.color || '#64748b'; },
+  // I tag dei negozi hanno sempre il colore del negozio (NEGOZI_COLORI), qualunque sia quello salvato
+  getTags() { return this._tags.map(t => coloreNegozio(t.name) ? { ...t, color: coloreNegozio(t.name), fisso: true } : t); },
+  getTagColor(name) { return coloreNegozio(name) || this._tags.find(t => t.name === name)?.color || '#64748b'; },
 
   async addTag(name, color) {
     const trimmed = (name || '').trim();

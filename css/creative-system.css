@@ -1614,21 +1614,45 @@ html.dark .dff-riscontro.is-pieno, html.dark .dff-riscontro.is-buono, html.dark 
 .scorte-art-spunte .scorte-meta { margin-right: 14px; }
 
 /* ── Fornitori (sezione della navbar) ── */
-.forn-testa { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; margin-bottom: 16px; }
-.forn-kpi { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 150px; padding: 12px 18px;
-  background: var(--surface, #fff); border-radius: 16px; corner-shape: squircle; box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 6px 18px rgba(15,23,42,.06); }
-.forn-kpi span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
-.forn-kpi b { font-size: 1.25rem; font-variant-numeric: tabular-nums; text-shadow: 0 1px 0 rgba(255,255,255,.8), 0 2px 6px rgba(15,23,42,.12); }
-.forn-azioni { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.forn-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.forn-filtri, .forn-anni { display: flex; flex-wrap: wrap; gap: 6px; }
-.forn-anni { margin-left: auto; }
-.forn-filtro { border: 0; padding: 6px 14px; border-radius: 999px; background: rgba(15,23,42,.05); font: inherit; font-size: .82rem; font-weight: 600; color: var(--text-muted); cursor: pointer; }
-.forn-filtro b { margin-left: 4px; color: inherit; opacity: .7; }
-.forn-filtro.is-on { background: var(--text, #111); color: #fff; box-shadow: 0 3px 10px rgba(15,23,42,.2); }
-.forn-cerca { max-width: 260px; }
-.forn-tabella td small { display: block; color: var(--text-muted); font-size: .78rem; }
-.forn-manca { font-weight: 600; color: #b45309; }
+.forn-totali { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+.forn-totali .forn-cifra { padding: 16px 20px; border-radius: 22px; background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.forn-totali .forn-cifra b { font-size: 1.9rem; }
+.forn-totali .forn-cifra.is-anno { background: linear-gradient(160deg, #ef4444, #b91c1c); color: #fff; box-shadow: 0 12px 26px -12px rgba(185, 28, 28, 0.75); }
+.forn-totali .forn-cifra.is-anno small { color: rgba(255, 255, 255, 0.85); }
+.forn-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; }
+.forn-anni { display: flex; flex-wrap: wrap; gap: 6px; }
+.forn-filtro { border: 0; padding: 7px 16px; border-radius: 999px; background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); font: inherit; font-size: .85rem; font-weight: 800; color: var(--text-secondary); cursor: pointer; }
+.forn-filtro.is-on { background: var(--lq-pill-active); color: var(--lq-pill-active-fg); box-shadow: 0 6px 14px -8px rgba(34, 38, 44, 0.7); }
+.forn-cerca { max-width: 280px; margin-left: auto; }
+/* Lista: una card per fornitore, nome + tre spese */
+.forn-lista { display: flex; flex-direction: column; gap: 10px; }
+.forn-riga { --cat: #94a3b8; display: grid; grid-template-columns: minmax(180px, 1.3fr) repeat(3, minmax(120px, 1fr)); align-items: center; gap: 10px;
+  width: 100%; padding: 12px 12px 12px 20px; border: 0; border-radius: 22px; corner-shape: squircle; cursor: pointer; text-align: left; font: inherit; color: var(--text-primary);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--cat) 12%, var(--bg-card)), var(--bg-card) 45%);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); transition: transform .15s, box-shadow .2s; }
+.forn-riga:hover { transform: translateY(-1px); box-shadow: var(--shadow-md), inset 0 0 0 1px color-mix(in srgb, var(--cat) 40%, var(--border)); }
+.forn-riga:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.forn-riga.is-abbigliamento { --cat: #0ea5e9; }
+.forn-riga.is-materiali { --cat: #8b5cf6; }
+.forn-riga.is-altro { --cat: #64748b; }
+.forn-riga-nome { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.forn-riga-nome b { font-size: 1.05rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.forn-cifra { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 9px 14px; border-radius: 16px; corner-shape: squircle;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent); box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08); }
+.forn-cifra small { font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.forn-cifra b { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; }
+.forn-riga .forn-cifra.is-anno { background: color-mix(in srgb, #ef4444 10%, var(--bg-card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #ef4444 30%, transparent); }
+.forn-riga .forn-cifra.is-anno b { color: #b91c1c; }
+html.dark .forn-riga .forn-cifra.is-anno b { color: #f87171; }
+.forn-cifra.is-zero b, .forn-riga .forn-cifra.is-anno.is-zero b { color: var(--text-muted); font-weight: 600; }
+.forn-riga .forn-cifra.is-anno.is-zero { background: color-mix(in srgb, var(--text-primary) 4%, transparent); box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08); }
+.forn-totali .forn-cifra small { white-space: normal; }
+@media (max-width: 800px) {
+  .forn-riga { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 14px; }
+  .forn-riga-nome { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+  .forn-totali .forn-cifra b { font-size: 1.3rem; }
+  .forn-cerca { max-width: none; margin-left: 0; flex: 1; }
+}
 .forn-cat { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .74rem; font-weight: 700; background: rgba(15,23,42,.06); color: var(--text-muted); vertical-align: middle; }
 .forn-cat.is-abbigliamento { background: #e0f2fe; color: #0369a1; }
 .forn-cat.is-materiali { background: #ede9fe; color: #6d28d9; }
@@ -1642,6 +1666,9 @@ html.dark .dff-riscontro.is-pieno, html.dark .dff-riscontro.is-buono, html.dark 
 .forn-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fffbeb; color: #92400e; font-size: .85rem; white-space: pre-line; }
 .forn-spese-testa { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .forn-spese-testa .forn-kpi { min-width: 0; }
+.forn-kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: 18px; corner-shape: squircle; background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.forn-kpi span { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.forn-kpi b { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .forn-mesi { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
 .forn-mese { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; corner-shape: squircle; background: rgba(15,23,42,.035); }
 .forn-mese small { font-size: .72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }

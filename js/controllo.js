@@ -33,13 +33,13 @@ const TASK_AUTONOMIA = [
 ];
 // Macroaree: i negozi (id come in shopify_stores)
 const TASK_MACROAREE = [
-  { id: 'ciucciamilcalzino', label: 'Ciucciami il Calzino', color: '#ec4899' },
-  { id: 'bienjugado',        label: 'Bienjugado',           color: '#f59e0b' },
-  { id: 'boxfactorylab',     label: 'Box Factory Lab',      color: '#6366f1' },
-  { id: 'asteroidi',         label: 'Asteroidi Store',      color: '#14b8a6' },
+  { id: 'ciucciamilcalzino', label: 'Ciucciami il Calzino', color: coloreNegozio('ciucciamilcalzino') },
+  { id: 'bienjugado',        label: 'Bienjugado',           color: coloreNegozio('bienjugado') },
+  { id: 'boxfactorylab',     label: 'Box Factory Lab',      color: coloreNegozio('boxfactorylab') },
+  { id: 'asteroidi',         label: 'Asteroidi Store',      color: coloreNegozio('asteroidi') },
 ];
 // Brand dei task: i negozi più Live Printing (le sue mail arrivano dal cervello, non è un negozio Shopify)
-const TASK_BRAND = [...TASK_MACROAREE, { id: 'liveprinting', label: 'Live Printing', color: '#ef4123' }];
+const TASK_BRAND = [...TASK_MACROAREE, { id: 'liveprinting', label: 'Live Printing', color: coloreNegozio('liveprinting') }];
 const taskMacro = (id) => TASK_BRAND.find(m => m.id === id);
 const isNegozioShopify = (id) => TASK_MACROAREE.some(m => m.id === id);
 
@@ -651,7 +651,8 @@ function renderControlPage() {
     return;
   }
 
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['competenze', 'Competenze'], ['squadra', 'Team'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['uso', 'Uso dei Mac'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
+  // Competenze, Team e Uso dei Mac tolte dalla barra il 2026-12-14 (il codice e le automazioni restano)
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
@@ -670,11 +671,8 @@ function renderControlPage() {
     : renderControlMyDay();
 
   root.innerHTML = `
-    ${tabs.length ? `<div class="ctrl-bar">
-      ${tabs.length > 1 ? `<div class="segmented" role="tablist" aria-label="Vista">
-        ${tabs.map(([id, label]) => `<button role="tab" aria-selected="${Ctrl.view === id}" class="${Ctrl.view === id ? 'active' : ''}"
-          onclick="setControlView('${id}')">${label}</button>`).join('')}
-      </div>` : ''}
+    ${tabs.length > 1 ? `<div class="lav-boxes-wrap ctrl-schede">
+      <div class="lav-boxes" role="tablist" aria-label="Vista">${ctrlSchede(tabs, Ctrl.view, 'setControlView')}</div>
     </div>` : ''}
     ${TCAuth.isAdmin() && Ctrl.problemi.length ? `
       <div class="ctrl-alert" role="alert">
@@ -4515,8 +4513,8 @@ const REGOLE_SEZIONI = [
 // Brand con le regole: i negozi Shopify più T&C Factory e Live Printing (sezioni: solo quelle elencate)
 const REGOLE_BRAND = [
   ...TASK_MACROAREE,
-  { id: 'liveprinting', label: 'Live Printing', color: '#ef4123' },
-  { id: 'tcfactory',    label: 'T&C Factory',   color: '#d49c6b', sezioni: ['spedizioni'] },
+  { id: 'liveprinting', label: 'Live Printing', color: coloreNegozio('liveprinting') },
+  { id: 'tcfactory',    label: 'T&C Factory',   color: coloreNegozio('tcfactory'), sezioni: ['spedizioni'] },
 ];
 const regoleBrand = (id) => REGOLE_BRAND.find(b => b.id === id);
 const regoleSezioni = (id) => REGOLE_SEZIONI.filter(s => !regoleBrand(id)?.sezioni || regoleBrand(id).sezioni.includes(s.id));
@@ -4548,19 +4546,21 @@ async function leaveRulesOk() {
   return true;
 }
 
+// Schede come i box di Ordini (lav-box): nome maiuscolo, numero grande se c'è, scelta in nero
+function ctrlSchede(schede, attiva, fn) {
+  return schede.map(([id, label, n]) => `<button type="button" role="tab" aria-selected="${attiva === id}" class="lav-box lav-box-riga ${attiva === id ? 'active' : ''}"
+    onclick="${fn}('${id}')"><span class="lav-box-nome">${label}</span>${n != null ? `<span class="lav-box-n">${n}</span>` : ''}</button>`).join('');
+}
+
 function renderControlBrain() {
-  const sezioni = [['regole', 'Regole dei brand'], ['tipi', 'Tipi di task'], ['tempi', 'Tempi di lavorazione'], ['scartate', `Mail scartate · ${ShopLinks.scartate.length}`], ['correzioni', `Correzioni · ${ShopLinks.regole.length}`]];
+  const sezioni = [['regole', 'Regole dei brand'], ['tipi', 'Tipi di task'], ['tempi', 'Tempi di lavorazione'], ['scartate', 'Mail scartate', ShopLinks.scartate.length], ['correzioni', 'Correzioni', ShopLinks.regole.length]];
   const body = CtrlBrain.sez === 'tipi' ? renderControlTypes()
     : CtrlBrain.sez === 'tempi' ? renderTempiLavorazione()
     : CtrlBrain.sez === 'scartate' ? renderBrainDiscarded()
     : CtrlBrain.sez === 'correzioni' ? renderBrainCorrections()
     : renderBrainRules();
   return `
-    <div class="ctrl-bar">
-      <div class="segmented" role="tablist" aria-label="Sezione del cervello">
-        ${sezioni.map(([id, label]) => `<button role="tab" aria-selected="${CtrlBrain.sez === id}" class="${CtrlBrain.sez === id ? 'active' : ''}" onclick="setBrainSection('${id}')">${label}</button>`).join('')}
-      </div>
-    </div>
+    <div class="lav-boxes ctrl-schede ctrl-schede-sotto" role="tablist" aria-label="Sezione del cervello">${ctrlSchede(sezioni, CtrlBrain.sez, 'setBrainSection')}</div>
     ${body}`;
 }
 

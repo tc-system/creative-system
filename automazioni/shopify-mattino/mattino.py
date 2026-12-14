@@ -913,6 +913,7 @@ def accoppia(pagine, meta_sopra, cartella):
 
 # Numero d'ordine (senza prefisso) in fondo a ogni calzino, piccolo e specchiato: stampato si legge dritto.
 # Il file ha i due calzini del paio affiancati: un numero al centro di ogni metà
+SEGNO_NUMERATO = 'CSNumerato'   # nelle parole chiave del PDF di stampa che ha già i numeri
 NUMERO_CORPO = 11            # punti: circa 3 mm di altezza delle cifre
 NUMERO_DAL_FONDO = 0.6 * cm  # dal bordo basso del calzino alla base delle cifre
 
@@ -969,6 +970,7 @@ def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
     W, H = PAGINA_STAMPA
     rl_config.useA85 = 0
     c = canvas.Canvas(str(destinazione), pagesize=PAGINA_STAMPA, pageCompression=1)
+    c.setKeywords(SEGNO_NUMERATO)   # i numeri ci sono già: numera_pdf non li rimette
     colori = {}
     for f, numero, sotto in pagine:
         c.setPageSize(PAGINA_STAMPA)

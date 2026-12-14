@@ -1,15 +1,15 @@
 /**
- * T&C Factory — Brand → Analytics (negozi Shopify)
+ * T&C Factory — Analisi → Analytics (negozi Shopify)
  *
  * Vendite ed evasione del negozio mese per mese e nel totale dell'anno, a confronto con l'anno prima
  * (sql/analytics-brand.sql, tc_brand_analytics). Le vendite sono come «Vendite totali» di Shopify e come
  * i Corrispettivi: ogni movimento (vendita, modifica, rimborso) nel suo giorno.
  * Anno in corso: il confronto è con lo stesso periodo dell'anno prima (fino allo stesso giorno).
  * Grafici in SVG disegnati qui, alla larghezza del riquadro; si ridisegnano quando cambia la finestra.
- *  #/comunicazione/<negozio>/analytics   (solo chi ha la gestione economica)
+ *  #/analisi/<negozio>/analytics   (solo chi ha la gestione economica)
  */
 
-const AN_COLORI = { ciucciamilcalzino: '#ec4899', bienjugado: '#f59e0b', boxfactorylab: '#6366f1', asteroidi: '#0d9488' };
+const AN_COLORI = NEGOZI_COLORI;   // colori dei negozi, uguali in tutto il gestionale (js/data.js)
 const AN_MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 const AN_MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const AN_GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
@@ -49,24 +49,24 @@ async function anCarica(negozio, anno, mese = null) {
       ? 'Esegui lo script sql/analytics-brand.sql su Supabase.' : (e.message || String(e));
   }
   Analytics.inCorso[chiave] = false;
-  if (Nav.current === 'comunicazione' && Comun.canale === 'analytics' && Comun.negozio === negozio) renderComunicazionePage();
+  if (Nav.current === 'analisi' && Analisi.canale === 'analytics' && Analisi.negozio === negozio) renderAnalisiPage();
 }
 
 // Clic sull'anno: tutto l'anno; clic su un mese: solo quel mese (di nuovo sullo stesso mese: tutto l'anno)
 function anScegliAnno(negozio, anno) {
   Analytics.anno[negozio] = anno;
   Analytics.mese[negozio] = null;
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 function anScegliMese(negozio, mese) {
   Analytics.mese[negozio] = Analytics.mese[negozio] === mese ? null : mese;
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 function anAggiorna(negozio) {
   const k = anChiave(negozio, Analytics.anno[negozio], Analytics.mese[negozio]);
   delete Analytics.dati[k];
   delete AnExtra.dati[`margini|${k}`]; delete AnExtra.dati[`contatti|${k}`];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 // ── Numeri dell'anno e del periodo di confronto ──

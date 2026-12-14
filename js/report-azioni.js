@@ -43,12 +43,12 @@ async function rpBozzeCarica(negozio) {
 function rpFermoScegli(negozio, id, on) {
   const s = (RpAz.scelti[negozio] ||= new Set());
   if (on) s.add(id); else s.delete(id);
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 function rpFermiTutti(negozio, ids, on) {
   const s = (RpAz.scelti[negozio] ||= new Set());
   for (const id of ids) if (on) s.add(id); else s.delete(id);
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 async function rpCatalogo(negozio, azione, lista) {
@@ -60,7 +60,7 @@ async function rpCatalogo(negozio, azione, lista) {
   { title: azione === 'bozza' ? 'Metti in bozza' : 'Rimetti attivi', ok: azione === 'bozza' ? 'Metti in bozza' : 'Rimetti attivi' });
   if (!ok) return;
   RpAz.inCorso[`c|${negozio}`] = true;
-  renderComunicazionePage();
+  renderAnalisiPage();
   try {
     const { data, error } = await supabaseClient.functions.invoke('shopify-catalogo', {
       body: azione === 'bozza' ? { negozio, azione, prodotti: lista } : { negozio, azione, azioni: lista } });
@@ -74,7 +74,7 @@ async function rpCatalogo(negozio, azione, lista) {
   }
   RpAz.inCorso[`c|${negozio}`] = false;
   delete RpAz.bozze[negozio];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 // Messaggio d'errore di una edge function (il corpo JSON ha { error })
@@ -107,7 +107,7 @@ function rpFermiHtml(negozio, P) {
       <button type="button" class="btn btn-primary" ${scelti.size && !lavora ? '' : 'disabled'} onclick="rpCatalogo('${negozio}', 'bozza', [...(RpAz.scelti['${negozio}'] || [])])">${lavora ? 'Aggiorno Shopify…' : `Metti in bozza su Shopify${scelti.size ? ` (${scelti.size})` : ''}`}</button>
     </div>` : ''}
     ${lista}
-    ${fermi.length > 12 ? `<p class="an-nota"><button type="button" class="an-link" onclick="Report.tuttiFermi = !Report.tuttiFermi; renderComunicazionePage()">${Report.tuttiFermi ? 'Mostra meno' : `Mostra tutti i ${fermi.length}`}</button></p>` : ''}
+    ${fermi.length > 12 ? `<p class="an-nota"><button type="button" class="an-link" onclick="Report.tuttiFermi = !Report.tuttiFermi; renderAnalisiPage()">${Report.tuttiFermi ? 'Mostra meno' : `Mostra tutti i ${fermi.length}`}</button></p>` : ''}
     ${admin && ultime.length ? `<div class="rp-bozze">
       <p><b>${ultime.length} in bozza</b> dal report: ${ultime.slice(0, 6).map(a => escapeHtml(a.titolo)).join(', ')}${ultime.length > 6 ? '…' : ''}</p>
       <button type="button" class="an-link" ${lavora ? 'disabled' : ''} onclick="rpCatalogo('${negozio}', 'ripristina', ${escapeHtml(JSON.stringify(ultime.map(a => a.id)))})">Rimetti attivi</button>
@@ -139,7 +139,7 @@ async function rpRitornoInvia(negozio, nomeNegozio) {
     { title: 'Clienti da far tornare', ok: `Invia a ${n} clienti` });
   if (!ok) return;
   RpAz.invio[negozio] = 'Preparo i codici…';
-  renderComunicazionePage();
+  renderAnalisiPage();
   let inviati = 0, saltati = 0, errori = 0;
   try {
     const { data, error } = await supabaseClient.functions.invoke('clienti-ritorno', { body: {
@@ -152,7 +152,7 @@ async function rpRitornoInvia(negozio, nomeNegozio) {
       if (m2) throw new Error(m2);
       inviati += g.inviati; saltati += g.saltati; errori += g.errori.length;
       RpAz.invio[negozio] = `Inviate ${inviati}${saltati ? ` · ${saltati} senza consenso` : ''}${g.restanti ? ` · ne mancano ${g.restanti}` : ''}…`;
-      renderComunicazionePage();
+      renderAnalisiPage();
       if (!g.restanti) break;
     }
     showToast(`Mail inviate: ${inviati}${saltati ? ` · ${saltati} saltati (senza consenso alle mail promozionali)` : ''}${errori ? ` · ${errori} non riuscite` : ''}`, errori ? 'error' : 'success');
@@ -161,7 +161,7 @@ async function rpRitornoInvia(negozio, nomeNegozio) {
   }
   RpAz.invio[negozio] = null;
   delete RpAz.ritorno[negozio];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 function rpRitornoForm(negozio, nomeNegozio) {
@@ -216,7 +216,7 @@ async function rpConcCarica(negozio) {
 async function rpConcAggiorna(negozio) {
   if (RpAz.inCorso[`ka|${negozio}`]) return;
   RpAz.inCorso[`ka|${negozio}`] = true;
-  renderComunicazionePage();
+  renderAnalisiPage();
   try {
     const { data, error } = await supabaseClient.functions.invoke('concorrenti', { body: { negozio } });
     const msg = data?.error || (error && await rpErroreFunzione(error));
@@ -228,7 +228,7 @@ async function rpConcAggiorna(negozio) {
   }
   RpAz.inCorso[`ka|${negozio}`] = false;
   delete RpAz.conc[negozio];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 async function rpConcAggiungi(negozio) {
@@ -240,14 +240,14 @@ async function rpConcAggiungi(negozio) {
   const { data, error } = await supabaseClient.rpc('tc_concorrente_salva', { p_store: negozio, p_id: null, p_campi: { nome: nome.trim(), pagina_id: pagina, ricerca: pagina.trim() ? null : nome.trim() } });
   if (error || !data?.success) return showToast(error?.message || data?.error, 'error');
   delete RpAz.conc[negozio];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 async function rpConcTogli(negozio, id) {
   const { data, error } = await supabaseClient.rpc('tc_concorrente_salva', { p_store: negozio, p_id: id, p_campi: { togli: true } });
   if (error || !data?.success) return showToast(error?.message || data?.error, 'error');
   delete RpAz.conc[negozio];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 function rpConcSezione(negozio) {
@@ -282,7 +282,7 @@ function rpConcSezione(negozio) {
         <article class="rp-consiglio is-media"><div class="rp-consiglio-tag"><span class="rp-tipo">Spunto</span><span class="rp-prio">${escapeHtml(s.concorrente || '')}</span></div>
           <h4>${escapeHtml(s.titolo)}</h4><p>${escapeHtml(s.testo)}</p></article>`).join('')}</div>` : ''}
       ${elenco}
-      ${fonti.some(d => d.inserzioni.length > 4) ? `<p class="an-nota"><button type="button" class="an-link" onclick="RpAz.concTutte['${id}'] = !RpAz.concTutte['${id}']; renderComunicazionePage()">${tutte ? 'Mostra meno' : `Mostra tutte le ${quanti} inserzioni`}</button></p>` : ''}
+      ${fonti.some(d => d.inserzioni.length > 4) ? `<p class="an-nota"><button type="button" class="an-link" onclick="RpAz.concTutte['${id}'] = !RpAz.concTutte['${id}']; renderAnalisiPage()">${tutte ? 'Mostra meno' : `Mostra tutte le ${quanti} inserzioni`}</button></p>` : ''}
       ${!k ? `<div class="empty-list">Ancora nessuna lettura${admin ? ': premi «Aggiorna ora»' : ''}.</div>` : ''}
       ${admin ? `<div class="rp-conc-lista">
         <span>${lista.length ? 'Concorrenti seguiti:' : 'Nessun concorrente in lista: si cerca per parole del settore.'}</span>
