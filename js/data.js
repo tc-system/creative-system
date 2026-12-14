@@ -22,9 +22,9 @@ const EVASIONE_DEFS = [
 const NEGOZI_COLORI = {
   boxfactorylab:     '#ff0000',   // rosso
   salvatore:         '#009100',   // verde
-  tcfactory:         '#007bff',   // blu
+  tcfactory:         '#1d4ed8',   // blu scuro
   bienjugado:        '#ff9600',   // arancione
-  ciucciamilcalzino: '#ec4899',   // rosa
+  ciucciamilcalzino: '#38bdf8',   // celeste chiaro
   asteroidi:         '#14b8a6',   // verde acqua
   liveprinting:      '#8b5cf6',   // viola
 };

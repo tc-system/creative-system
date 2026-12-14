@@ -15,7 +15,7 @@ const Intro = {
   UTENTI: ['Riccardo', 'Gianluca', 'Lisa', 'Jacopo', 'Matteo', 'Simone', 'Andrea', 'Luca', 'Michele', 'Claude'],
   // Colori dei negozi come NEGOZI_COLORI in js/data.js
   NEGOZI: [
-    { t: 'Ciucciami il Calzino', c: '#ec4899' },
+    { t: 'Ciucciami il Calzino', c: '#38bdf8' },
     { t: 'Bienjugado',           c: '#ff9600' },
     { t: 'Box Factory Lab',      c: '#ff0000' },
     { t: 'Asteroidi Store',      c: '#14b8a6' },
