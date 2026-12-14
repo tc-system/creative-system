@@ -9,7 +9,7 @@
  *  #/comunicazione/<negozio>/analytics   (solo chi ha la gestione economica)
  */
 
-const AN_COLORI = { ciucciamilcalzino: '#ec4899', bienjugado: '#f59e0b', boxfactorylab: '#6366f1', asteroidi: '#0d9488' };
+const AN_COLORI = NEGOZI_COLORI;   // colori dei negozi, uguali in tutto il gestionale (js/data.js)
 const AN_MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 const AN_MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const AN_GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];

@@ -33,13 +33,13 @@ const TASK_AUTONOMIA = [
 ];
 // Macroaree: i negozi (id come in shopify_stores)
 const TASK_MACROAREE = [
-  { id: 'ciucciamilcalzino', label: 'Ciucciami il Calzino', color: '#ec4899' },
-  { id: 'bienjugado',        label: 'Bienjugado',           color: '#f59e0b' },
-  { id: 'boxfactorylab',     label: 'Box Factory Lab',      color: '#6366f1' },
-  { id: 'asteroidi',         label: 'Asteroidi Store',      color: '#14b8a6' },
+  { id: 'ciucciamilcalzino', label: 'Ciucciami il Calzino', color: coloreNegozio('ciucciamilcalzino') },
+  { id: 'bienjugado',        label: 'Bienjugado',           color: coloreNegozio('bienjugado') },
+  { id: 'boxfactorylab',     label: 'Box Factory Lab',      color: coloreNegozio('boxfactorylab') },
+  { id: 'asteroidi',         label: 'Asteroidi Store',      color: coloreNegozio('asteroidi') },
 ];
 // Brand dei task: i negozi più Live Printing (le sue mail arrivano dal cervello, non è un negozio Shopify)
-const TASK_BRAND = [...TASK_MACROAREE, { id: 'liveprinting', label: 'Live Printing', color: '#ef4123' }];
+const TASK_BRAND = [...TASK_MACROAREE, { id: 'liveprinting', label: 'Live Printing', color: coloreNegozio('liveprinting') }];
 const taskMacro = (id) => TASK_BRAND.find(m => m.id === id);
 const isNegozioShopify = (id) => TASK_MACROAREE.some(m => m.id === id);
 
@@ -4512,8 +4512,8 @@ const REGOLE_SEZIONI = [
 // Brand con le regole: i negozi Shopify più T&C Factory e Live Printing (sezioni: solo quelle elencate)
 const REGOLE_BRAND = [
   ...TASK_MACROAREE,
-  { id: 'liveprinting', label: 'Live Printing', color: '#ef4123' },
-  { id: 'tcfactory',    label: 'T&C Factory',   color: '#d49c6b', sezioni: ['spedizioni'] },
+  { id: 'liveprinting', label: 'Live Printing', color: coloreNegozio('liveprinting') },
+  { id: 'tcfactory',    label: 'T&C Factory',   color: coloreNegozio('tcfactory'), sezioni: ['spedizioni'] },
 ];
 const regoleBrand = (id) => REGOLE_BRAND.find(b => b.id === id);
 const regoleSezioni = (id) => REGOLE_SEZIONI.filter(s => !regoleBrand(id)?.sezioni || regoleBrand(id).sezioni.includes(s.id));

@@ -13,10 +13,11 @@ const Intro = {
   T_CLOSE: 4.25,    // inizio apertura del gestionale (+0,7 s di uscita)
 
   UTENTI: ['Riccardo', 'Gianluca', 'Lisa', 'Jacopo', 'Matteo', 'Simone', 'Andrea', 'Luca', 'Michele', 'Claude'],
+  // Colori dei negozi come NEGOZI_COLORI in js/data.js
   NEGOZI: [
     { t: 'Ciucciami il Calzino', c: '#ec4899' },
-    { t: 'Bienjugado',           c: '#f59e0b' },
-    { t: 'Box Factory Lab',      c: '#818cf8' },
+    { t: 'Bienjugado',           c: '#ff9600' },
+    { t: 'Box Factory Lab',      c: '#ff0000' },
     { t: 'Asteroidi Store',      c: '#14b8a6' },
   ],
   CORRIERI: ['GLS'],
