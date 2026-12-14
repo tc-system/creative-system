@@ -84,7 +84,10 @@ Campi:
   fornitore_cap, fornitore_citta, fornitore_provincia (sigla), fornitore_nazione (in italiano, es. "Italia"),
   fornitore_pec, fornitore_sdi (codice destinatario), fornitore_iban.
   Attenzione: non confondere i dati del venditore con quelli del destinatario (il laboratorio che compra).
-- numero: numero del DDT o del documento. data: AAAA-MM-GG; "" se non c'è.
+- numero: numero del DDT o del documento.
+- data: la data del DOCUMENTO (data del DDT o data di emissione/documento), in formato AAAA-MM-GG. Non usare date di consegna,
+  scadenze di pagamento, date d'ordine o di stampa. Sul documento le date sono all'italiana (GG/MM/AAAA, GG.MM.AA, GG-MM-AA):
+  il primo numero è il giorno; anno a due cifre = 20xx. "" se sul documento non c'è nessuna data del documento.
 - righe: una per ogni articolo.
   materiale: l'id del materiale in elenco a cui corrisponde l'articolo; "" se non è nessuno di questi (polvere, ricambi, accessori).
   reparto: il reparto dell'articolo (quello del materiale; per gli altri articoli scegli dal tipo di prodotto: film PET e polvere hotmelt = dtf,
@@ -175,8 +178,25 @@ Deno.serve(async (req) => {
     return fail('Lettura non riuscita, riprova', 502);
   }
 
+  // Data del DDT (mai quella di oggi solo perché si carica oggi): se manca o non torna si segnala e si controlla a mano
+  const oggi = new Date().toISOString().slice(0, 10);
+  const domani = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const valida = /^\d{4}-\d{2}-\d{2}$/.test(ddt.data) && !Number.isNaN(Date.parse(ddt.data)) && ddt.data >= '2015-01-01';
+  const dataMancante = !valida || ddt.data > domani;
+  const data = valida && !dataMancante ? ddt.data : oggi;
+  const dubbi = [ddt.dubbi || ''];
+  if (!valida) dubbi.unshift('Data del DDT non trovata: scrivila a mano.');
+  else if (ddt.data > domani) dubbi.unshift(`Data letta nel futuro (${ddt.data}): controllala.`);
+  // Doppione: stesso numero dallo stesso fornitore già caricato
+  const numero = String(ddt.numero || '').trim();
+  if (numero) {
+    const { data: gia } = await admin.from('dtf_acquisti').select('data, fornitore, stato').eq('numero', numero).limit(20);
+    const f = String(ddt.fornitore || '').trim().toLowerCase();
+    const doppio = (gia || []).find(x => !f || String(x.fornitore || '').trim().toLowerCase() === f);
+    if (doppio) dubbi.unshift(`Sembra già caricato: DDT n. ${numero}${doppio.fornitore ? ` di ${doppio.fornitore}` : ''} del ${doppio.data}${doppio.stato === 'da_confermare' ? ' (ancora da confermare)' : ''}. Se è lo stesso, scartalo.`);
+  }
+
   // File salvati
-  const data = /^\d{4}-\d{2}-\d{2}$/.test(ddt.data) ? ddt.data : new Date().toISOString().slice(0, 10);
   const allegati: { path: string; nome: string; tipo: string }[] = [];
   for (const [i, f] of files.entries()) {
     const nome = String(f.nome || `pagina-${i + 1}`).normalize('NFD').replace(/[^\w.\-]+/g, '_').slice(-80);
@@ -194,7 +214,8 @@ Deno.serve(async (req) => {
     file_path: allegati[0]?.path, file_nome: allegati[0]?.nome, allegati, righe,
     spedizione: ddt.spedizione, totale: ddt.totale, reparto: reparti.length === 1 ? reparti[0] : 'misto',
     fornitore_info: {
-      email: ddt.fornitore_email || '', telefono: ddt.fornitore_telefono || '', sito: ddt.fornitore_sito || '', dubbi: ddt.dubbi || '',
+      email: ddt.fornitore_email || '', telefono: ddt.fornitore_telefono || '', sito: ddt.fornitore_sito || '', dubbi: dubbi.filter(Boolean).join(' '),
+      data_mancante: dataMancante,
       ...Object.fromEntries(SOCIETA.map(k => [k, String(ddt[`fornitore_${k}`] || '').trim()])),
     },
     utente,
