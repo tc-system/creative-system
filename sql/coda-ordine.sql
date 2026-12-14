@@ -5,11 +5,23 @@
 --   • stesso_giorno: ordini pagati del suo giorno, quanti già partiti
 --   • davanti: ordini pagati arrivati prima di lui e non ancora partiti
 --   • partiti_dopo: ordini arrivati dopo di lui e già partiti
---   • ritmo: ordini partiti per giorno lavorativo negli ultimi 5 giorni lavorativi (ora di partenza = tracking.at)
+--   • ritmo: ordini partiti per giorno lavorativo negli ultimi 3 giorni lavorativi interi, oggi escluso
+--     (ora di partenza = tracking.at; oggi non conta perché la mattina non è ancora partito niente)
 --   • posizione: indietro (il suo giorno non è ancora iniziato), in_corso, quasi (quasi tutto il suo giorno è partito),
 --     saltato (il suo giorno è partito e si va avanti da più di mezza giornata di lavoro: c'è un problema vero)
---   • partenza_stimata: giorno lavorativo stimato col ritmo, al massimo 5 giorni lavorativi; dopo le 13:30 oggi non conta più (taglio 14:30)
+--   • partenza_stimata: giorno lavorativo preciso col ritmo (Riccardo 2026-12-14: ritmo 100 e 50 ordini davanti = il primo
+--     giorno utile), al massimo 5 giorni lavorativi; il primo giorno utile è oggi se lavorativo e prima delle 13:30
+--     (spedizioni verso le 14:30), altrimenti il giorno lavorativo dopo. partenza_quando: oggi / domani / dopodomani;
+--     partenza_testo: «martedì 15 dicembre». Ordine col tag «Priorità»: parte il giorno lavorativo dopo oggi.
+--   • partenza_prioritaria: se il cliente chiede di anticiparlo (regalo, compleanno), entro il giorno lavorativo dopo oggi
 --   • volume e sconti: ordini degli ultimi 7 giorni rispetto alla media delle 4 settimane prima, quota con sconto
+
+-- «martedì 15 dicembre»
+create or replace function tc_data_testo(d date) returns text language sql immutable as $$
+  select (array['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'])[extract(dow from d)::int + 1]
+      || ' ' || extract(day from d)::int || ' '
+      || (array['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'])[extract(month from d)::int]
+$$;
 
 create or replace function tc_coda_ordine(p_ordine uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -18,7 +30,7 @@ declare
   v_ora time := (now() at time zone 'Europe/Rome')::time;
   v_tot int; v_ev int; v_davanti int; v_dopo int; v_partiti5 int; v_ritmo numeric; v_da5 date := v_oggi;
   v_n int := 0; v_dal date; v_giorni int; v_part date; v_pos text; v_pct numeric;
-  v_sett int; v_prima int; v_sconto int;
+  v_sett int; v_prima int; v_sconto int; v_prio date := v_oggi + 1; v_prioritario boolean;
 begin
   select * into o from shopify_orders where id = p_ordine;
   if not found or o.annullato_at is not null or o.stato_pagamento <> 'PAID'
@@ -37,15 +49,16 @@ begin
   select count(*) into v_dopo from shopify_orders
    where store_id = o.store_id and annullato_at is null and creato_at > o.creato_at and stato_evasione = 'FULFILLED';
 
-  -- Inizio degli ultimi 5 giorni lavorativi (oggi compreso se lavorativo)
-  while v_n < 5 and v_da5 > v_oggi - 30 loop
+  -- Ultimi 3 giorni lavorativi interi, oggi escluso
+  v_da5 := v_oggi;
+  while v_n < 3 and v_da5 > v_oggi - 30 loop
+    v_da5 := v_da5 - 1;
     if tc_giorno_lavorativo(v_da5) then v_n := v_n + 1; end if;
-    if v_n < 5 then v_da5 := v_da5 - 1; end if;
   end loop;
   select count(*) into v_partiti5 from shopify_orders s
    where s.store_id = o.store_id and s.creato_at > now() - interval '60 days' and jsonb_array_length(coalesce(s.tracking, '[]')) > 0
-     and ((select min((t->>'at')::timestamptz) from jsonb_array_elements(s.tracking) t) at time zone 'Europe/Rome')::date >= v_da5;
-  v_ritmo := round(v_partiti5 / 5.0, 1);
+     and ((select min((t->>'at')::timestamptz) from jsonb_array_elements(s.tracking) t) at time zone 'Europe/Rome')::date between v_da5 and v_oggi - 1;
+  v_ritmo := round(v_partiti5 / 3.0, 1);
 
   -- Partenza stimata: servono (davanti + 1) / ritmo giorni di lavoro, da oggi (o da domani dopo le 13:30).
   -- Mai oltre 5 giorni lavorativi (Riccardo 2026-12-14): nei periodi pieni si aumenta il personale e si accelera.
@@ -57,6 +70,11 @@ begin
     v_part := v_part + 1;
     exit when v_part > v_oggi + 60;
   end loop;
+
+  -- Anticipo (regalo, compleanno): entro il giorno lavorativo dopo oggi; col tag «Priorità» la partenza è quella
+  while not tc_giorno_lavorativo(v_prio) and v_prio < v_oggi + 15 loop v_prio := v_prio + 1; end loop;
+  v_prioritario := exists (select 1 from unnest(coalesce(o.tags, '{}')) t where lower(trim(t)) in ('priorità', 'priorita'));
+  if v_prioritario and v_prio < v_part then v_part := v_prio; end if;
 
   v_pct := case when v_tot > 0 then v_ev::numeric / v_tot else 0 end;
   v_pos := case
@@ -77,6 +95,11 @@ begin
     'ordini_davanti_da_spedire', v_davanti, 'ordini_arrivati_dopo_gia_partiti', v_dopo,
     'ordini_spediti_al_giorno', v_ritmo,
     'partenza_stimata', v_part, 'giorni_lavorativi_alla_partenza', v_giorni,
+    'partenza_quando', case v_part - v_oggi when 0 then 'oggi' when 1 then 'domani' when 2 then 'dopodomani' else '' end,
+    'partenza_testo', tc_data_testo(v_part),
+    'prioritario', v_prioritario,
+    'partenza_prioritaria', v_prio, 'partenza_prioritaria_testo', tc_data_testo(v_prio),
+    'partenza_prioritaria_quando', case v_prio - v_oggi when 1 then 'domani' when 2 then 'dopodomani' else '' end,
     'oggi_dopo_le_13_30', v_ora >= time '13:30',
     'ordini_ultimi_7_giorni', v_sett, 'media_7_giorni_mese_prima', round(v_prima / 4.0),
     'quota_con_sconto_ultimi_7_giorni', case when v_sett > 0 then round(v_sconto::numeric / v_sett, 2) else 0 end);
