@@ -1702,3 +1702,10 @@ html.dark .forn-riga .forn-cifra.is-anno b { color: #f87171; }
 .dff-ddt .dff-ddt-scorte { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin: 14px 0 4px; padding: 12px 14px; border-radius: 14px; background: var(--bg-secondary); font-size: .88rem; color: var(--text-secondary); cursor: pointer; }
 .dff-ddt-scorte input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--lq-pill-active, #22262C); }
 .dff-ddt-scorte b { color: var(--text-primary); }
+
+/* Evasione parziale (2026-12-14): tasto giallo, finestra coi prodotti non lavorati */
+.evas-btn.parziale { background: #facc15; color: #713f12; box-shadow: 0 1px 2px rgba(161, 98, 7, 0.2), 0 6px 14px -6px rgba(161, 98, 7, 0.55); }
+.evas-parz-testo { margin: 0 0 12px; color: var(--text-secondary); }
+.evas-parz-tab tbody tr { cursor: pointer; }
+.evas-parz-tab tbody tr.is-manca td { background: color-mix(in srgb, #ef4444 9%, var(--bg-card)); }
+.evas-parz-tab input[type="checkbox"] { width: 20px; height: 20px; accent-color: #ef4444; cursor: pointer; }

@@ -609,11 +609,117 @@ async function setTrackingOrdine(id, numero, info = {}) {
   TCFactory._log(numero ? `🚚 Tracking ${numero}${info.auto ? ' (automatico)' : ''}` : 'Tracking tolto', id, o.nome);
   if (numero && !isEvasoOrdine(TCFactory.getOrderById(id))) await setEvasoOrdine(id, true);
 }
+// ── Evasione totale o parziale (2026-12-14) ──
+// I prodotti lavorati sono le righe del modulo evidenziate in giallo (rows[i].spunta.s).
+// Totale: se non sono tutti segnati chiede conferma e li segna tutti. Parziale: si scelgono i prodotti
+// NON lavorati; gli altri si segnano lavorati, l'ordine diventa «Parziale» e resta tra gli attivi.
+function righeDaLavorare(o) {
+  return (o?.orderModule?.rows || []).map((r, i) => ({ r, i }))
+    .filter(({ r }) => !isPrevRow(r) && (r.codice || r.descrizione || r.catalogo || parseFloat(r.qnt)));
+}
+function isParzialeOrdine(o) {
+  if (!o) return false;
+  const ps = Pulsanti._ruolo(o, 'parziale');
+  return ps.length ? ps.some(p => Pulsanti.stato(o, p).done) : !!o.stages?.speditoParzialmente?.done;
+}
+async function setParzialeOrdine(id, done) {
+  const o = TCFactory.getOrderById(id);
+  if (!o) return;
+  if (Pulsanti._ruolo(o, 'parziale').length) await Pulsanti.setRuolo(id, 'parziale', done);
+  else await TCFactory.setStage(id, 'speditoParzialmente', done, 'Spedito parzialmente');
+}
+// Segna lavorate (giallo) le righe indicate, toglie il segno alle altre se "altreNo"
+async function segnaLavorate(id, indici, altreNo = false) {
+  const o = TCFactory.getOrderById(id);
+  if (!o?.orderModule?.rows) return;
+  const set = new Set(indici);
+  const daLav = new Set(righeDaLavorare(o).map(x => x.i));
+  const rows = o.orderModule.rows.map((r, i) => {
+    if (!daLav.has(i)) return r;
+    const on = set.has(i) ? 1 : altreNo ? 0 : (r.spunta?.s || 0);
+    const n = r.spunta?.n;
+    const x = { ...r };
+    if (on || n) x.spunta = { s: on, ...(n ? { n } : {}) }; else delete x.spunta;
+    return x;
+  });
+  await TCFactory.updateOrder(id, { orderModule: { ...o.orderModule, rows } });
+}
+async function evasioneTotale(id) {
+  const o = TCFactory.getOrderById(id);
+  const righe = righeDaLavorare(o);
+  const fatte = righe.filter(x => x.r.spunta?.s).length;
+  if (fatte < righe.length) {
+    const ok = await uiConfirm(`Attenzione: in ${o.nome} sono segnati come lavorati ${fatte} prodotti su ${righe.length}.\n\nSei sicuro che siano stati tutti lavorati?`, { ok: 'Sì, spuntali tutti' });
+    if (!ok) return false;
+    await segnaLavorate(id, righe.map(x => x.i));
+  }
+  await setEvasoOrdine(id, true);
+  if (isParzialeOrdine(TCFactory.getOrderById(id))) TCFactory._log('📦 Evaso il resto: ordine evaso tutto', id, o.nome);
+  return true;
+}
+function evasioneParzialeApri(id) {
+  const o = TCFactory.getOrderById(id);
+  const righe = righeDaLavorare(o);
+  let el = document.getElementById('evas-parz-modal');
+  if (!el) { el = document.createElement('div'); el.id = 'evas-parz-modal'; el.className = 'modal-overlay'; document.body.appendChild(el); }
+  el.innerHTML = `
+    <div class="modal evas-parz" style="max-width:920px;" role="dialog" aria-modal="true" aria-labelledby="evas-parz-title">
+      <div class="modal-header"><h2 id="evas-parz-title">Evasione parziale · ${escapeHtml(o.nome)}</h2>
+        <button class="btn-icon" onclick="closeModal('evas-parz-modal')" aria-label="Chiudi">${Icons.x()}</button></div>
+      <div class="modal-body">
+        <p class="evas-parz-testo">Spunta i prodotti <b>non ancora lavorati</b>: restano da evadere. Gli altri si segnano come lavorati.</p>
+        <div class="om-scroll"><table class="om-table evas-parz-tab">
+          <thead><tr><th class="om-c">Non lavorato</th><th>Fornitore</th><th>Codice</th><th>Descrizione</th><th>Colore</th><th class="om-c">QNT</th><th class="om-c">TG</th><th>Lavorazione</th></tr></thead>
+          <tbody>${righe.map(({ r, i }) => `<tr class="${r.spunta?.s ? '' : 'is-manca'}" onclick="if(event.target.type!=='checkbox'){const c=this.querySelector('input');c.checked=!c.checked;}this.classList.toggle('is-manca',this.querySelector('input').checked)">
+            <td class="om-c"><input type="checkbox" data-riga="${i}" ${r.spunta?.s ? '' : 'checked'} aria-label="${escapeHtml(r.descrizione || r.codice || 'Prodotto')} non lavorato"></td>
+            <td class="om-strong">${escapeHtml(r.catalogo || '')}</td><td>${escapeHtml(r.codice || '')}</td><td>${escapeHtml(r.descrizione || '')}</td>
+            <td>${escapeHtml(r.colore || '')}</td><td class="om-c">${escapeHtml(String(r.qnt || ''))}</td><td class="om-c">${escapeHtml(r.tg || '')}</td>
+            <td class="om-strong">${escapeHtml(modRowLav(r))}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('evas-parz-modal')">Annulla</button>
+        <button type="button" class="btn btn-primary" onclick="evasioneParzialeConferma('${id}', this)">Conferma evasione parziale</button>
+      </div>
+    </div>`;
+  el.classList.add('active');
+}
+async function evasioneParzialeConferma(id, btn) {
+  const o = TCFactory.getOrderById(id);
+  const box = [...document.querySelectorAll('#evas-parz-modal input[data-riga]')];
+  const mancano = box.filter(c => c.checked).map(c => Number(c.dataset.riga));
+  const fatte = box.filter(c => !c.checked).map(c => Number(c.dataset.riga));
+  if (!mancano.length) { showToast('Nessun prodotto da lasciare indietro: usa Evasione totale', 'error'); return; }
+  if (!fatte.length) { showToast('Spunta solo i prodotti non lavorati: almeno uno deve partire', 'error'); return; }
+  btn.disabled = true;
+  try {
+    await segnaLavorate(id, fatte, true);
+    await setParzialeOrdine(id, true);
+    const rows = TCFactory.getOrderById(id)?.orderModule?.rows || [];
+    const nomi = mancano.map(i => [rows[i]?.descrizione || rows[i]?.codice, rows[i]?.colore, rows[i]?.tg].filter(Boolean).join(' ')).filter(Boolean);
+    TCFactory._log(`📦 Evasione parziale: mancano ${mancano.length} ${mancano.length === 1 ? 'prodotto' : 'prodotti'}${nomi.length ? ` (${nomi.join(', ')})` : ''}`, id, o.nome);
+    closeModal('evas-parz-modal');
+    showToast(`${o.nome}: evaso in parte, ${mancano.length} ${mancano.length === 1 ? 'prodotto resta' : 'prodotti restano'} da evadere`);
+  } catch (e) { btn.disabled = false; showToast('Errore — riprova', 'error'); console.error(e); }
+  renderApp();
+}
+
 async function evasioneClick(id) {
   const o = TCFactory.getOrderById(id);
   if (!o) return;
   try {
-    if (!isEvasoOrdine(o)) { await setEvasoOrdine(id, true); if (AppState.view !== 'archived') showToast(`${o.nome}: evaso, ora è nell'Archivio`); }
+    if (!isEvasoOrdine(o) && righeDaLavorare(o).length) {
+      const parz = isParzialeOrdine(o);
+      const scelta = await uiScegli(`Evasione di ${o.nome}${parz ? '\n\nÈ già stato evaso in parte.' : ''}`, [
+        { value: 'totale', label: parz ? 'Evasione totale (il resto)' : 'Evasione totale' },
+        { value: 'parziale', label: 'Evasione parziale' },
+      ]);
+      if (scelta === 'parziale') { evasioneParzialeApri(id); return; }
+      if (scelta !== 'totale') return;
+      if (!(await evasioneTotale(id))) return;
+      if (AppState.view !== 'archived') showToast(`${o.nome}: evaso, ora è nell'Archivio`);
+    }
+    else if (!isEvasoOrdine(o)) { await setEvasoOrdine(id, true); if (AppState.view !== 'archived') showToast(`${o.nome}: evaso, ora è nell'Archivio`); }
     else {
       const t = TrackingOrdini.numeroDi(o);
       if (!(await uiConfirm(`Togliere «evaso» da ${o.nome}?${t ? `\n\nSi toglie anche il tracking ${t}.` : ''}`, { ok: 'Togli' }))) return;
@@ -770,8 +876,8 @@ function renderOrderRow(o) {
   const evaso = isEvasoOrdine(o), trk = TrackingOrdini.numeroDi(o), trkAuto = !!o.stages?.tracking?.auto;
   const evasioneCell = `<div class="orc-evasione">
       <div class="evas-tasti">
-        <button type="button" class="evas-btn ${evaso ? 'done' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
-          title="${evaso ? 'Evaso — clic per toglierlo' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
+        <button type="button" class="evas-btn ${evaso ? 'done' : isParzialeOrdine(o) ? 'parziale' : ''}" aria-pressed="${evaso}" onclick="event.stopPropagation();evasioneClick('${o.id}')"
+          title="${evaso ? 'Evaso — clic per toglierlo' : isParzialeOrdine(o) ? 'Evaso in parte — clic per evadere il resto' : 'Segna come evaso'}" aria-label="${evaso ? 'Evaso' : isParzialeOrdine(o) ? 'Evaso in parte' : 'Segna come evaso'}">${trk ? Icons.truck(18) : Icons.pacco(18)}</button>
       </div>
       ${!inArchivio(o) ? '' : trk ? `<div class="evas-trk-box trk-${TrackingOrdini.colore(trk)}">
         <a class="evas-trk-link" href="${escapeHtml(TrackingOrdini.url(trk))}" target="_blank" rel="noopener" onclick="event.stopPropagation()"
