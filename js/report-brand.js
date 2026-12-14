@@ -5,12 +5,13 @@
  * brand-report (sql/brand-report.sql): sintesi e consigli di Claude, chi compra (profilo dei clienti),
  * prodotti che vanno e che non vanno, da dove arrivano i clienti. Si sfogliano i giorni passati.
  * ADV: le campagne Meta del negozio (edge function meta-ads, ogni ora): spesa, acquisti, ROAS, pubblico.
+ *   In cima «Oggi in tempo reale»: meta-ads { oggi } letto al momento da Meta, si rilegge da solo ogni minuto.
  * Usa gli stili e i suggerimenti (data-tip) di Analytics (.an-page, js/analytics.js).
  *  #/analisi/<negozio>/report   #/analisi/<negozio>/adv   (solo chi ha la gestione economica)
  */
 
 const Report = { dati: {}, errore: {}, inCorso: {}, giorno: {}, rifai: {} };
-const Adv = { dati: {}, errore: {}, inCorso: {}, giorni: {}, aggiorna: false };
+const Adv = { dati: {}, errore: {}, inCorso: {}, giorni: {}, aggiorna: false, oggi: {} };
 
 const RP_TIPI = {
   nuovo_prodotto: 'Prodotto nuovo', prodotto: 'Prodotto', catalogo: 'Catalogo', adv: 'ADV', clienti: 'Clienti', prezzo: 'Prezzo',
@@ -333,6 +334,94 @@ async function advCarica(negozio, giorni) {
   rpRidisegna(negozio, 'adv');
 }
 
+// ── ADV: oggi in tempo reale ──
+const ADV_OGGI_OGNI = 60_000;
+let advOggiTimer = null;
+
+async function advOggiCarica(negozio) {
+  const st = Adv.oggi[negozio] || (Adv.oggi[negozio] = {});
+  if (st.inCorso) return;
+  st.inCorso = true;
+  advOggiDisegna(negozio);
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('meta-ads', { body: { oggi: negozio } });
+    if (error) throw error;
+    if (!data?.success) throw new Error(data?.error || 'Meta non risponde');
+    st.d = data; st.err = null;
+  } catch (e) {
+    st.err = e.message || String(e);
+  }
+  st.inCorso = false; st.at = Date.now();
+  advOggiDisegna(negozio);
+}
+
+const advOggiVisibile = (negozio) => Nav.current === 'analisi' && Analisi.canale === 'adv' && Analisi.negozio === negozio;
+
+// Ridisegna solo il riquadro, senza toccare il resto della pagina
+function advOggiDisegna(negozio) {
+  const el = document.getElementById('adv-oggi');
+  if (el && advOggiVisibile(negozio)) el.outerHTML = advOggiHtml(negozio);
+}
+
+function advOggiAvvia(negozio) {
+  const st = Adv.oggi[negozio];
+  if (!st || (!st.inCorso && (!st.at || Date.now() - st.at > ADV_OGGI_OGNI))) advOggiCarica(negozio);
+  if (advOggiTimer) clearInterval(advOggiTimer);
+  advOggiTimer = setInterval(() => {
+    if (!advOggiVisibile(negozio)) { clearInterval(advOggiTimer); advOggiTimer = null; return; }
+    if (!document.hidden) advOggiCarica(negozio);
+  }, ADV_OGGI_OGNI);
+}
+
+function advOggiHtml(negozio) {
+  const st = Adv.oggi[negozio] || {};
+  const d = st.d;
+  const roas = (v, s) => s ? v / s : null;
+  const fRoas = (x) => x == null ? '—' : anNum(x, 2);
+  const roasCls = (x) => x == null ? '' : x >= 3 ? 'is-buono' : x < 1.5 ? 'is-male' : 'is-pari';
+  const stato = st.inCorso ? 'Leggo da Meta…'
+    : d ? `Letto alle ${new Date(d.letto_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })} · si rilegge ogni minuto` : '';
+  const testa = `<header class="an-card-head"><div><h3><span class="adv-live" aria-hidden="true"></span>Oggi in tempo reale</h3>
+      <p>${escapeHtml(stato)}</p></div>
+      <button type="button" class="an-link" onclick="advOggiCarica('${negozio}')" ${st.inCorso ? 'disabled' : ''}>Rileggi</button></header>`;
+  if (!d) return `<section id="adv-oggi" class="glass-card an-card an-span-2 adv-oggi">${testa}
+    <div class="empty-list">${st.err ? escapeHtml(st.err) : 'Leggo i numeri di oggi da Meta…'}</div></section>`;
+
+  const t = d.totale, sh = d.shopify;
+  const rMeta = roas(t.valore, t.spesa), rShop = roas(sh.incasso, t.spesa), rAdv = roas(sh.incasso_adv, t.spesa);
+  // Ora per ora: spesa (colonne) con valore Meta e incasso Shopify nel suggerimento
+  const oraAdesso = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }));
+  const perOra = new Map(d.ore.map(o => [o.ora, o]));
+  let spesaCum = 0, incCum = 0;
+  const ore = Array.from({ length: oraAdesso + 1 }, (_, h) => {
+    const o = perOra.get(h) || { spesa: 0, acquisti: 0, valore: 0 };
+    spesaCum += o.spesa; incCum += sh.ore[h] || 0;
+    return { k: h, v: Number(o.spesa), nome: `Dalle ${String(h).padStart(2, '0')}:00`, etichetta: h % 3 === 0 ? `${h}` : '',
+      tip: `Spesa ${anEuro(o.spesa, 2)} · ${anNum(o.acquisti)} acq. Meta · ${anEuro(o.valore)}<br>Incasso Shopify ${anEuro(sh.ore[h] || 0)}<br>Da inizio giornata: ROAS sugli incassi ${fRoas(roas(incCum, spesaCum))}` };
+  });
+
+  return `<section id="adv-oggi" class="glass-card an-card an-span-2 adv-oggi">${testa}
+    ${d.errori?.length ? `<div class="an-avvisi">${d.errori.map(escapeHtml).join('<br>')}</div>` : ''}
+    <div class="an-kpis adv-oggi-kpis">
+      ${rpKpi('ROAS Meta oggi', fRoas(rMeta), '', `${anEuro(t.valore)} di acquisti su ${anEuro(t.spesa, 2)} spesi`, true)}
+      ${rpKpi('ROAS sugli incassi', fRoas(rShop), '', `tutti gli ordini Shopify di oggi: ${anNum(sh.ordini)} · ${anEuro(sh.incasso)}`)}
+      ${rpKpi('ROAS ordini da ADV', fRoas(rAdv), '', `${anNum(sh.ordini_adv)} ordini col link di una campagna · ${anEuro(sh.incasso_adv)}`)}
+      ${rpKpi('Spesa oggi', anEuro(t.spesa, 2), '', `${anNum(t.acquisti)} ${t.acquisti === 1 ? 'acquisto' : 'acquisti'} Meta · ${t.acquisti ? `${anEuro(t.spesa / t.acquisti, 2)} ad acquisto` : 'nessun acquisto'} · ${anNum(t.clic)} clic`)}
+    </div>
+    ${ore.some(o => o.v) ? `<p class="adv-oggi-nota">Spesa ora per ora (passa sopra una colonna)</p>${rpColonne(ore, oraAdesso, v => anEuro(v, 2), 110)}` : ''}
+    ${d.campagne.length ? `<div class="an-tabella-wrap"><table class="an-tabella rp-tabella">
+      <thead><tr><th>Campagna</th><th>Budget al giorno</th><th>Spesa oggi</th><th>Acquisti</th><th>Valore</th><th>ROAS</th><th>Ordini Shopify</th></tr></thead>
+      <tbody>${d.campagne.map(c => { const x = roas(c.valore, c.spesa); return `<tr>
+        <td class="rp-nome">${escapeHtml(c.nome || c.id)}</td>
+        <td>${c.budget_giorno ? `${anEuro(c.budget_giorno)} · ${anPct(c.spesa, c.budget_giorno, 0)} usato` : '—'}</td>
+        <td>${anEuro(c.spesa, 2)}</td><td>${anNum(c.acquisti)}</td><td>${anEuro(c.valore)}</td>
+        <td><span class="an-delta ${roasCls(x)}">${fRoas(x)}</span></td>
+        <td>${c.ordini_shopify ? `${anNum(c.ordini_shopify)} · ${anEuro(c.incasso_shopify)}` : '—'}</td></tr>`; }).join('')}</tbody>
+    </table></div>` : '<div class="empty-list">Oggi nessuna spesa sulle campagne.</div>'}
+    <p class="adv-oggi-nota">Meta dà spesa e acquisti con un po' di ritardo (le ore anche di qualche ora) e li assesta nei giorni dopo; gli ordini Shopify arrivano ogni 5 minuti.</p>
+  </section>`;
+}
+
 function advScegli(negozio, giorni) { Adv.giorni[negozio] = giorni; renderAnalisiPage(); }
 
 async function advAggiorna(negozio) {
@@ -413,10 +502,12 @@ function renderAdv(negozio) {
   const piatt = d.pubblico.filter(x => x.tipo === 'piattaforma').sort((a, b) => b.spesa - a.spesa).slice(0, 8);
   const STATI = { ACTIVE: 'Attiva', PAUSED: 'In pausa', CAMPAIGN_PAUSED: 'In pausa', ARCHIVED: 'Archiviata', DELETED: 'Eliminata', WITH_ISSUES: 'Con problemi', IN_PROCESS: 'In revisione' };
   const roasCls = (x) => x == null ? '' : x >= 3 ? 'is-buono' : x < 1.5 ? 'is-male' : 'is-pari';
+  setTimeout(() => advOggiAvvia(negozio.id), 0);
 
   return `
   <div class="an-page rp-page" style="--an-c:${colore}">
     ${testa}
+    ${advOggiHtml(negozio.id)}
     <div class="an-periodo">
       <span>${d.account.map(a => escapeHtml(a.nome)).join(', ')}</span>
       <span>${ultimo ? `Letto da Meta ${new Date(ultimo).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Non ancora letto da Meta'} · si aggiorna ogni ora</span>
