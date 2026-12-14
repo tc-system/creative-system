@@ -15,6 +15,10 @@
 // Secret: META_ADS_TOKEN, token di un utente di sistema del Business Manager col permesso ads_read
 // e gli account pubblicitari assegnati.
 // Chi la può chiamare: il cron del database (x-sync-key) oppure un admin collegato.
+//
+// ROAS di oggi in tempo reale (richiesta utente 2026-12-14): body { oggi: '<negozio>' } legge al momento da Meta
+// spesa, acquisti e valore di oggi per campagna e ora per ora, senza salvare niente, e li mette accanto agli
+// ordini Shopify di oggi (sincronizzati ogni 5 minuti). La può chiamare chi ha la gestione economica.
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
@@ -50,8 +54,13 @@ async function graph(path: string, params: Record<string, string>, token: string
   const out: Row[] = [];
   let url: string | null = `${GRAPH}/${path}?${new URLSearchParams({ ...params, access_token: token })}`;
   for (let i = 0; url && i < 50; i++) {
-    const r = await fetch(url);
-    const j = await r.json().catch(() => ({}));
+    let r = await fetch(url);
+    let j = await r.json().catch(() => ({}));
+    // Meta a volte risponde «Service temporarily unavailable» (errore passeggero): un secondo tentativo
+    if ((j.error?.is_transient || j.error?.code === 2 || r.status >= 500) && !(j.data)) {
+      await new Promise(res => setTimeout(res, 1500));
+      r = await fetch(url); j = await r.json().catch(() => ({}));
+    }
     if (!r.ok || j.error) throw new Error(j.error?.message || `Meta ${r.status}`);
     out.push(...(j.data || []));
     url = j.paging?.next || null;
@@ -129,11 +138,81 @@ async function account(db: SupabaseClient, a: Row, token: string) {
   return { account: a.nome, da, campagne: camp.length, righe: righe.length, pubblico: pubblico.length };
 }
 
+// Oggi, al momento: Meta (campagne e ore) + ordini Shopify del giorno
+async function oggi(db: SupabaseClient, negozio: string, token: string) {
+  const g = giornoRoma(new Date());
+  const { data: conti } = await db.from('meta_ads_account').select('id, nome').eq('negozio', negozio);
+  const campagne = new Map<string, Row>();
+  const ore = new Map<number, Row>();
+  const errori: string[] = [];
+  for (const a of conti || []) {
+    try {
+      const rr = await graph(`${a.id}/insights`, {
+        // per inserzione (a livello di campagna Meta a volte risponde «Service temporarily unavailable»)
+        level: 'ad', time_range: JSON.stringify({ since: g, until: g }), limit: '500',
+        fields: 'campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,action_values',
+      }, token);
+      for (const r of rr) {
+        const c = campagne.get(r.campaign_id) || { id: r.campaign_id, nome: r.campaign_name, spesa: 0, impressioni: 0, clic: 0, acquisti: 0, valore: 0 };
+        c.spesa += Number(r.spend) || 0; c.impressioni += Number(r.impressions) || 0; c.clic += Number(r.inline_link_clicks) || 0;
+        c.acquisti += azione(r.actions, ACQUISTI); c.valore += azione(r.action_values, ACQUISTI);
+        campagne.set(r.campaign_id, c);
+      }
+    } catch (e) { errori.push(`${a.nome}: ${e instanceof Error ? e.message : String(e)}`); continue; }
+    try {
+      const hh = await graph(`${a.id}/insights`, {
+        level: 'account', time_range: JSON.stringify({ since: g, until: g }), breakdowns: 'hourly_stats_aggregated_by_advertiser_time_zone', limit: '50',
+        fields: 'spend,actions,action_values',
+      }, token);
+      for (const r of hh) {
+        const ora = parseInt(String(r.hourly_stats_aggregated_by_advertiser_time_zone || '').slice(0, 2), 10);
+        if (Number.isNaN(ora)) continue;
+        const o = ore.get(ora) || { ora, spesa: 0, acquisti: 0, valore: 0 };
+        o.spesa += Number(r.spend) || 0; o.acquisti += azione(r.actions, ACQUISTI); o.valore += azione(r.action_values, ACQUISTI);
+        ore.set(ora, o);
+      }
+    } catch { /* le ore sono un di più */ }
+  }
+  const lista = [...campagne.values()].filter(c => c.spesa > 0 || c.acquisti > 0).sort((a, b) => b.spesa - a.spesa);
+  const tot = lista.reduce((t, c) => ({ spesa: t.spesa + c.spesa, impressioni: t.impressioni + c.impressioni, clic: t.clic + c.clic, acquisti: t.acquisti + c.acquisti, valore: t.valore + c.valore }),
+    { spesa: 0, impressioni: 0, clic: 0, acquisti: 0, valore: 0 });
+
+  // Ordini Shopify di oggi (giorno di Roma); quelli col link di una campagna Meta (utm_campaign = ID) a parte
+  const { data: ordini } = await db.from('shopify_orders').select('creato_at, totale, provenienza')
+    .eq('store_id', negozio).is('annullato_at', null).gte('creato_at', new Date(Date.now() - 30 * 3_600_000).toISOString());
+  const shop = { ordini: 0, incasso: 0, ordini_adv: 0, incasso_adv: 0, ore: Array(24).fill(0) as number[] };
+  for (const o of ordini || []) {
+    const d = new Date(o.creato_at);
+    if (giornoRoma(d) !== g) continue;
+    const tot = Number(o.totale) || 0;
+    shop.ordini++; shop.incasso += tot;
+    const ora = Number(d.toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }));
+    if (ora >= 0 && ora < 24) shop.ore[ora] += tot;
+    const camp = o.provenienza?.ultimo?.utm?.campaign || o.provenienza?.primo?.utm?.campaign;
+    if (camp && /^\d{6,}$/.test(String(camp))) {
+      shop.ordini_adv++; shop.incasso_adv += tot;
+      const c = campagne.get(String(camp));
+      if (c) { c.ordini_shopify = (c.ordini_shopify || 0) + 1; c.incasso_shopify = (c.incasso_shopify || 0) + tot; }
+    }
+  }
+  const { data: stati } = lista.length
+    ? await db.from('meta_ads_campagne').select('id, stato, budget_giorno').in('id', lista.map(c => c.id)) : { data: [] };
+  const statoDi = new Map((stati || []).map(s => [s.id, s]));
+  for (const c of lista) { c.stato = statoDi.get(c.id)?.stato || null; c.budget_giorno = statoDi.get(c.id)?.budget_giorno ?? null; }
+
+  return {
+    success: true, giorno: g, letto_at: new Date().toISOString(), account: (conti || []).length, errori,
+    totale: tot, campagne: lista, ore: [...ore.values()].sort((a, b) => a.ora - b.ora), shopify: shop,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return fail('Metodo non consentito', 405);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
 
+  const body: Row = await req.json().catch(() => ({}));
+  const negozioOggi = typeof body.oggi === 'string' && body.oggi ? body.oggi : null;
   const syncKey = Deno.env.get('SHOPIFY_SYNC_KEY');
   const fromCron = !!syncKey && req.headers.get('x-sync-key') === syncKey;
   if (!fromCron) {
@@ -141,12 +220,25 @@ Deno.serve(async (req) => {
     if (!jwt) return fail('Non autorizzato', 401);
     const { data: caller } = await db.auth.getUser(jwt);
     if (!caller?.user) return fail('Non autorizzato', 401);
-    const { data: me } = await db.from('app_users').select('is_admin').eq('auth_id', caller.user.id).maybeSingle();
-    if (!me?.is_admin) return fail('Solo gli admin', 403);
+    if (negozioOggi) {
+      // Basta la gestione economica (la stessa della scheda ADV)
+      const utente = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+        global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data: ok } = await utente.rpc('app_can_view_economics');
+      if (!ok) return fail('Serve la gestione economica', 403);
+    } else {
+      const { data: me } = await db.from('app_users').select('is_admin').eq('auth_id', caller.user.id).maybeSingle();
+      if (!me?.is_admin) return fail('Solo gli admin', 403);
+    }
   }
 
   const token = Deno.env.get('META_ADS_TOKEN');
   if (!token) return fail('Manca il token META_ADS_TOKEN (utente di sistema Meta con ads_read)');
+  if (negozioOggi) {
+    try { return reply(await oggi(db, negozioOggi, token)); }
+    catch (e) { return fail(`Meta: ${e instanceof Error ? e.message : String(e)}`, 502); }
+  }
 
   // Account visibili al token
   let lista: Row[];

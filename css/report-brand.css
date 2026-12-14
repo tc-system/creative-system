@@ -108,3 +108,11 @@
   .rp-consigli { grid-template-columns: 1fr; }
   .rp-col span { font-size: 9px; }
 }
+
+/* ADV · oggi in tempo reale */
+.adv-oggi .an-card-head h3 { display: flex; align-items: center; gap: 8px; }
+.adv-live { width: 9px; height: 9px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 0 rgba(229, 72, 77, .5); animation: adv-live 1.8s ease-out infinite; }
+@keyframes adv-live { 0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, .5); } 100% { box-shadow: 0 0 0 9px rgba(229, 72, 77, 0); } }
+@media (prefers-reduced-motion: reduce) { .adv-live { animation: none; } }
+.adv-oggi-kpis { margin: 4px 0 14px; }
+.adv-oggi-nota { margin: 10px 0 6px; font-size: .78rem; color: var(--text-muted); }
