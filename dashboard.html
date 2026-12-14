@@ -91,7 +91,9 @@
       </section>
 
       <section class="view" id="view-cassa" data-view="cassa" hidden>
+        <div id="cassa-schede"></div>
         <div id="economic-root"></div>
+        <div id="corrispettivi-root" hidden></div>
       </section>
 
       <section class="view" id="view-scorte" data-view="scorte" hidden>
@@ -101,9 +103,6 @@
         <div id="fornitori-page-root"></div>
       </section>
 
-      <section class="view" id="view-corrispettivi" data-view="corrispettivi" hidden>
-        <div id="corrispettivi-root"></div>
-      </section>
 
       <section class="view" id="view-impostazioni" data-view="impostazioni" hidden>
         <div id="settings-root"></div>
@@ -160,7 +159,7 @@
   <script src="js/clienti.js?v=3"></script>
   <script src="js/prodotti.js?v=3"></script>
   <script src="js/fatturazione.js?v=1"></script>
-  <script src="js/cassa.js?v=3"></script>
+  <script src="js/cassa.js?v=4"></script>
   <script src="js/corrispettivi.js?v=5"></script>
   <script src="js/messaggi.js?v=6"></script>
   <script src="js/assistente.js?v=5"></script>
@@ -191,7 +190,7 @@
   <script src="js/file-mattino.js?v=16"></script>
   <script src="js/scheda-ordine.js?v=6"></script>
   <script src="js/ddt.js?v=2"></script>
-  <script src="js/nav.js?v=34"></script>
+  <script src="js/nav.js?v=35"></script>
   <script>
     Theme.init();
     TCFactory.onUpdate(() => { if (TCAuth.isLoggedIn()) renderApp(); });

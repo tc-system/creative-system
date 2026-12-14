@@ -10,21 +10,21 @@
 // una sezione nuova va aggiunta qui, mai mostrata fuori da questa lista.
 // ─────────────────────────────────────────────
 
+// Ordine chiesto da Riccardo il 2026-12-14; Corrispettivi è una scheda dentro Cassa
 const NAV_ITEMS = [
   // Solo admin: non compare agli altri e non è tra le schede da dare negli account
   { id: 'controllo',    label: 'Centro di controllo', subtitle: 'Cervello, collegamenti, automazioni e team', icon: () => Icons.zap(19), allowed: () => TCAuth.isAdmin(), soloAdmin: true },
   { id: 'file',         label: 'Stampe del giorno', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
+  { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
   { id: 'comunicazione', label: 'Brand', subtitle: 'Mail, social, WhatsApp, Shopify e spedizioni di ogni brand', icon: () => Icons.messageCircle(19) },
   { id: 'analisi',      label: 'Analisi',       subtitle: 'Analytics, report e ADV dei negozi', icon: () => Icons.grafico(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
-  { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
   { id: 'scorte',       label: 'Scorte',        subtitle: 'Materiali di stampa, calzini e stampe pronte, con i DDT', icon: () => Icons.pacco(19) },
-  { id: 'fornitori',    label: 'Fornitori',     subtitle: 'Anagrafica, dati societari e spese dai DDT', icon: () => Icons.truck(19) },
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
+  { id: 'fornitori',    label: 'Fornitori',     subtitle: 'Anagrafica, dati societari e spese dai DDT', icon: () => Icons.truck(19) },
   { id: 'clienti',      label: 'Clienti',       subtitle: 'Anagrafica clienti',            icon: () => Icons.users(19) },
   { id: 'contenuti',    label: 'Content Studio', subtitle: 'Brand kit e contenuti social dei brand', icon: () => Icons.magic(19) },
   { id: 'planner',      label: 'Planner',       subtitle: 'Calendario aziendale',          icon: () => Icons.calendarDays(19) },
-  { id: 'cassa',        label: 'Cassa',         subtitle: 'Incassi e pagamenti',           icon: () => Icons.wallet(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
-  { id: 'corrispettivi', label: 'Corrispettivi', subtitle: 'Incassi giornalieri e totale del mese per brand', icon: () => Icons.receipt(19), allowed: () => TCAuth.canViewCorrispettivi(), note: 'Serve anche la gestione economica o il permesso Corrispettivi' },
+  { id: 'cassa',        label: 'Cassa',         subtitle: 'Incassi, pagamenti e corrispettivi', icon: () => Icons.wallet(19), allowed: () => TCAuth.canViewEconomics() || TCAuth.canViewCorrispettivi(), note: 'Serve anche la gestione economica o il permesso Corrispettivi' },
   { id: 'impostazioni', label: 'Impostazioni',  subtitle: 'Preferenze, priorità, tag e staff', icon: () => Icons.settings(19) },
 ];
 
@@ -43,7 +43,8 @@ const ALL_SECTIONS = () => [...NAV_ITEMS, ...NAV_FOOTER_ITEMS];
 // Interne ed Esterne (tolte il 2026-12-13): tutto in Ordini; #/dtf/interno e #/dtf/terzi → Ordini → DTF-FILE
 const vecchiaDtf = (p) => { if (['interno', 'terzi'].includes(p)) { DtfFile.parte = p === 'interno' ? 'coda' : 'terzi'; AppState.view = 'dtffile'; } return null; };
 const NAV_ALIASES = { dtf: ['ordini', vecchiaDtf], esterne: ['ordini', null], staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],
-  tasks: ['comunicazione', (p) => /^task\//.test(p || '') ? p : null] };
+  tasks: ['comunicazione', (p) => /^task\//.test(p || '') ? p : null],
+  corrispettivi: ['cassa', () => 'corrispettivi'] };   // Corrispettivi dentro Cassa dal 2026-12-14
 
 // Navbar ridotta a sole icone (solo computer); la scelta resta salvata nel browser
 const SidebarCollapse = {
@@ -86,7 +87,9 @@ const Nav = {
 
   isAllowed(id) {
     const item = this._item(id);
-    return !!item && TCAuth.canSeeSection(id) && (!item.allowed || item.allowed());
+    // Cassa: anche chi aveva solo la scheda Corrispettivi (ora è dentro Cassa)
+    const scheda = TCAuth.canSeeSection(id) || (id === 'cassa' && TCAuth.canSeeSection('corrispettivi'));
+    return !!item && scheda && (!item.allowed || item.allowed());
   },
 
   // Prima scheda consentita: Ordini, o la prima della navbar se l'account non la vede
@@ -140,8 +143,7 @@ function renderCurrentView() {
     case 'planner':      renderCalendarSection(); break;
     case 'prodotti':     renderProductsPage(); break;
     case 'clienti':      renderClientsPage(); break;
-    case 'cassa':        renderCassaPage(); break;
-    case 'corrispettivi': renderCorrispettiviPage(); break;
+    case 'cassa':        openCassaPage(); break;
     case 'scorte':       renderScortePage(); break;
     case 'fornitori':    renderFornitoriPage(); break;
     case 'impostazioni': renderSettingsPage(); break;
