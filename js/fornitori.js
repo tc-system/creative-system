@@ -77,7 +77,7 @@ function renderFornitoriPage() {
           }).join('')}
         </div>
         <div class="dff-barra">
-          ${arrivi.map(a => `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${a.id}')" title="DDT letto, da controllare e confermare">${Icons.package(16)}<span><b>Da confermare</b> ${escapeHtml(a.fornitore || 'DDT')}</span></button>`).join('')}
+          ${DtfAcq.arriviHtml()}
           <button type="button" class="btn btn-primary dff-ddt-btn" onclick="DtfAcq.apri()">${Icons.paperclip(15)} Carica DDT</button>
         </div>
       </div>

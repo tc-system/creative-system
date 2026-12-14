@@ -23,7 +23,15 @@ const DtfAcq = {
   SOCIETA: ['ragione_sociale', 'piva', 'codice_fiscale', 'indirizzo', 'cap', 'citta', 'provincia', 'nazione', 'pec', 'sdi', 'iban'],
   repRiga(r, a) { return this.mat(r.materiale)?.reparto || r.reparto || (['dtf', 'sub', 'gf', 'abb', 'altro'].includes(a?.reparto) ? a.reparto : 'dtf'); },
   confermati() { return (this.lista || []).filter(a => a.stato !== 'da_confermare'); },
-  arrivi() { return (this.lista || []).filter(a => a.stato === 'da_confermare'); },
+  arrivi() { return (this.lista || []).filter(a => a.stato === 'da_confermare').sort((a, b) => String(a.creato).localeCompare(String(b.creato))); },
+  // DDT da confermare: uno per tasto se sono pochi, altrimenti un tasto solo che apre il primo (caricamento a lotti)
+  arriviHtml() {
+    const arrivi = this.arrivi();
+    if (arrivi.length > 2) return `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${arrivi[0].id}')" title="DDT letti, da controllare e confermare uno dopo l'altro">
+      ${Icons.package(16)}<span><b>Da confermare</b> ${arrivi.length} DDT</span></button>`;
+    return arrivi.map(a => `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${a.id}')" title="DDT letto, da controllare e confermare">
+      ${Icons.package(16)}<span><b>Da confermare</b> ${escapeHtml(a.fornitore || 'DDT')}${a.numero ? ` n. ${escapeHtml(a.numero)}` : ''}</span></button>`).join('');
+  },
   // Righe della sezione aperta e DDT che ne hanno
   righeMie(a) { return (a.righe || []).filter(r => this.repRiga(r, a) === DtfFile.reparto); },
   mie() { return this.confermati().filter(a => this.righeMie(a).length); },
@@ -151,10 +159,8 @@ const DtfAcq = {
   // ── Barra in alto in Scorte: arrivi da confermare, Consigli, Carica DDT ──
   barra() {
     if (!this.lista && Date.now() - this.at > 60000) setTimeout(() => this.carica());
-    const arrivi = this.arrivi();
     return `<div class="dff-barra">
-      ${arrivi.map(a => `<button type="button" class="dff-arrivo" onclick="DtfAcq.apriArrivo('${a.id}')" title="DDT letto, da controllare e confermare">
-        ${Icons.package(16)}<span><b>Da confermare</b> ${escapeHtml(a.fornitore || 'DDT')}${a.numero ? ` n. ${escapeHtml(a.numero)}` : ''}</span></button>`).join('')}
+      ${this.arriviHtml()}
       ${this.lista ? this._riscontroHtml() : ''}
       <button type="button" class="of-ai-btn dff-consigli-btn" onclick="DtfAcq.apriConsigli()" title="Cosa ordinare e quando, per risparmiare e non restare senza"><span class="of-ai-stella" aria-hidden="true">✦</span> Consigli</button>
       <button type="button" class="btn btn-primary dff-ddt-btn" onclick="DtfAcq.apri()">${Icons.paperclip(15)} Carica DDT</button>
@@ -256,7 +262,7 @@ const DtfAcq = {
     return `${base}/ddt.html?t=${token}`;
   },
   async apri() {
-    this.bozza = null; this.caricando = null;
+    this.bozza = null; this.caricando = null; this.lotto = null;
     const el = document.getElementById('dtf-ddt-modal');
     el.classList.add('active');
     el.onclick = (e) => { if (e.target === el && !this.caricando) closeModal('dtf-ddt-modal'); };
@@ -292,6 +298,7 @@ const DtfAcq = {
     if (!el) return;
     let corpo;
     if (this.bozza) corpo = this._form();
+    else if (this.lotto) corpo = this._lottoHtml();
     else if (this.caricando && !this.caricando.errore) corpo = `<div class="empty-list">Sto leggendo ${escapeHtml(this.caricando.nomi)}…<br>Poi ti mostro cosa è arrivato da controllare.</div>`;
     else {
       const qr = this.qr;
@@ -301,7 +308,12 @@ const DtfAcq = {
           <label class="dff-ddt-drop" ondragover="event.preventDefault();this.classList.add('is-sopra')" ondragleave="this.classList.remove('is-sopra')"
             ondrop="event.preventDefault();this.classList.remove('is-sopra');DtfAcq.leggi(event.dataTransfer.files)">
             <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden onchange="DtfAcq.leggi(this.files)">
-            ${Icons.paperclip(26)}<strong>Scegli o trascina il DDT</strong><span>PDF o foto, anche più pagine</span>
+            ${Icons.paperclip(26)}<strong>Scegli o trascina il DDT</strong><span>Un DDT: PDF o foto, anche più pagine</span>
+          </label>
+          <label class="dff-ddt-drop is-lotto" ondragover="event.preventDefault();this.classList.add('is-sopra')" ondragleave="this.classList.remove('is-sopra')"
+            ondrop="event.preventDefault();this.classList.remove('is-sopra');DtfAcq.leggiTanti(event.dataTransfer.files)">
+            <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden onchange="DtfAcq.leggiTanti(this.files)">
+            ${Icons.package(26)}<strong>Più DDT insieme</strong><span>Un file = un DDT. Ognuno con la sua data (quella scritta sul DDT); i DDT vecchi non cambiano le scorte di oggi</span>
           </label>
           <div class="dff-ddt-qr">
             ${qr?.errore ? '<span>QR non disponibile: riprova</span>' : qr?.pronto ? `<div class="dff-qr-img">${this._qrSvg(this.urlTelefono(qr.token))}</div>` : '<div class="dff-qr-img is-vuoto"></div>'}
@@ -349,14 +361,65 @@ const DtfAcq = {
     }
   },
 
+  // ── Più DDT insieme: un file = un DDT, letti tre alla volta; poi si confermano uno dopo l'altro ──
+  async leggiTanti(lista) {
+    const files = [...(lista || [])].filter(Boolean);
+    if (!files.length) return;
+    const tipo = (f) => f.type === 'image/jpg' ? 'image/jpeg' : f.type;
+    const scartati = files.filter(f => !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(tipo(f)) || f.size > 15 * 1024 * 1024);
+    const buoni = files.filter(f => !scartati.includes(f));
+    this._chiudiQr();
+    this.lotto = { tot: buoni.length, fatti: 0, errori: scartati.map(f => ({ nome: f.name, msg: 'non è un PDF o una foto, o supera 15 MB' })), finito: false };
+    this._modal();
+    const leggiUno = async (f) => {
+      try {
+        const data = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(f); });
+        const { data: res, error } = await supabaseClient.functions.invoke('dtf-ddt', { body: { files: [{ tipo: tipo(f), data, nome: f.name }] } });
+        let msg = res?.error;
+        if (error && !msg) { try { msg = (await error.context?.json?.())?.error; } catch { /* niente */ } }
+        if (error || !res?.success) throw new Error(msg || error?.message || 'lettura non riuscita');
+      } catch (e) {
+        console.error('[ddt lotto]', f.name, e);
+        this.lotto.errori.push({ nome: f.name, msg: e.message });
+        if (/limite di spesa/i.test(e.message)) this.lotto.fermo = e.message;
+      }
+      this.lotto.fatti++;
+      if (document.getElementById('dtf-ddt-modal')?.classList.contains('active') && !this.bozza) this._modal();
+    };
+    const coda = [...buoni];
+    await Promise.all(Array.from({ length: Math.min(3, coda.length) }, async () => {
+      while (coda.length && !this.lotto.fermo) await leggiUno(coda.shift());
+    }));
+    this.lotto.finito = true;
+    await this.carica();
+    if (!this.bozza) this._modal();
+  },
+  _lottoHtml() {
+    const l = this.lotto, letti = l.fatti - l.errori.filter(e => !/supera 15 MB|non è un PDF/.test(e.msg)).length;
+    const n = this.arrivi().length;
+    return `
+      <div class="dff-lotto">
+        <strong>${l.finito ? 'Lettura finita' : `Sto leggendo i DDT: ${l.fatti} di ${l.tot}`}</strong>
+        <div class="dff-lotto-barra"><i style="width:${l.tot ? Math.round(l.fatti / l.tot * 100) : 100}%"></i></div>
+        <span>${letti} ${letti === 1 ? 'letto' : 'letti'}${l.errori.length ? ` · ${l.errori.length} non ${l.errori.length === 1 ? 'riuscito' : 'riusciti'}` : ''}. Ogni DDT prende la data scritta sopra.</span>
+        ${l.fermo ? `<p class="dff-consiglio is-rosso">${escapeHtml(l.fermo)}: gli altri non li ho letti.</p>` : ''}
+        ${l.errori.length ? `<ul class="dff-lotto-errori">${l.errori.map(e => `<li><b>${escapeHtml(e.nome)}</b>: ${escapeHtml(e.msg)}</li>`).join('')}</ul>` : ''}
+        ${l.finito && n ? `<p>Ora controllali: confermato uno, si apre il successivo.</p>
+          <div class="modal-footer"><button type="button" class="btn btn-secondary" onclick="closeModal('dtf-ddt-modal')">Più tardi</button>
+          <button type="button" class="btn btn-primary" onclick="DtfAcq.lotto=null;DtfAcq.apriArrivo('${this.arrivi()[0].id}')">Controlla i ${n} DDT</button></div>` : ''}
+        ${l.finito ? '' : '<p class="dff-nota">Puoi lasciare aperta questa finestra: la lettura va avanti da sola. Se la chiudi, i DDT già inviati restano da confermare.</p>'}
+      </div>`;
+  },
+
   // ── Arrivo da confermare (modulo) ──
   async apriArrivo(id, gia = null) {
     const a = gia || (this.lista || []).find(x => x.id === id);
     if (!a) { showToast('DDT non trovato', 'error'); return; }
     this._chiudiQr();
     if (!this.fornitori) await this.caricaFornitori();
-    this.bozza = { id: a.id, allegati: a.allegati || [], ddt: {
-      fornitore: a.fornitore || '', numero: a.numero || '', data: a.data || localISODate(new Date()),
+    const dataDdt = a.fornitore_info?.data_mancante ? '' : (a.data || '');
+    this.bozza = { id: a.id, allegati: a.allegati || [], scorte: this.recente(dataDdt), scorteToccate: false, ddt: {
+      fornitore: a.fornitore || '', numero: a.numero || '', data: dataDdt,
       righe: (a.righe || []).map(r => ({ materiale: r.materiale || '', reparto: this.repRiga(r, a), descrizione: r.descrizione || '', quantita: r.quantita, prezzo: r.prezzo, totale: r.totale })),
       spedizione: a.spedizione, totale: a.totale, info: a.fornitore_info || {} } };
     const el = document.getElementById('dtf-ddt-modal');
@@ -365,8 +428,14 @@ const DtfAcq = {
     this._modal();
   },
 
+  // DDT degli ultimi 21 giorni: la merce è appena arrivata e va nelle scorte; quelli più vecchi solo nello storico
+  recente(data) { return !!data && (Date.now() - new Date(`${data}T12:00:00`).getTime()) / 86400000 <= 21; },
   campo(k, v, i) {
     const d = this.bozza?.ddt; if (!d) return;
+    if (k === 'data' && i == null && !this.bozza.scorteToccate) {
+      this.bozza.scorte = this.recente(v);
+      const c = document.getElementById('ddt-scorte'); if (c) c.checked = this.bozza.scorte;
+    }
     if (i == null) {
       d[k] = ['spedizione', 'totale'].includes(k) ? this.num(v) : v;
       if (k === 'fornitore') { const s = document.getElementById('ddt-forn-nuovo'); if (s) s.innerHTML = this._fornNuovo(); }
@@ -417,7 +486,7 @@ const DtfAcq = {
           <datalist id="ddt-fornitori">${(this.fornitori || []).map(f => `<option value="${escapeHtml(f.nome)}">`).join('')}</datalist>
           ${socTesto ? `<small class="ddt-societa">Letto sul DDT: ${escapeHtml(socTesto)}</small>` : ''}</label>
         <label><small>Numero DDT</small><input class="form-input" value="${escapeHtml(d.numero)}" oninput="DtfAcq.campo('numero', this.value)"></label>
-        <label><small>Data</small><input class="form-input" type="date" value="${d.data}" oninput="DtfAcq.campo('data', this.value)"></label>
+        <label><small>Data del DDT${d.data ? '' : ' <b class="dtf-info is-rosso">da scrivere</b>'}</small><input class="form-input ${d.data ? '' : 'is-manca'}" type="date" value="${d.data}" oninput="DtfAcq.campo('data', this.value);this.classList.toggle('is-manca', !this.value)"></label>
       </div>
       <div class="dff-ddt-righe">
         <div class="dff-ddt-riga is-head"><span>Materiale e sezione</span><span>Descrizione sul DDT</span><span>Pezzi</span><span>€/pz</span><span>Totale riga</span><span></span><span></span></div>
@@ -437,11 +506,14 @@ const DtfAcq = {
         <label><small>Totale documento (IVA esclusa)</small><input class="form-input" inputmode="decimal" value="${v(d.totale)}" oninput="DtfAcq.campo('totale', this.value)"></label>
         <div class="dff-ddt-file"><small>File</small><div>${file.map((f, i) => `<button type="button" class="btn btn-secondary btn-sm" onclick="DtfAcq.apriFile('${this.bozza.id}', ${i})">${file.length > 1 ? `Pag. ${i + 1}` : 'Apri DDT'}</button>`).join('')}</div></div>
       </div>
+      <label class="dff-ddt-scorte"><input type="checkbox" id="ddt-scorte" ${this.bozza.scorte ? 'checked' : ''} onchange="DtfAcq.bozza.scorte=this.checked;DtfAcq.bozza.scorteToccate=true">
+        <span><b>Aggiungi i pezzi alle scorte di oggi</b> · sì per la merce appena arrivata; no per i DDT vecchi (restano nello storico, nelle spese e nei prezzi)</span></label>
+      ${this.arrivi().length > 1 ? `<p class="dff-nota">Altri ${this.arrivi().length - 1} DDT da confermare: confermato questo, si apre il successivo.</p>` : ''}
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary dff-scarta" onclick="DtfAcq.scarta()">Scarta DDT</button>
         <span style="flex:1"></span>
         <button type="button" class="btn btn-secondary" onclick="closeModal('dtf-ddt-modal')">Più tardi</button>
-        <button type="button" class="btn btn-primary" id="ddt-conferma" onclick="DtfAcq.conferma()">Carica nelle scorte</button>
+        <button type="button" class="btn btn-primary" id="ddt-conferma" onclick="DtfAcq.conferma()">Conferma DDT</button>
       </div>`;
   },
 
@@ -499,7 +571,9 @@ const DtfAcq = {
     const b = this.bozza, d = b?.ddt;
     if (!d || b.salvando) return;
     const righe = d.righe.filter(r => r.materiale || r.descrizione || r.quantita);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) { showToast('Scrivi la data del DDT', 'error'); return; }
     if (righe.some(r => r.materiale && !(Number(r.quantita) > 0))) { showToast('Scrivi i pezzi di ogni materiale', 'error'); return; }
+    const inScorta = !!b.scorte;
     b.salvando = true;
     const btn = document.getElementById('ddt-conferma'); if (btn) { btn.disabled = true; btn.textContent = 'Carico…'; }
     try {
@@ -526,11 +600,12 @@ const DtfAcq = {
       const sc = DtfFile.scorte(), prezzi = { ...(sc.prezzi || {}) }, aumenti = [], nuove = { ...sc };
       for (const r of righe) {
         if (!r.materiale) continue;
-        nuove[r.materiale] = (Number(nuove[r.materiale]) || 0) + Number(r.quantita);
+        if (inScorta) nuove[r.materiale] = (Number(nuove[r.materiale]) || 0) + Number(r.quantita);
         const pr = Number(r.prezzo) || (Number(r.totale) && Number(r.quantita) ? Number(r.totale) / Number(r.quantita) : 0);
         if (!(pr > 0)) continue;
         const vecchio = prezzi[r.materiale];
-        if (vecchio?.prezzo && pr > vecchio.prezzo * 1.005) aumenti.push({ materiale: r.materiale, prima: vecchio.prezzo, dopo: Math.round(pr * 100) / 100 });
+        // Aumento solo rispetto a un prezzo più vecchio di questo DDT (i DDT dello storico non segnalano aumenti)
+        if (vecchio?.prezzo && pr > vecchio.prezzo * 1.005 && String(d.data) >= String(vecchio.data || '')) aumenti.push({ materiale: r.materiale, prima: vecchio.prezzo, dopo: Math.round(pr * 100) / 100 });
         if (!vecchio || String(d.data) >= String(vecchio.data || '')) prezzi[r.materiale] = { prezzo: Math.round(pr * 100) / 100, data: d.data, fornitore: forn?.nome || d.fornitore };
       }
       const reparti = [...new Set(righe.map(r => r.reparto))];
@@ -546,7 +621,7 @@ const DtfAcq = {
       if (!ok?.length) throw new Error('questo DDT è già stato confermato');
       // Scorte e storico delle quantità
       await TCFactory.setSetting('dtf_materiali', { ...nuove, prezzi, aggiornato: new Date().toISOString() });
-      const log = righe.filter(r => r.materiale).map(r => ({ at: new Date().toISOString(), materiale: r.materiale, quantita: nuove[r.materiale], delta: Number(r.quantita),
+      const log = righe.filter(r => r.materiale && inScorta).map(r => ({ at: new Date().toISOString(), materiale: r.materiale, quantita: nuove[r.materiale], delta: Number(r.quantita),
         nota: `DDT ${d.numero || ''} ${forn?.nome || d.fornitore || ''}`.trim(), utente: TCAuth.getNickname() }));
       if (log.length) {
         const { error: e2 } = await supabaseClient.from('dtf_materiali_log').insert(log);
@@ -555,13 +630,16 @@ const DtfAcq = {
       this.bozza = null;
       closeModal('dtf-ddt-modal');
       const smistati = Object.entries(DtfFile.REPARTI).map(([rep, R]) => [R.nome, righe.filter(r => r.materiale && r.reparto === rep).reduce((t, r) => t + Number(r.quantita), 0)]).filter(x => x[1]);
-      const testo = `${smistati.length ? `Scorte caricate: ${smistati.map(([n, q]) => `${q} pz in ${n}`).join(', ')}` : 'DDT confermato'} · lettura giusta al ${risc.perc}%`;
+      const testo = !inScorta ? `DDT del ${this.data(d.data)} nello storico (scorte di oggi non cambiate) · lettura giusta al ${risc.perc}%` : `${smistati.length ? `Scorte caricate: ${smistati.map(([n, q]) => `${q} pz in ${n}`).join(', ')}` : 'DDT confermato'} · lettura giusta al ${risc.perc}%`;
       showToast(aumenti.length ? `${testo} · PREZZO AUMENTATO: ${aumenti.map(x => `${this.nomeMat(x.materiale)} +${Math.round((x.dopo / x.prima - 1) * 100)}%`).join(', ')}` : testo, aumenti.length ? 'error' : 'success');
       await this.carica();
+      // Caricamento a lotti: si apre da solo il DDT successivo da confermare
+      const prossimo = this.arrivi()[0];
+      if (prossimo) this.apriArrivo(prossimo.id);
     } catch (e) {
       console.error('[ddt conferma]', e);
       b.salvando = false;
-      if (btn) { btn.disabled = false; btn.textContent = 'Carica nelle scorte'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Conferma DDT'; }
       showToast(`Non caricato: ${e.message || 'riprova'}`, 'error');
     }
   },
