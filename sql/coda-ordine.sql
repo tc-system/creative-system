@@ -8,7 +8,7 @@
 --   • ritmo: ordini partiti per giorno lavorativo negli ultimi 5 giorni lavorativi (ora di partenza = tracking.at)
 --   • posizione: indietro (il suo giorno non è ancora iniziato), in_corso, quasi (quasi tutto il suo giorno è partito),
 --     saltato (il suo giorno è partito e si va avanti da più di mezza giornata di lavoro: c'è un problema vero)
---   • partenza_stimata: giorno lavorativo stimato col ritmo; dopo le 13:30 oggi non conta più (taglio 14:30)
+--   • partenza_stimata: giorno lavorativo stimato col ritmo, al massimo 5 giorni lavorativi; dopo le 13:30 oggi non conta più (taglio 14:30)
 --   • volume e sconti: ordini degli ultimi 7 giorni rispetto alla media delle 4 settimane prima, quota con sconto
 
 create or replace function tc_coda_ordine(p_ordine uuid)
@@ -47,8 +47,9 @@ begin
      and ((select min((t->>'at')::timestamptz) from jsonb_array_elements(s.tracking) t) at time zone 'Europe/Rome')::date >= v_da5;
   v_ritmo := round(v_partiti5 / 5.0, 1);
 
-  -- Partenza stimata: servono (davanti + 1) / ritmo giorni di lavoro, da oggi (o da domani dopo le 13:30)
-  v_giorni := greatest(1, ceil((v_davanti + 1) / greatest(v_ritmo, 1))::int);
+  -- Partenza stimata: servono (davanti + 1) / ritmo giorni di lavoro, da oggi (o da domani dopo le 13:30).
+  -- Mai oltre 5 giorni lavorativi (Riccardo 2026-12-14): nei periodi pieni si aumenta il personale e si accelera.
+  v_giorni := least(5, greatest(1, ceil((v_davanti + 1) / greatest(v_ritmo, 1))::int));
   v_dal := case when tc_giorno_lavorativo(v_oggi) and v_ora < time '13:30' then v_oggi else v_oggi + 1 end;
   v_part := v_dal; v_n := 0;
   loop
