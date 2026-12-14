@@ -1392,6 +1392,7 @@ li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem
 .ctrl-schede .lav-box-riga { flex: 1 1 auto; min-width: max-content; }
 .ctrl-schede .lav-box-nome { text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
 .ctrl-schede .lav-box-riga:not(:has(.lav-box-n)) { justify-content: center; }
+.lav-boxes-wrap.ctrl-schede .lav-box.lav-box-riga { min-height: 46px; padding-top: 6px; padding-bottom: 6px; }   /* più basse (2026-12-14) */
 .ctrl-schede-sotto { margin: 0 0 16px; }
 .ctrl-schede-sotto .lav-box.lav-box-riga { min-height: 48px; }
 .ctrl-schede-sotto .lav-box-riga .lav-box-n { font-size: 1.4rem; }
