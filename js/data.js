@@ -28,7 +28,7 @@ const NEGOZI_COLORI = {
   asteroidi:         '#14b8a6',   // verde acqua
   liveprinting:      '#8b5cf6',   // viola
 };
-const NEGOZI_ALIAS = { ciucciamiilcalzino: 'ciucciamilcalzino', asteroidistore: 'asteroidi', bienjugado: 'bienjugado' };
+const NEGOZI_ALIAS = { ciucciamiilcalzino: 'ciucciamilcalzino', ciucciami: 'ciucciamilcalzino', asteroidistore: 'asteroidi', bienjugado: 'bienjugado' };
 function coloreNegozio(idONome) {
   const k = String(idONome || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return NEGOZI_COLORI[NEGOZI_ALIAS[k] || k] || null;

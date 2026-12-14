@@ -227,9 +227,9 @@ function fmRenderGiorno(g) {
       ${fmBarraScelti(g.giorno)}
       ${comuni.length ? lista(comuni) : ''}${cartelle(altre)}
       ${scelto ? `
-        <div class="segmented fm-negozi" role="tablist" aria-label="Negozi">
-          ${negozi.map(n => `<button type="button" role="tab" aria-selected="${n === scelto}" class="${n === scelto ? 'active' : ''}"
-            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')">${escapeHtml(n.nome)}</button>`).join('')}
+        <div class="tag-sezioni fm-negozi" role="tablist" aria-label="Negozi">
+          ${negozi.map(n => `<button type="button" role="tab" aria-selected="${n === scelto}" class="tag-sezione ${n === scelto ? 'active' : ''}" style="--tag:${coloreNegozio(n.id) || '#64748b'};"
+            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')"><span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(n.nome)}</span><span class="tag-sezione-n">${n.file.length + n.gruppi.reduce((t, s) => t + s.file.length, 0)}</span></button>`).join('')}
         </div>
         <div class="fm-negozio" role="tabpanel">${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}</div>` : ''}
     </section>`;
