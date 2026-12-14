@@ -6,7 +6,7 @@
  * prodotti che vanno e che non vanno, da dove arrivano i clienti. Si sfogliano i giorni passati.
  * ADV: le campagne Meta del negozio (edge function meta-ads, ogni ora): spesa, acquisti, ROAS, pubblico.
  * Usa gli stili e i suggerimenti (data-tip) di Analytics (.an-page, js/analytics.js).
- *  #/comunicazione/<negozio>/report   #/comunicazione/<negozio>/adv   (solo chi ha la gestione economica)
+ *  #/analisi/<negozio>/report   #/analisi/<negozio>/adv   (solo chi ha la gestione economica)
  */
 
 const Report = { dati: {}, errore: {}, inCorso: {}, giorno: {}, rifai: {} };
@@ -22,7 +22,7 @@ const rpChiave = (negozio, giorno) => `${negozio}|${giorno || 'ultimo'}`;
 const rpGiornoLungo = (g) => new Date(`${g}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const rpGiornoBreve = (g) => new Date(`${g}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
 const rpRidisegna = (negozio, canale) => {
-  if (Nav.current === 'comunicazione' && Comun.canale === canale && Comun.negozio === negozio) renderComunicazionePage();
+  if (Nav.current === 'analisi' && Analisi.canale === canale && Analisi.negozio === negozio) renderAnalisiPage();
 };
 
 async function rpCarica(negozio, giorno = null) {
@@ -45,14 +45,14 @@ async function rpCarica(negozio, giorno = null) {
 
 function rpScegliGiorno(negozio, giorno) {
   Report.giorno[negozio] = giorno || null;
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 // Solo admin: rifà il report del giorno mostrato (o di ieri se non ce n'è ancora uno)
 async function rpRifai(negozio, giorno) {
   if (Report.rifai[negozio]) return;
   Report.rifai[negozio] = true;
-  renderComunicazionePage();
+  renderAnalisiPage();
   try {
     const { data, error } = await supabaseClient.functions.invoke('brand-report', { body: { negozio, ...(giorno ? { giorno } : {}) } });
     if (error) throw error;
@@ -65,7 +65,7 @@ async function rpRifai(negozio, giorno) {
   }
   Report.rifai[negozio] = false;
   for (const k of Object.keys(Report.dati)) if (k.startsWith(`${negozio}|`)) delete Report.dati[k];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 // ── Pezzi di pagina ──
@@ -333,12 +333,12 @@ async function advCarica(negozio, giorni) {
   rpRidisegna(negozio, 'adv');
 }
 
-function advScegli(negozio, giorni) { Adv.giorni[negozio] = giorni; renderComunicazionePage(); }
+function advScegli(negozio, giorni) { Adv.giorni[negozio] = giorni; renderAnalisiPage(); }
 
 async function advAggiorna(negozio) {
   if (Adv.aggiorna) return;
   Adv.aggiorna = true;
-  renderComunicazionePage();
+  renderAnalisiPage();
   try {
     const { data, error } = await supabaseClient.functions.invoke('meta-ads', { body: {} });
     if (error) throw error;
@@ -350,7 +350,7 @@ async function advAggiorna(negozio) {
   }
   Adv.aggiorna = false;
   for (const k of Object.keys(Adv.dati)) delete Adv.dati[k];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 async function advCollega(account, negozio) {

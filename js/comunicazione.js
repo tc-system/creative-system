@@ -53,9 +53,7 @@ const COM_CANALI = [
   { id: 'shopify',    label: 'Shopify',    admin: true },
   { id: 'spedizioni', label: 'Spedizioni', admin: true },
   { id: 'pratiche',   label: 'Resi e reclami' },
-  { id: 'analytics',  label: 'Analytics', economia: true, negozi: ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'] },
-  { id: 'report',     label: 'Report',    economia: true, negozi: ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'] },
-  { id: 'adv',        label: 'ADV',       economia: true, negozi: ['ciucciamilcalzino', 'bienjugado', 'boxfactorylab', 'asteroidi'] },
+  // Analytics, Report e ADV: dal 2026-12-14 nella sezione Analisi (js/analisi.js)
 ];
 // Canali che vede chi è collegato (Shopify e Spedizioni solo gli admin, come prima nel Centro di controllo)
 const comCanali = (negozio = Comun.negozio) => COM_CANALI.filter(c => (!c.admin || TCAuth.isAdmin()) && (!c.economia || TCAuth.canViewEconomics()) && (!c.negozi || c.negozi.includes(negozio)));
@@ -119,7 +117,6 @@ async function comCaricaConteggi() {
 // Stato di un canale per un negozio: { testo, n, colore, attivo }
 function comStato(negozio, canale) {
   if (canale.id === 'pratiche') return { testo: canale.label, n: Pratiche.aperte[negozio.id] || 0, attivo: true };
-  if (['analytics', 'report', 'adv'].includes(canale.id)) return { testo: canale.label, attivo: true };
   if (canale.id === 'dafare') { const n = Ctrl.loaded ? comDaFare(negozio.id).length : 0; return { testo: canale.label, n, attivo: true }; }
   if (canale.id === 'spedizioni' && negozio.esterne) return { testo: canale.label, attivo: true };
   if (comCanaleShop(canale.id)) return isNegozioShopify(negozio.id) ? { testo: canale.label, attivo: true } : { testo: 'Non è un negozio Shopify', attivo: false };
@@ -153,6 +150,8 @@ async function openComunicazionePage() {
   const [neg, can] = (Nav.param || '').split('/');
   // #/comunicazione/task/<id> (link delle mail e vecchi #/tasks/task/<id>): Da fare del negozio del task, col task aperto
   if (neg === 'task' && can) return comApriTask(decodeURIComponent(can));
+  // Analytics, Report e ADV ora stanno in Analisi
+  if (['analytics', 'report', 'adv'].includes(can) && Nav.isAllowed('analisi')) return Nav.go('analisi', `${neg}/${can}`);
   Comun.negozio = comNegozio(neg) ? neg : comOrdine()[0].id;
   Comun.canale = comCanali().some(c => c.id === can) ? can : 'mail';
   if (Comun.canale !== 'mail') comRestituisciMail();
@@ -194,7 +193,7 @@ function renderComNegozi() {
   if (!bar) return;
   bar.innerHTML = comOrdine().map(n => {
     // Notifiche del negozio: mail e conversazioni da leggere di tutti i canali
-    const tot = Comun.caricato ? comCanali(n.id).filter(c => !['dafare', 'pratiche', 'analytics', 'report', 'adv'].includes(c.id)).reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
+    const tot = Comun.caricato ? comCanali(n.id).filter(c => !['dafare', 'pratiche'].includes(c.id)).reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
     const nome = `${n.label}${tot ? `, ${tot} da leggere` : ''}`;
     return `
     <button type="button" class="glass-card com-negozio-btn ${n.id === Comun.negozio ? 'is-on' : ''}" role="tab" data-id="${n.id}"
@@ -249,9 +248,6 @@ function renderComBody() {
 
   if (canale.id === 'pratiche') return metti(renderPratiche(negozio));
 
-  if (canale.id === 'analytics') return metti(renderAnalytics(negozio));
-  if (canale.id === 'report') return metti(renderReport(negozio));
-  if (canale.id === 'adv') return metti(renderAdv(negozio));
 
   if (canale.id === 'mail') {
     if (!x.attivo) return metti(vuoto('Mail da configurare', `${escapeHtml(negozio.label)} non ha ancora una casella collegata.`));

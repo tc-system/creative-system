@@ -1,5 +1,5 @@
 /**
- * T&C Factory — Brand → Analytics: margine e contatti dei clienti
+ * T&C Factory — Analisi → Analytics: margine e contatti dei clienti
  *
  * Margine (sql/analytics-margini-contatti.sql, tc_brand_margini): per ogni ordine del periodo il ricavo senza IVA
  * meno i costi del margine degli ordini (come Centro di controllo → Costi vivi): prodotti, lavorazione, imballaggio,
@@ -39,7 +39,7 @@ async function anCaricaExtra(tipo, negozio, anno, mese) {
       ? 'Esegui lo script sql/analytics-margini-contatti.sql su Supabase.' : (e.message || String(e));
   }
   AnExtra.inCorso[chiave] = false;
-  if (Nav.current === 'comunicazione' && Comun.canale === 'analytics' && Comun.negozio === negozio) renderComunicazionePage();
+  if (Nav.current === 'analisi' && Analisi.canale === 'analytics' && Analisi.negozio === negozio) renderAnalisiPage();
 }
 
 function anExtra(tipo, negozio, d) {
@@ -126,7 +126,7 @@ function anTabellaGruppi(negozio, x) {
     <tbody>${righe.map(riga).join('')}</tbody>
   </table></div>
   <p class="an-nota">Margine a pezzo = prezzo medio senza IVA − costo − lavorazione (imballaggio, spedizione e commissioni sono dell'ordine, non del pezzo).
-  ${x.gruppi.length > 15 ? `<button type="button" class="an-link" onclick="AnExtra.tuttiGruppi['${chiaveTutti}'] = !AnExtra.tuttiGruppi['${chiaveTutti}']; renderComunicazionePage()">${AnExtra.tuttiGruppi[chiaveTutti] ? 'Mostra meno' : `Mostra tutti i ${x.gruppi.length}`}</button>` : ''}</p>`;
+  ${x.gruppi.length > 15 ? `<button type="button" class="an-link" onclick="AnExtra.tuttiGruppi['${chiaveTutti}'] = !AnExtra.tuttiGruppi['${chiaveTutti}']; renderAnalisiPage()">${AnExtra.tuttiGruppi[chiaveTutti] ? 'Mostra meno' : `Mostra tutti i ${x.gruppi.length}`}</button>` : ''}</p>`;
 }
 
 async function anSalvaCosto(negozio, input) {
@@ -141,12 +141,12 @@ async function anSalvaCosto(negozio, input) {
   input.classList.remove('is-errore', 'is-vuoto');
   // Il margine di tutti i periodi del negozio va ricalcolato
   for (const k of Object.keys(AnExtra.dati)) if (k.startsWith(`margini|${negozio}|`)) delete AnExtra.dati[k];
-  renderComunicazionePage();
+  renderAnalisiPage();
 }
 
 // Barre: ricavo senza IVA (chiaro) e margine (pieno) per mese o giorno, sullo stesso asse
 function anGrMargine(d, r, W, H) {
-  const x = AnExtra.dati[`margini|${anChiave(Comun.negozio, d.anno, d.mese)}`];
+  const x = AnExtra.dati[`margini|${anChiave(Analisi.negozio, d.anno, d.mese)}`];
   if (!x) return '';
   const S = r.serie, n = S.length;
   const per = new Map(x.unita.map(u => [u.unita, u]));
@@ -208,7 +208,7 @@ function anSezioneContatti(negozio, d, r) {
 
 // Barre impilate: conversazioni per argomento, mese per mese o giorno per giorno
 function anGrContatti(d, r, W, H) {
-  const x = AnExtra.dati[`contatti|${anChiave(Comun.negozio, d.anno, d.mese)}`];
+  const x = AnExtra.dati[`contatti|${anChiave(Analisi.negozio, d.anno, d.mese)}`];
   if (!x) return '';
   const S = r.serie, n = S.length;
   const top = x.categorie.slice(0, 5).map(c => c.categoria);

@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { id: 'controllo',    label: 'Centro di controllo', subtitle: 'Cervello, collegamenti, automazioni e team', icon: () => Icons.zap(19), allowed: () => TCAuth.isAdmin(), soloAdmin: true },
   { id: 'file',         label: 'Stampe del giorno', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
   { id: 'comunicazione', label: 'Brand', subtitle: 'Mail, social, WhatsApp, Shopify e spedizioni di ogni brand', icon: () => Icons.messageCircle(19) },
+  { id: 'analisi',      label: 'Analisi',       subtitle: 'Analytics, report e ADV dei negozi', icon: () => Icons.grafico(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
   { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
   { id: 'scorte',       label: 'Scorte',        subtitle: 'Materiali di stampa, calzini e stampe pronte, con i DDT', icon: () => Icons.pacco(19) },
   { id: 'fornitori',    label: 'Fornitori',     subtitle: 'Anagrafica, dati societari e spese dai DDT', icon: () => Icons.truck(19) },
@@ -148,6 +149,7 @@ function renderCurrentView() {
     case 'controllo':    openControlPage(); break;
     case 'mail':         comRestituisciMail(); openMailPage(); break;
     case 'comunicazione': openComunicazionePage(); break;
+    case 'analisi':      openAnalisiPage(); break;
     case 'contenuti':    openContenutiPage(); break;
     case 'file':         openFileMattinoPage(); break;
   }
