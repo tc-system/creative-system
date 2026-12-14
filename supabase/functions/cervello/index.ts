@@ -24,6 +24,7 @@ import { inviaDopoRistampa } from './ristampa.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
+import { gqlNegozio } from '../_shared/shopify-gql.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { correzioneGls, mandaCorrezioneGls, GLS_MAIL } from './gls-correzione.ts';
@@ -71,11 +72,12 @@ const SCELTE_SVINCOLO = ['nessuna', 'riconsegna', 'riconsegna_preavviso', 'altro
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'pratica', 'memoria'],
+  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'memoria'],
   properties: {
     azione: { type: 'string', enum: ['task', 'scarta'] },
     categoria: { type: 'string', enum: [...Object.keys(TIPI), 'spam_phishing', 'nessuna_azione'] },
     argomento: { type: 'string', enum: ARGOMENTI },
+    anticipo: { type: 'boolean' },
     ordine_non_trovato: { type: 'boolean' },
     conferma_ordine: { type: 'boolean' },
     modifica: { type: 'string', enum: ['indirizzo', 'articolo', 'altro', 'nessuna'] },
@@ -149,7 +151,7 @@ Campi:
 - dubbi: in italiano, solo i motivi per cui la bozza NON può partire così com'è; "" se non ce ne sono. È un dubbio solo se vale almeno uno di questi casi:
   1. non trovi l'ordine di cui parla: nessun ordine trovato, oppure più ordini "non verificato" e non si capisce quale è il suo. Prima di deciderlo guarda tutto: email, nome e cognome (anche nella firma o nell'indirizzo email), telefono, numero d'ordine, città e CAP scritti nella mail. Se c'è un solo ordine "non verificato" che corrisponde (stesso nome, o stesso telefono), non è un dubbio: rispondi con lo stato generale senza dati personali (vedi le regole sugli ordini non verificati). Se il mittente ha più ordini suoi e non dice quale, non è un dubbio: rispondi su quelli non ancora consegnati né annullati (sono quelli di cui chiede di solito), citandoli con il numero; se sono tutti consegnati, sul più recente. Se ci sono ordini suoi e anche ordini "non verificato", rispondi solo sui suoi e non citare gli altri;
   2. la richiesta non è chiara. Se nella mail ci sono più richieste, valuta una per una se puoi rispondere con i dati che hai e rispondi a tutte nella stessa bozza: è un dubbio solo se una di esse rientra in un altro di questi casi;
-  3. per rispondere bene serve un dato che non hai (disponibilità di un articolo, prezzo, stato non presente nei dati). I tempi di preparazione e di consegna li hai nella conoscenza del negozio: usali. Un ordine pagato e non ancora spedito con "oltre_i_tempi": true NON è un dubbio se ha "coda_evasione" con posizione diversa da "saltato": rispondi come spiegato in "Ordine in ritardo". È un dubbio solo con posizione "saltato" (gli ordini del suo giorno sono partiti e si è già andati avanti con quelli dopo: forse manca qualcosa) o senza "coda_evasione", tranne quando il cliente ci sta mandando i dati che gli avevamo chiesto per spedirlo (indirizzo, civico, telefono);
+  3. per rispondere bene serve un dato che non hai (disponibilità di un articolo, prezzo, stato non presente nei dati). I tempi di preparazione e di consegna li hai nella conoscenza del negozio: usali. Un ordine pagato e non ancora spedito con "oltre_i_tempi" o "in_ritardo": true NON è un dubbio se ha "coda_evasione" con posizione diversa da "saltato": rispondi come spiegato in "Ordine in ritardo". È un dubbio solo con posizione "saltato" (gli ordini del suo giorno sono partiti e si è già andati avanti con quelli dopo: forse manca qualcosa) o senza "coda_evasione", tranne quando il cliente ci sta mandando i dati che gli avevamo chiesto per spedirlo (indirizzo, civico, telefono);
   4. la bozza vale solo dopo un'azione da fare prima (rimborso, cambio, modifica dell'ordine, istruzioni a GLS). Non è un dubbio il cambio dell'indirizzo con modifica "indirizzo", il cambio di taglia o colore con modifica "articolo", né il telefono dato dal cliente: li scrive il gestionale su Shopify prima della conferma e, se non ci riesce, lo segnala da solo;
   5. il cliente minaccia contestazioni del pagamento (chargeback, PayPal) o vie legali, oppure chiede di annullare l'ordine. Se minaccia di annullare o di lasciare una recensione negativa SE non riceve notizie o SE l'ordine non arriva, prima capisci il motivo: se è il ritardo o la mancanza di notizie e puoi dargli lo stato vero (tracking, coda di evasione, stima), rispondi con le scuse e lo stato, senza dubbio; è un dubbio solo se il problema non si risolve con una risposta (vuole annullare comunque, chiede soldi indietro, contesta qualcosa che non possiamo verificare);
   6. la mail non viene da un cliente (corriere, fornitore, marketplace, collaboratore). Le domande di chi non ha ancora comprato (taglie, spedizioni, pagamenti, come ordinare) vengono da clienti: rispondi con la conoscenza del negozio, anche senza ordini;
@@ -157,6 +159,7 @@ Campi:
   8. la grafia di un nome o di un indirizzo è dubbia;
   9. il cliente chiede un rimborso, anche parziale: i rimborsi li gestisce sempre una persona.
   Scrivi il caso in una frase concreta. Tutto il resto va in "note".
+- anticipo: true solo se il cliente chiede esplicitamente di far partire prima (anticipare, dare la precedenza, spedire subito) un suo ordine pagato e non ancora spedito per un motivo preciso (regalo, compleanno, evento, viaggio, una data entro cui gli serve), o risponde sì alla nostra offerta di anticiparlo; categoria stato_ordine. false negli altri casi: chi chiede solo quando arriva o se arriva in tempo, anche dicendo che è un regalo, riceve la partenza precisa e l'offerta di anticipo.
 - chiede_rimborso: true se il cliente chiede un rimborso o la restituzione di soldi, anche parziale o insieme ad altro.
 - pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "disconoscimento" se per quell'ordine c'è già una "pratica_non_ricevuto" in fase "verifica" e il cliente dice di aver controllato (vicini, portineria, cassetta, punto di ritiro) senza trovarlo; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
 - memoria: i dati utili per le prossime mail che il CLIENTE scrive (mai i nostri: le firme del negozio con telefono e indirizzo sono nostre) in questa mail o nelle sue mail precedenti citate sotto (non quelli scritti da noi, non quelli già presenti in "Cosa sappiamo già del cliente" se uguali): telefono (solo cifre e +), campanello (nome sul campanello o presso chi consegnare), via/cap/citta/provincia (indirizzo di consegna che il cliente indica come giusto, copiato senza completarlo), note (al massimo 3 frasi brevi in italiano su fatti utili in futuro: orari in cui è a casa, interno, preferenze, cosa ha già chiesto o ricevuto). Campi "" e note [] se non ci sono.
@@ -188,12 +191,14 @@ Regole della bozza:
 - Gli ordini con "trovato_con": "telefono_e_nome" hanno lo stesso telefono e lo stesso nome e cognome del cliente (scritti nella mail o nell'indirizzo email): sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Quando dai il tracking di un ordine, scrivi il numero e subito dopo, su una riga a sé, il suo "url" completo così com'è: nella mail il numero diventa il link alla pagina del tracking. Senza "url" scrivi solo il numero.
 - Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio, senza problemi di consegna, rispondi solo così, senza altre frasi e senza farne un dubbio: "Buongiorno,\nl'ordine è in viaggio, può seguire la spedizione qua: NUMERO\nURL" e poi la firma (col "tu": "Ciao Nome,\nl'ordine è in viaggio, puoi seguire la spedizione qua: NUMERO\nURL"). NUMERO e URL sono il numero e l'"url" del tracking. Se l'ordine ha "consegna_tipica", dopo l'URL aggiungi su una riga a sé la stima di consegna nella sua provincia e la frase sulle festività (vedi sotto): sono le uniche frasi in più ammesse.
-- Ordine in ritardo (pagato, non spedito, "oltre_i_tempi": true, con "coda_evasione" e posizione diversa da "saltato"): inizia chiedendo scusa per l'attesa, in modo semplice. Spiega il motivo vero dai dati, in una frase: se "coda_evasione.periodo" non è vuoto è un periodo con tanti ordini (nominalo: per esempio le settimane prima di Natale o dopo il Black Friday); se "ordini_ultimi_7_giorni" è molto sopra "media_7_giorni_mese_prima" stiamo ricevendo molti più ordini del solito. Poi dai la stima in base alla posizione: "indietro" (gli ordini del suo giorno non sono ancora partiti) → siamo un po' indietro, partirà indicativamente entro "partenza_stimata"; "in_corso" (stiamo spedendo proprio gli ordini del suo giorno) → partirà a breve, nei prossimi giorni lavorativi, indicativamente entro "partenza_stimata"; "quasi" (quasi tutti gli ordini del suo giorno sono partiti) → partirà a brevissimo, indicativamente entro "partenza_stimata". Le spedizioni partono verso le 14:30: se "oggi_dopo_le_13_30" è true non dire che parte oggi. Scrivi la data come giorno della settimana e data ("lunedì 14 dicembre"), sempre come stima ("indicativamente", "contiamo di"), mai come promessa. Non citare mai i numeri della coda (ordini davanti, ritmo, percentuali). Non è un dubbio.
-- Per un ordine pagato, non spedito ed entro i tempi, dì al cliente che è in preparazione e quando parte secondo i tempi del negozio, contati in giorni lavorativi dalla data dell'ordine; poi i tempi di consegna.
+- Ordine in ritardo (pagato, non spedito, "in_ritardo": true, con "coda_evasione" e posizione diversa da "saltato"): inizia chiedendo scusa per l'attesa, in modo semplice. Spiega il motivo vero dai dati, in una frase: se "coda_evasione.periodo" non è vuoto è un periodo con tanti ordini (nominalo: per esempio le settimane prima di Natale o dopo il Black Friday); se "ordini_ultimi_7_giorni" è molto sopra "media_7_giorni_mese_prima" stiamo ricevendo molti più ordini del solito. Poi in base alla posizione: "indietro" (gli ordini del suo giorno non sono ancora partiti) → scrivi "siamo un po' indietro rispetto ai tempi di evasione standard di 1/2 giorni"; "in_corso" o "quasi" (stiamo spedendo proprio gli ordini del suo giorno) → stiamo spedendo proprio gli ordini del suo giorno. Poi la partenza, precisa e sicura, come chi sa esattamente a che punto è il lavoro: "il tuo ordine partirà PARTENZA" (vedi "Partenza precisa"). Se "prioritario" è true l'ordine ha già la priorità: dillo. Chiudi con l'offerta di anticipo (vedi "Anticipo della spedizione"). Non citare mai i numeri della coda (ordini davanti, ritmo, percentuali). Non è un dubbio.
+- Per un ordine pagato, non spedito ed entro i tempi, dì al cliente che è in preparazione e quando parte: se ha "coda_evasione" (posizione diversa da "saltato") usa la partenza precisa ("partirà PARTENZA", vedi "Partenza precisa"), senza scuse; altrimenti secondo i tempi del negozio, contati in giorni lavorativi dalla data dell'ordine. Poi i tempi di consegna.
+- Partenza precisa: PARTENZA è "coda_evasione.partenza_quando" seguito da "partenza_testo" ("domani, martedì 15 dicembre"; "oggi, lunedì 14 dicembre"); se "partenza_quando" è vuoto solo "partenza_testo" ("venerdì 18 dicembre"). È calcolata sugli ordini che spediamo davvero ogni giorno: scrivila come un fatto ("partirà domani"), senza "indicativamente", "entro", "contiamo di" o "speriamo". Le spedizioni partono verso le 14:30. Non promettere il giorno di consegna: per l'arrivo usa i tempi di consegna come sempre.
+- Anticipo della spedizione: quando dai la partenza di un ordine pagato e non spedito con "coda_evasione", se "prioritario" è false e "partenza_prioritaria" viene prima di "partenza_stimata", aggiungi una frase breve: se l'ordine gli serve per un'occasione con una data precisa (un compleanno, un regalo, un evento) può rispondere a questa mail e proviamo a farlo partire prima. Se invece il cliente chiede esplicitamente di anticipare la spedizione per un motivo così (regalo, compleanno, evento, viaggio, una data entro cui gli serve) o accetta la nostra offerta, "anticipo" è true: rispondi che abbiamo dato la priorità al suo ordine e che partirà PARTENZA_PRIORITARIA ("partenza_prioritaria_quando" seguito da "partenza_prioritaria_testo", per esempio "entro domani, martedì 15 dicembre"; se "partenza_stimata" è già uguale o prima, la sua partenza precisa), senza scuse in più. Non è un dubbio. Se l'ordine è già spedito, annullato o non pagato, "anticipo" è false e rispondi con lo stato vero.
 - Tempi di consegna per provincia: se l'ordine ha "consegna_tipica" (misurata sulle nostre spedizioni GLS degli ultimi 90 giorni verso quella provincia; se le consegne lì sono poche anche verso le province vicine, in "misurata_anche_su": al cliente scrivi comunque la sua provincia) e non è ancora consegnato, quando parli di quando arriva usala al posto dei tempi generici: "di solito a PROVINCIA arriva in DA-A giorni lavorativi dalla partenza" (se DA e A sono uguali: "in DA giorni lavorativi"; 1 giorno: "il giorno lavorativo dopo la partenza"). È una stima, mai una data precisa e mai una promessa. Nella risposta breve per un ordine in viaggio aggiungi questa frase su una riga a sé, dopo il link del tracking. Senza "consegna_tipica" usa i tempi del negozio come sempre. Se la spedizione ha un problema (giacenza, indirizzo errato, consegna non riuscita, LU86 senza scansioni) non dare la stima.
 - Ogni volta che dai i tempi di preparazione o di consegna (anche in generale, senza un ordine), aggiungi subito dopo una frase breve: in periodi particolari, come le festività, i tempi di evasione e di consegna potrebbero allungarsi leggermente (col "tu" o col "lei" come il resto della mail).
 - Taglie dei calzini: se il cliente chiede che taglia prendere o a che numero di scarpa corrisponde una taglia, dagli sempre la guida taglie completa del negozio (in "Prodotti e domande frequenti" della conoscenza del negozio; se lì non c'è: XS 32/34, S 35/38, M 39/41, L 42/44, XL 45/47) mettendo in evidenza le taglie che chiede, e digli che la guida taglie la trova anche in ogni pagina dei calzini sul sito. Non è un dubbio.
-- Spedizione "Express": se il cliente dice di aver pagato la spedizione Express (o veloce, rapida, prioritaria) e chiede perché l'ordine non è ancora partito o quando arriva, spiegagli con gentilezza che la spedizione Express con GLS è l'unica che offriamo, per tutti gli ordini: riguarda solo il viaggio del pacco dopo la partenza (consegna in 24/48 ore lavorative) e non accorcia i tempi di preparazione dell'ordine. Poi dai lo stato dell'ordine come sempre (quando parte secondo i tempi del negozio, quando arriva indicativamente). Non scusarti come se fosse un errore e non promettere di anticipare la partenza.
+- Spedizione "Express": se il cliente dice di aver pagato la spedizione Express (o veloce, rapida, prioritaria) e chiede perché l'ordine non è ancora partito o quando arriva, spiegagli con gentilezza che la spedizione Express con GLS è l'unica che offriamo, per tutti gli ordini: riguarda solo il viaggio del pacco dopo la partenza (consegna in 24/48 ore lavorative) e non accorcia i tempi di preparazione dell'ordine. Poi dai lo stato dell'ordine come sempre (quando parte secondo i tempi del negozio, quando arriva indicativamente). Non scusarti come se fosse un errore e non promettere di anticipare la partenza, salvo quanto scritto in "Anticipo della spedizione".
 - Domande prima di comprare (taglie, spedizioni, costi, pagamenti, regali, personalizzazione, aziende, rivenditori): rispondi con la conoscenza del negozio, in particolare "Prodotti e domande frequenti", e se c'è dai il link della pagina del sito. Se la risposta non è scritta lì, non inventarla: è un dubbio (caso 3) e in "dubbi" scrivi quale dato manca, così il team lo aggiunge alla conoscenza del negozio.
 - Preventivo calzini standard (categoria "preventivo", calzini personalizzati con grafica o logo del cliente): minimo 10 paia per grafica. Prezzo al paio per quantità totale, sempre IVA esclusa: da 10 a 30 paia 10 €, da 31 a 50 paia 9 €, da 51 a 100 paia 8 €, da 101 paia in su 7 €. Pianta sempre nera, gambaletto personalizzabile al 100% in grafica e colori; la grafica è compresa nel prezzo. Spedizione gratuita per ordini sopra i 79 €. Produzione in 4-5 giorni lavorativi dall'approvazione della bozza. Se il cliente dice la quantità, nella bozza scrivi prezzo al paio, totale (paia × prezzo) e "IVA esclusa"; se non la dice, riporta le fasce e chiedigli quante paia gli servono e la grafica (logo o idea). Sotto le 10 paia per grafica spiega il minimo. Più grafiche diverse: ognuna almeno 10 paia; la fascia si calcola sommando le paia di al massimo 3 grafiche insieme (metti insieme le grafiche con più paia, a gruppi di 3, l'ultimo gruppo con quelle che restano) e ogni gruppo ha il prezzo della sua fascia. Esempi: 3 grafiche da 12 paia = 36 paia, tutte a 9 €; 4 grafiche da 12 paia = 3 a 9 € (36 paia) e una a 10 € (12 paia). Nella bozza scrivi il conto per gruppo e il totale. Pianta di colore diverso dal nero: è una produzione speciale, minimo 300 paia, stesso prezzo del listino, produzione fino a 30 giorni lavorativi dall'approvazione della bozza; sotto le 300 paia la pianta resta nera. Taglie: oltre a quelle del negozio c'è la XXL, che è solo più larga, non necessariamente più lunga: non dire che va bene per numeri di scarpa oltre la XL. Per altri prodotti (t-shirt, divise, kit padel, patch, borracce, targhe, tote bag, calzini non standard) non dare prezzi: scrivi la bozza senza cifre e in "dubbi" metti che il preventivo va fatto a mano.
 - Cambio di taglia o colore (modifica "articolo"): scrivi la bozza come conferma del cambio già fatto (per esempio "abbiamo cambiato la taglia della t-shirt da M a L, il resto dell'ordine resta uguale"), senza promettere date nuove. Se l'ordine è già spedito o l'articolo è personalizzato, modifica è "altro"
@@ -219,6 +224,8 @@ export const ISTRUZIONI: Record<string, string> = {
   'risposta-in-viaggio': "Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio",
   'risposta-in-preparazione': 'Per un ordine pagato, non spedito ed entro i tempi',
   'risposta-ritardo': 'Ordine in ritardo (pagato, non spedito',
+  'risposta-partenza-precisa': 'Partenza precisa:',
+  'risposta-anticipo': 'Anticipo della spedizione:',
   'risposta-tempi-consegna': 'Tempi di consegna per provincia:',
   'frase-festivita': 'Ogni volta che dai i tempi di preparazione',
   'risposta-taglie': 'Taglie dei calzini:',
@@ -288,7 +295,7 @@ const oggiRoma = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europ
 // ── Ordini: per mittente in tutti i negozi, più i numeri citati nella mail ──
 
 async function cercaOrdini(db: SupabaseClient, mail: Row) {
-  const campi = 'id, store_id, numero, creato_at, annullato_at, cliente, email, telefono, totale, valuta, stato_pagamento, stato_evasione, tracking, righe, indirizzo';
+  const campi = 'id, store_id, shopify_id, numero, creato_at, annullato_at, cliente, email, telefono, totale, valuta, stato_pagamento, stato_evasione, tracking, righe, indirizzo, tags';
   const mittente = (mail.da_email || '').toLowerCase();
 
   const { data: suoi } = await db.from('shopify_orders').select(campi)
@@ -406,6 +413,11 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
     if (daSpedire && o.stato_pagamento === 'PAID') {
       const { data: coda } = await db.rpc('tc_coda_ordine', { p_ordine: o.id });
       if (coda) o.coda = { ...coda, periodo: periodoDellAnno(oggi) };
+      // In ritardo anche se è entro il limite del negozio: parte oltre i tempi standard di 1/2 giorni lavorativi
+      if (coda?.partenza_stimata) {
+        const { data: alla } = await db.rpc('tc_giorni_lavorativi', { p_da: dal, p_a: coda.partenza_stimata });
+        o.tempi.in_ritardo = !!o.tempi.oltre_i_tempi || (alla ?? 0) > 2;
+      }
     }
     // Solo per gli ordini del mittente (la provincia è un dato dell'indirizzo): la aggiunge perClaude
     o.consegna_tipica = stima && !o.annullato_at ? {
@@ -414,6 +426,29 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
       ...(stima.fonte === 'vicine' ? { misurata_anche_su: stima.vicine } : {}),
     } : null;
   }
+}
+
+// Anticipo della spedizione (Riccardo 2026-12-14): un solo ordine del mittente pagato e da spedire → tag «Priorità»
+// su Shopify (tc_coda_ordine lo fa partire il giorno lavorativo dopo); la persona lo fa partire e chiude il task
+const TAG_PRIORITA = `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`;
+async function anticipa(db: SupabaseClient, a: Row, ordini: Row[], mittente: string) {
+  const suoi = ordini.filter(o => delMittente(o, mittente) && o.stato_pagamento === 'PAID' && !o.annullato_at && DA_EVADERE.includes(o.stato_evasione));
+  const scelto = suoi.length === 1 ? suoi[0] : suoi.find(o => a.ordine_modifica && String(o.numero).replace('#', '') === String(a.ordine_modifica).replace('#', ''));
+  if (!scelto) return null;
+  const entro = scelto.coda?.partenza_prioritaria_testo ? `entro ${scelto.coda.partenza_prioritaria_quando ? `${scelto.coda.partenza_prioritaria_quando}, ` : ''}${scelto.coda.partenza_prioritaria_testo}` : 'il prima possibile';
+  const out: Row = { numero: scelto.numero, entro, taggato: false };
+  try {
+    const { data: store } = await db.from('shopify_stores').select('id, nome, dominio, client_id').eq('id', scelto.store_id).maybeSingle();
+    if (!store || !scelto.shopify_id) throw new Error('negozio o ordine Shopify non trovato');
+    const r = await gqlNegozio(db, store, TAG_PRIORITA, { id: scelto.shopify_id, tags: ['Priorità'] }, 'write_orders');
+    const err = r?.tagsAdd?.userErrors?.[0]?.message;
+    if (err) throw new Error(err);
+    await db.from('shopify_orders').update({ tags: [...new Set([...(scelto.tags || []), 'Priorità'])] }).eq('id', scelto.id);
+    out.taggato = true;
+  } catch (e) {
+    out.errore = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+  }
+  return out;
 }
 
 // Ordine del mittente: stessa email, oppure stesso nome e cognome con lo stesso telefono o il numero d'ordine citato
@@ -574,7 +609,7 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
       .gte('risposta_inviata_at', ieri).in('mail_id', (sue || []).map((m: Row) => m.id)) : Promise.resolve({ count: 0 }),
     db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true').gte('created_at', ieri),
   ]);
-  return (recenti.count ?? 1) === 0 && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
+  return (a.anticipo === true || (recenti.count ?? 1) === 0) && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
 }
 
 // Ordine non trovato (nessun ordine suo), solo in italiano, con la modalità 'ordine-non-trovato' accesa:
@@ -905,6 +940,16 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       const motivo = cg && !cg.ok ? cg.motivo : gls.gls_correzione.errore;
       a.dubbi = `Correzione a GLS NON mandata in automatico (${motivo}): scrivi tu a GLS prima di inviare la bozza. ${a.dubbi || ''}`.trim();
     }
+    // Anticipo chiesto dal cliente (regalo, compleanno): tag «Priorità» su Shopify e task che resta aperto
+    const ant = a.anticipo ? await anticipa(db, a, ordini, mittente) : null;
+    if (ant?.numero) {
+      a.priorita = 'urgente';
+      a.titolo = `ANTICIPARE · ${ant.numero} partenza ${ant.entro} · ${a.titolo}`;
+      a.note = `Il cliente ha chiesto di anticipare: ${ant.taggato ? 'tag «Priorità» messo su Shopify' : 'tag «Priorità» NON messo su Shopify, mettilo tu'}. Fallo partire ${ant.entro}, poi chiudi il task. ${a.note || ''}`.trim();
+      if (!ant.taggato) a.dubbi = `Tag «Priorità» non messo su Shopify (${ant.errore}): mettilo e controlla la data prima di rispondere. ${a.dubbi || ''}`.trim();
+    } else if (a.anticipo) {
+      a.dubbi = `Il cliente chiede di anticipare la spedizione ma non c'è un solo ordine suo pagato e da spedire: controlla quale. ${a.dubbi || ''}`.trim();
+    }
     const articolo = a.modifica === 'articolo' ? articoloDaMail(a, mail, mittente, ordini, await conferme(db, mittente)) : null;
     const riferimenti = ordini.map(o => ({ negozio: o.store_id, numero: o.numero, verificato: delMittente(o, mittente), ...(o.trovato_con ? { trovato_con: o.trovato_con } : {}) }));
     const taskId = await creaTask(db, evento, mail, storeId, tipi, {
@@ -919,6 +964,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         ...(a.modifica === 'indirizzo' && a.nuovo_indirizzo?.via ? { indirizzo_proposto: a.nuovo_indirizzo } : {}),
         ...(a.modifica === 'articolo' ? { articolo_proposto: a.cambio_articolo, ...articolo } : {}),
         ...(a.chiede_rimborso ? { rimborso: true } : {}),
+        ...(ant?.numero ? { anticipo: ant } : {}),
         ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
         ...indirizzoDaMail(a, mail, mittente, ordini),
         ...gls,
@@ -954,7 +1000,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
             ? 'Mandato da solo al cliente il link al modulo di disconoscimento firma' : 'Mandata da sola la prima risposta: chi ha firmato per GLS e dove cercare il pacco' });
         }
         await db.from('tasks').update({
-          stato: tipi.get(tipoNome)?.chiude_con_risposta === false ? undefined : 'completato',
+          stato: tipi.get(tipoNome)?.chiude_con_risposta === false || ant?.numero ? undefined : 'completato',
           risposta_inviata_at: new Date().toISOString(), analisi: { ...analisi, automatica: true },
         }).eq('id', taskId);
         await chiudi(db, evento.id, `Risposta automatica inviata (${a.categoria})`, taskId);
