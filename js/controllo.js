@@ -670,11 +670,8 @@ function renderControlPage() {
     : renderControlMyDay();
 
   root.innerHTML = `
-    ${tabs.length ? `<div class="ctrl-bar">
-      ${tabs.length > 1 ? `<div class="segmented" role="tablist" aria-label="Vista">
-        ${tabs.map(([id, label]) => `<button role="tab" aria-selected="${Ctrl.view === id}" class="${Ctrl.view === id ? 'active' : ''}"
-          onclick="setControlView('${id}')">${label}</button>`).join('')}
-      </div>` : ''}
+    ${tabs.length > 1 ? `<div class="lav-boxes-wrap ctrl-schede">
+      <div class="lav-boxes" role="tablist" aria-label="Vista">${ctrlSchede(tabs, Ctrl.view, 'setControlView')}</div>
     </div>` : ''}
     ${TCAuth.isAdmin() && Ctrl.problemi.length ? `
       <div class="ctrl-alert" role="alert">
@@ -4548,19 +4545,21 @@ async function leaveRulesOk() {
   return true;
 }
 
+// Schede come i box di Ordini (lav-box): nome maiuscolo, numero grande se c'è, scelta in nero
+function ctrlSchede(schede, attiva, fn) {
+  return schede.map(([id, label, n]) => `<button type="button" role="tab" aria-selected="${attiva === id}" class="lav-box lav-box-riga ${attiva === id ? 'active' : ''}"
+    onclick="${fn}('${id}')"><span class="lav-box-nome">${label}</span>${n != null ? `<span class="lav-box-n">${n}</span>` : ''}</button>`).join('');
+}
+
 function renderControlBrain() {
-  const sezioni = [['regole', 'Regole dei brand'], ['tipi', 'Tipi di task'], ['tempi', 'Tempi di lavorazione'], ['scartate', `Mail scartate · ${ShopLinks.scartate.length}`], ['correzioni', `Correzioni · ${ShopLinks.regole.length}`]];
+  const sezioni = [['regole', 'Regole dei brand'], ['tipi', 'Tipi di task'], ['tempi', 'Tempi di lavorazione'], ['scartate', 'Mail scartate', ShopLinks.scartate.length], ['correzioni', 'Correzioni', ShopLinks.regole.length]];
   const body = CtrlBrain.sez === 'tipi' ? renderControlTypes()
     : CtrlBrain.sez === 'tempi' ? renderTempiLavorazione()
     : CtrlBrain.sez === 'scartate' ? renderBrainDiscarded()
     : CtrlBrain.sez === 'correzioni' ? renderBrainCorrections()
     : renderBrainRules();
   return `
-    <div class="ctrl-bar">
-      <div class="segmented" role="tablist" aria-label="Sezione del cervello">
-        ${sezioni.map(([id, label]) => `<button role="tab" aria-selected="${CtrlBrain.sez === id}" class="${CtrlBrain.sez === id ? 'active' : ''}" onclick="setBrainSection('${id}')">${label}</button>`).join('')}
-      </div>
-    </div>
+    <div class="lav-boxes ctrl-schede ctrl-schede-sotto" role="tablist" aria-label="Sezione del cervello">${ctrlSchede(sezioni, CtrlBrain.sez, 'setBrainSection')}</div>
     ${body}`;
 }
 
