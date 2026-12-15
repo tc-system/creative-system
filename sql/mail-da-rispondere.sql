@@ -40,7 +40,7 @@ language sql stable security definer set search_path = public as $$
       from mail_messaggi m
      group by m.casella_id, m.filo
     having bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
-  )
+  ), stati (casella_id, filo, ultimo_id, ultimo_dir, ultimo_at, email, stato, motivo, deciso_da) as (
   select f.casella_id, f.filo, f.ultimo_id, f.ultimo_dir, f.ultimo_at, f.email,
          case when g.stato is not null then g.stato
               when f.niente then 'risolta'
@@ -49,7 +49,7 @@ language sql stable security definer set search_path = public as $$
               when k.gestita then 'risolta'
               else 'rispondere' end,
          case when g.stato is not null then g.motivo
-              when f.niente then 'Segnata a mano: non serve risposta' end
+              when f.niente then 'Segnata a mano: non serve risposta' end, g.deciso_da
     from fili f
     left join mail_giudizi g on g.casella_id = f.casella_id and g.filo = f.filo and g.messaggio_id = f.ultimo_id
     left join mail_messaggi u on u.id = f.ultimo_id
@@ -57,7 +57,17 @@ language sql stable security definer set search_path = public as $$
       select exists (select 1 from tasks t where t.mail_id = f.ultimo_id and t.stato in ('completato', 'non_completato'))
           or exists (select 1 from eventi e where e.fonte = 'mail' and e.payload->>'mail_id' = f.ultimo_id::text
                        and (e.esito like 'Scartata%' or e.esito like 'Segnata come spam%')) as gestita
-       where g.stato is null and f.ultimo_dir = 'in') k on true;
+       where g.stato is null and f.ultimo_dir = 'in') k on true
+  ), contati as (
+    -- Stesso cliente con più conversazioni da rispondere: si mostra solo la più recente. Quando quella è risposta,
+    -- le altre tornano fuori e vengono rigiudicate (c'è una nostra mail nuova allo stesso cliente).
+    select s.*, row_number() over (partition by s.casella_id, coalesce(s.email, s.filo), s.stato order by s.ultimo_at desc) as n
+      from stati s
+  )
+  select c.casella_id, c.filo, c.ultimo_id, c.ultimo_dir, c.ultimo_at, c.email,
+         case when c.stato = 'rispondere' and c.n > 1 and c.deciso_da is null then 'risolta' else c.stato end,
+         case when c.stato = 'rispondere' and c.n > 1 and c.deciso_da is null then 'Ha scritto anche dopo: si risponde nella conversazione più recente' else c.motivo end
+    from contati c;
 $$;
 revoke execute on function _tc_mail_stati() from public, anon, authenticated;
 

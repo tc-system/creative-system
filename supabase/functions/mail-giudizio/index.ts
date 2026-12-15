@@ -3,7 +3,7 @@
 // Claude Haiku legge ogni conversazione in arrivo e dice se aspetta una nostra risposta, se aspettiamo il cliente
 // o se è conclusa. Guarda anche le altre mail con lo stesso cliente, i task e gli ordini: una domanda può essere
 // già risolta altrove. Non manda e non sposta niente: scrive solo mail_giudizi.
-// Nel dubbio vale «rispondere»: una mail in più da guardare costa poco, una persa è un cliente perso.
+// Nei casi dubbi chiede un secondo parere a Sonnet. Nel dubbio vale «rispondere»: una mail in più da guardare costa poco, una persa è un cliente perso.
 //
 // La chiama il cron del database (x-sync-key). Va pubblicata con --no-verify-jwt.
 
@@ -13,6 +13,7 @@ import { consumoChiamata } from '../_shared/prezzi.ts';
 
 const PER_GIRO = 25;
 const MODELLO = 'claude-haiku-5-5';
+const SECONDO = 'claude-sonnet-5-5';   // secondo parere, solo nei casi dubbi
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -38,21 +39,26 @@ Ricevi la conversazione in ordine di tempo, le altre mail scambiate con lo stess
 stato:
 - "rispondere": qualcuno aspetta qualcosa da noi. Casi:
   · l'ultima mail è del cliente e contiene una domanda, una richiesta, un problema, un dato che ci serviva e che non abbiamo ancora confermato, o un sollecito;
-  · l'ultima mail è nostra ma NON conclude: promette di far sapere, controllare o ricontattare e non risulta che l'abbiamo fatto, oppure lascia senza risposta una delle domande del cliente.
-- "attesa": l'ultima mail è nostra e chiede al cliente qualcosa che serve per andare avanti (un dato, una foto, una scelta, una conferma). Tocca a lui. Le formule di cortesia ("se hai bisogno scrivici", "resto a disposizione") non sono richieste.
+  · l'ultima mail è nostra ma NON conclude: promette esplicitamente di far sapere, mandare o ricontattare, non risulta che l'abbiamo fatto e al cliente serve ancora; oppure ignora del tutto una domanda importante del cliente.
+- "attesa": l'ultima mail è nostra e chiede al cliente qualcosa che serve per andare avanti (un dato, una foto, una scelta, una conferma), oppure gli propone un incontro, un preventivo o una bozza e aspettiamo che ci dica sì. Tocca a lui. Le formule di cortesia ("se hai bisogno scrivici", "resto a disposizione") non sono richieste.
 - "risolta": conclusa, non serve scrivere altro. Casi:
   · la nostra ultima mail risponde a tutto (dà l'informazione, conferma il cambio fatto, dice quando parte l'ordine);
   · il cliente ringrazia, conferma o saluta senza chiedere altro;
   · la richiesta è stata gestita altrove: gli abbiamo risposto in un'altra conversazione DOPO questa mail, oppure ha riscritto la stessa cosa in una conversazione più recente (conta quella);
-  · la domanda non ha più senso coi dati di oggi: chiedeva quando arriva un ordine che ora risulta consegnato;
-  · notifiche, ricevute, fatture senza richieste, newsletter, spam, phishing, proposte commerciali non richieste mandate in serie.
+  · la domanda o la promessa è superata dai fatti di oggi: chiedeva tempi, tracking, spedizione o sblocco di un ordine che ora è consegnato (o è partito: il tracking arriva al cliente da solo);
+  · il cliente ci ha dato un indirizzo, un civico o un telefono e un task dice che il dato è stato cambiato ("Indirizzo dell'ordine cambiato su Shopify", "Indirizzo cambiato"), oppure quell'ordine è già partito: il lavoro è fatto, la sola conferma di cortesia non serve, anche se c'è un task di conferma ancora da fare. Attenzione: se invece NON risulta cambiato e l'ordine non è partito (UNFULFILLED) è "rispondere", perché il dato va ancora usato;
+  · notifiche, ricevute, fatture, avvisi di scadenza e solleciti di pagamento mandati da un sistema o uguali per tutti (si pagano, non si risponde);
+  · newsletter, spam, phishing, proposte commerciali non richieste mandate in serie. Anche i messaggi-esca di chi vende servizi: frasi generiche di sconosciuti senza ordine né prodotto citato, come "il negozio è aperto per gli ordini?", "ti porto migliaia di ordini", "lasciami il tuo WhatsApp".
 
 Regole:
 - Conta il contenuto, non chi ha scritto per ultimo.
 - Un task chiuso non basta da solo: serve che il cliente abbia avuto la sua risposta, o che la risposta non serva più.
 - Un reclamo o un rimborso chiesto e mai riscontrato resta "rispondere" anche se l'ordine è consegnato.
-- Persone vere che scrivono a noi per lavorare insieme, candidarsi, comprare all'ingrosso, o fornitori che chiedono un riscontro o un pagamento: "rispondere".
-- certo: false se i testi non bastano per decidere.
+- Persone vere che scrivono a noi per lavorare insieme, candidarsi, comprare all'ingrosso, o un fornitore che scrive di persona e fa una domanda: "rispondere".
+- Se l'ultima mail è nostra, parti dall'idea che sia conclusa: diventa "rispondere" solo se sai indicare la promessa non mantenuta o la domanda ignorata. Se abbiamo spiegato una procedura che deve iniziare il cliente (per esempio rifare l'ordine per un cambio taglia) è "attesa". Una nostra mail senza testo vale come risposta data.
+- Un task "da_fare" è lavoro interno: da solo non vuol dire che serva una mail.
+- Considera l'ultimo messaggio e la situazione di oggi, non richieste vecchie già superate nella conversazione.
+- certo: false se sei in dubbio tra "rispondere" e un altro stato. Stato e motivo devono dire la stessa cosa.
 - motivo: una frase breve in italiano, massimo 12 parole, senza punto finale. Per "rispondere" dì cosa vuole la persona ("Chiede di cambiare la taglia da M a L"); per "attesa" cosa aspettiamo ("Deve mandarci il numero civico"); per "risolta" perché è chiusa ("Ha ringraziato, niente da aggiungere").`;
 
 const ora = (d: unknown) => d ? new Date(String(d)).toLocaleString('sv-SE', { timeZone: 'Europe/Rome' }).slice(0, 16) : '';
@@ -94,6 +100,20 @@ async function contesto(db: SupabaseClient, g: Row) {
   ].filter(Boolean).join('\n\n');
 }
 
+async function chiedi(db: SupabaseClient, client: Anthropic, g: Row, testo: string, modello: string) {
+  const res = await client.beta.messages.create({
+    model: modello,
+    max_tokens: 6000,
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+    system: SYSTEM,
+    messages: [{ role: 'user', content: testo }],
+  } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+  await db.from('cervello_consumi').insert({ ...consumoChiamata(res.model || modello, res.usage, modello), mail_id: g.messaggio_id, prova: false, categoria: 'mail_da_rispondere' });
+  if (res.stop_reason !== 'end_turn') throw new Error(`Risposta incompleta (${res.stop_reason})`);
+  return JSON.parse(res.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join(''));
+}
+
 async function giudica(db: SupabaseClient, client: Anthropic, g: Row) {
   const chiave = { casella_id: g.casella_id, filo: g.filo };
   // La correzione di una persona arrivata nel frattempo sullo stesso messaggio vince
@@ -107,18 +127,12 @@ async function giudica(db: SupabaseClient, client: Anthropic, g: Row) {
   };
   const inizio = new Date().toISOString();
   try {
-    const res = await client.beta.messages.create({
-      model: MODELLO,
-      max_tokens: 6000,
-      thinking: { type: 'adaptive' },
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: await contesto(db, g) }],
-    } as Anthropic.Beta.MessageCreateParamsNonStreaming);
-    await db.from('cervello_consumi').insert({ ...consumoChiamata(res.model || MODELLO, res.usage, MODELLO), mail_id: g.messaggio_id, prova: false, categoria: 'mail_da_rispondere' });
-    if (res.stop_reason !== 'end_turn') throw new Error(`Risposta incompleta (${res.stop_reason})`);
-    const d = JSON.parse(res.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join(''));
-    const stato = d.certo ? d.stato : 'rispondere';
+    const testo = await contesto(db, g);
+    const { data: ultimo } = await db.from('mail_messaggi').select('direzione').eq('id', g.messaggio_id).maybeSingle();
+    let d = await chiedi(db, client, g, testo, MODELLO);
+    // Dubbi, e nostre ultime mail che non concluderebbero: decide Sonnet. Se resta il dubbio, una mail ricevuta va vista
+    if (!d.certo || (ultimo?.direzione === 'out' && d.stato === 'rispondere')) d = await chiedi(db, client, g, testo, SECONDO);
+    const stato = d.certo || ultimo?.direzione === 'out' || d.stato === 'risolta' ? d.stato : 'rispondere';
     await salva({ stato, motivo: String(d.motivo || '').slice(0, 200), tentativi: 0 });
     return { stato, certo: d.certo };
   } catch (e) {
