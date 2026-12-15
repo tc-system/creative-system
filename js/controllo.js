@@ -2670,6 +2670,16 @@ let _taskAction = null;   // stato con motivo in compilazione
 let _taskMail = null;     // mail d'origine del task aperto
 let _taskBozza = null;    // bozza in modifica
 
+// Svincolo verso un altro indirizzo: la provincia che manca si ricava dal CAP o dalla città (tc_provincia)
+async function svMettiProvincia() {
+  const v = (k) => document.getElementById(`sv-${k}`);
+  const p = v('provincia'), cap = v('cap')?.value.trim() || '', citta = v('citta')?.value.trim() || '';
+  if (!p || p.disabled || p.value.trim() || (!/^\d{5}$/.test(cap) && citta.length < 3)) return;
+  const { data } = await supabaseClient.rpc('tc_provincia', { p_cap: cap, p_citta: citta });
+  const ora = v('provincia');
+  if (data && ora && !ora.value.trim()) ora.value = data;
+}
+
 async function openTaskDetail(id, action = null) {
   _taskAction = action;
   const t = Ctrl.get(id);
@@ -2684,6 +2694,7 @@ async function openTaskDetail(id, action = null) {
   }
   try { renderTaskDetail(id, await Ctrl.storico(id)); }
   catch { renderTaskDetail(id, []); }
+  svMettiProvincia().catch(() => {});
 }
 
 // Task di un pacco fermo: il task delle istruzioni a GLS (svincolo) o della mail del cliente
@@ -2972,7 +2983,7 @@ function renderTaskSvincolo(t, can) {
       ${sv.errore ? `<p class="td-todo is-advice"><strong>Ultimo tentativo:</strong> ${escapeHtml(sv.errore)}</p>` : ''}
     </section>`;
   const v = (k) => escapeHtml(sv[k] || '');
-  const campo = (id, label, k, max, extra = '') => `<label class="td-sv-f ${extra}"><span>${label}</span><input id="sv-${id}" class="form-input" maxlength="${max}" value="${v(k)}" ${can ? '' : 'disabled'}></label>`;
+  const campo = (id, label, k, max, extra = '') => `<label class="td-sv-f ${extra}"><span>${label}</span><input id="sv-${id}" class="form-input" maxlength="${max}" value="${v(k)}" ${can ? '' : 'disabled'}${['cap', 'citta'].includes(k) ? ' onchange="svMettiProvincia()"' : ''}></label>`;
   return `
     <section class="td-sec td-box td-svincolo" data-scelta="${v('scelta')}">
       <div class="td-box-head"><h3>Istruzioni a GLS</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>

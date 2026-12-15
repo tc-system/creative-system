@@ -40,19 +40,26 @@ language sql stable security definer set search_path = public as $$
       from mail_messaggi m
      group by m.casella_id, m.filo
     having bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
+  ), nostre as materialized (
+    -- Ultima nostra mail a ogni indirizzo: chi ha appena avuto risposta altrove non resta tra quelle da rispondere
+    select m.casella_id, lower(m.a) as a, max(m.importato_at) as at from mail_messaggi m
+     where m.direzione = 'out' and m.a is not null group by 1, 2
   ), stati (casella_id, filo, ultimo_id, ultimo_dir, ultimo_at, email, stato, motivo, deciso_da) as (
   select f.casella_id, f.filo, f.ultimo_id, f.ultimo_dir, f.ultimo_at, f.email,
-         case when g.stato is not null then g.stato
+         case when g.stato = 'rispondere' and g.deciso_da is null and o.at > g.at and o.at > f.ultimo_at then 'risolta'
+              when g.stato is not null then g.stato
               when f.niente then 'risolta'
               when f.ultimo_dir = 'out' then case when _tc_mail_chiede(u.testo) then 'attesa' else 'risolta' end
               when f.ultimo_at >= now() - interval '20 minutes' then null
               when k.gestita then 'risolta'
               else 'rispondere' end,
-         case when g.stato is not null then g.motivo
+         case when g.stato = 'rispondere' and g.deciso_da is null and o.at > g.at and o.at > f.ultimo_at then 'Risposto in un''altra conversazione'
+              when g.stato is not null then g.motivo
               when f.niente then 'Segnata a mano: non serve risposta' end, g.deciso_da
     from fili f
     left join mail_giudizi g on g.casella_id = f.casella_id and g.filo = f.filo and g.messaggio_id = f.ultimo_id
     left join mail_messaggi u on u.id = f.ultimo_id
+    left join nostre o on o.casella_id = f.casella_id and o.a = f.email
     left join lateral (
       select exists (select 1 from tasks t where t.mail_id = f.ultimo_id and t.stato in ('completato', 'non_completato'))
           or exists (select 1 from eventi e where e.fonte = 'mail' and e.payload->>'mail_id' = f.ultimo_id::text

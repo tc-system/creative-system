@@ -1230,8 +1230,11 @@ async function sendMailReply() {
     MailAllegati.risposta = [];
     MailBox.invio = false;
     if (data.task_completati && window.Ctrl?.loadBadge) Ctrl.loadBadge();
-    await MailBox.loadLista();
+    // La mail risposta passa da sola in «In attesa» o «Risolte»: elenco e numeri subito, senza aspettare il giro dopo
+    await Promise.all([MailBox.loadLista(), MailBox.loadCaselle().catch(() => {})]);
+    renderMailBoxes();
     renderMailList();
+    MailBox.loadBadge();
     // Riapre la stessa conversazione, ora con la risposta
     const i = MailBox.fili.findIndex(f => MailBox.chiave(f) === k);
     if (i >= 0) openMailThread(i); else { MailBox.bozzaDi = null; closeMailThread(); }

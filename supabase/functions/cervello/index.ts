@@ -18,7 +18,7 @@ import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
-import { applicaIndirizzi, indirizzoDaMail } from './indirizzi.ts';
+import { applicaIndirizzi, confermeIndirizzo, indirizzoDaMail, richiesteDati } from './indirizzi.ts';
 import { applicaArticoli, articoloDaMail, chiediConfermaOrdine, conferme, rispondiDiscordante } from './articoli.ts';
 import { inviaDopoRistampa } from './ristampa.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
@@ -37,7 +37,7 @@ const MAX_TESTO = 12_000;
 const SEGNAPOSTO = /\[[^\]\n]{2,300}\]|\{\{[^}\n]*\}\}|<[A-Z_ ]{3,}>/;
 // Problemi di consegna in cui il pacco è fermo da GLS e aspetta istruzioni (vedi tracking-check)
 const GIACENZE = new Set(['Giacenza in deposito GLS', 'Indirizzo errato']);
-const MAX_AUTOMATICHE_GIORNO = 40;   // freno di sicurezza sulle risposte automatiche
+const MAX_AUTOMATICHE_GIORNO = 120;   // freno di sicurezza sulle risposte automatiche
 const VERIFICHE_PER_GIRO = 3;        // task da ricontrollare per giro (verifica.ts)
 const PROVA_VERIFICHE = 6;           // task per chiamata nella prova della verifica
 
@@ -72,7 +72,7 @@ const SCELTE_SVINCOLO = ['nessuna', 'riconsegna', 'riconsegna_preavviso', 'altro
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'memoria'],
+  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'chiede_dati', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'memoria'],
   properties: {
     azione: { type: 'string', enum: ['task', 'scarta'] },
     categoria: { type: 'string', enum: [...Object.keys(TIPI), 'spam_phishing', 'nessuna_azione'] },
@@ -80,6 +80,7 @@ const SCHEMA = {
     anticipo: { type: 'boolean' },
     ordine_non_trovato: { type: 'boolean' },
     conferma_ordine: { type: 'boolean' },
+    chiede_dati: { type: 'boolean' },
     modifica: { type: 'string', enum: ['indirizzo', 'articolo', 'altro', 'nessuna'] },
     ordine_modifica: str,
     cambio_articolo: {
@@ -137,6 +138,7 @@ Le correzioni del team valgono più del tuo giudizio: se una mail assomiglia a u
 Campi:
 - categoria: stato_ordine, reso_cambio, problema_ordine, modifica_ordine, info_prodotto, preventivo, pagamenti, bonifico, sviluppo, altro. "sviluppo" per il lavoro tecnico sui sistemi di T&C Factory, che si fa con Claude Code: il gestionale Creative System, il sito Live Printing, la piattaforma Kamon (errori, deploy e avvisi di Railway, Supabase, Vercel o GitHub; integrazioni, API, EDI o import ordini con i fornitori). "bonifico" se il cliente manda la contabile di un bonifico o scrive di aver pagato con bonifico: non confermare mai di aver ricevuto il pagamento, lo verifica una persona. Se la mail contiene più richieste, scegli la categoria di quella che chiede più lavoro all'operatore (per esempio stato ordine + cambio indirizzo = modifica_ordine).
 - argomento: di cosa parla la mail, per smistare la posta. "ordine" per un ordine fatto (stato, modifica, reso, problema); "informazioni" per domande su prodotti, taglie, spedizioni, pagamenti prima di comprare; "preventivo" per richieste di prezzo per quantità o lavori su misura (squadre, aziende, eventi, gare); "collaborazione" per influencer, creator, ambassador, sponsorizzazioni e scambi con i nostri prodotti; "rivenditore" per negozi che vogliono rivendere i nostri prodotti; "candidatura" per chi cerca lavoro da noi; "incasso" per soldi che il negozio deve RICEVERE (cliente che ha pagato con bonifico o ne manda la contabile, cliente o azienda che deve ancora pagarci, richiesta di fattura per un acquisto fatto da noi, rimborsi da PayPal o dal corriere a nostro favore); "pagamento" per soldi che il negozio deve PAGARE (fatture, solleciti, avvisi di scadenza o di addebito di fornitori, utenze, abbonamenti, tasse, commercialista); "fornitore" per altre comunicazioni di fornitori e corrieri senza soldi da pagare; "altro" per il resto.
+- chiede_dati: true se la bozza chiede al cliente solo il dato che manca (indirizzo completo, civico, CAP, taglia, telefono, numero d'ordine) e non dice che qualcosa è già stato fatto né promette altro: parte subito da sola, senza che nessuno la controlli. Non è un dubbio che manchi il dato che stiamo chiedendo. false in tutti gli altri casi.
 - conferma_ordine: true solo se nelle mail precedenti gli abbiamo chiesto di confermare che un ordine (numero e articoli) è il suo e in questa mail lo conferma ("sì", "è il mio", "confermo"); false in tutti gli altri casi. Se conferma e voleva cambiare taglia o colore, modifica è "articolo": prendi ordine_modifica e cambio_articolo dalle sue mail precedenti.
 - ordine_non_trovato: true solo se il cliente parla di un suo ordine e l'unico motivo per cui non puoi rispondere è che non trovi l'ordine (nessun ordine trovato, o nessuno che corrisponda a lui con le regole del dubbio 1); false in tutti gli altri casi. In quel caso la mail che gli chiede numero d'ordine, nome e cognome dell'ordine la manda il gestionale: la bozza scrivila comunque.
 - modifica: "indirizzo" se la categoria è modifica_ordine e l'unica cosa chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme ad altro; "nessuna" in tutti gli altri casi.
@@ -599,14 +601,20 @@ async function creaTask(db: SupabaseClient, evento: Row, mail: Row, storeId: str
 }
 
 // Risposta automatica: il tipo lo consente, nessun dubbio, ordine del mittente,
-// nessuna risposta allo stesso mittente nelle ultime 24 ore (evita i botta e risposta tra automatismi)
+// al massimo 3 risposte allo stesso mittente nelle ultime 24 ore (evita i botta e risposta tra automatismi)
 // Domanda sulle taglie con la guida nella bozza («M 39/41»): non dipende da nessun ordine, parte sempre da sola
 // (Riccardo 2026-12-15). Niente tetto del giorno né blocco per ordini altrui; fino a 3 risposte in 24 ore allo stesso cliente.
 const soloTaglie = (a: Row) => a.categoria === 'info_prodotto'
   && (String(a.bozza || '').match(/\b(?:XS|S|M|L|XL)\b[^\n\d]{0,40}\d{2}\s*[\/–-]\s*\d{2}\b/g) || []).length >= 2;
 
+// Modifica dell'ordine in cui chiediamo solo il dato mancante («ci scriva l'indirizzo completo»): parte da sola.
+// Se la bozza dice che una modifica è già stata fatta, no: prima va fatta davvero.
+const GIA_FATTO = /\b(?:abbiamo|ho|è stat[oa]|sono stat[ie])\s+(?:già\s+|appena\s+)?(?:aggiornat|cambiat|modificat|aggiunt|corrett|annullat|sostituit|inserit|sistemat|comunicat|rimborsat)/i;
+const soloRichiesta = (a: Row) => a.chiede_dati === true && a.categoria === 'modifica_ordine' && a.modifica !== 'articolo'
+  && !a.chiede_rimborso && !(a.dubbi || '').trim() && !GIA_FATTO.test(a.bozza || '');
+
 async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a: Row, ordini: Row[], mittente: string) {
-  if (tipo?.autonomia !== 'automatico' || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
+  if ((tipo?.autonomia !== 'automatico' && !soloRichiesta(a)) || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
   if (a.chiede_rimborso) return false;   // rimborsi: sempre una persona
   if (a.modifica === 'articolo') return false;   // cambio taglia/colore: la bozza parte solo dopo il cambio (articoli.ts)
   // Ordine in ritardo: risponde da solo con scuse e stima, tranne quando è stato saltato nella coda (problema vero)
@@ -616,7 +624,7 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
   const taglie = soloTaglie(a);
   if ((!ordini.length && a.categoria !== 'info_prodotto') || !sicuraPerOrdini(a.bozza, ordini, mittente, taglie)) return false;
   const ieri = new Date(Date.now() - 86_400_000).toISOString();
-  // Freno ai botta e risposta: niente seconda risposta automatica allo stesso cliente entro 24 ore. Le nostre mail
+  // Freno ai botta e risposta: al massimo 3 risposte automatiche allo stesso cliente in 24 ore. Le nostre mail
   // scritte a mano, le richieste dati e gli avvisi non contano (prima bloccavano 23 mail al mese senza motivo).
   const { data: sue } = await db.from('mail_messaggi').select('id').eq('direzione', 'in').ilike('da_email', mittente.replace(/([%_\\])/g, '\\$1'))
     .gte('ricevuto_at', new Date(Date.now() - 7 * 86_400_000).toISOString()).limit(50);
@@ -626,7 +634,7 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
     db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true').gte('created_at', ieri),
   ]);
   if (taglie) return (recenti.count ?? 3) < 3;
-  return (a.anticipo === true || (recenti.count ?? 1) === 0) && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
+  return (a.anticipo === true || (recenti.count ?? 3) < 3) && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
 }
 
 // Ordine non trovato (nessun ordine suo), solo in italiano, con la modalità 'ordine-non-trovato' accesa:
@@ -748,14 +756,6 @@ async function ricorda(db: SupabaseClient, email: string, mail: Row, prima: Row 
   return riga;
 }
 
-// GLS vuole sempre la provincia: se manca e il CAP è quello dell'ordine, si prende dall'ordine
-function provinciaSvincolo(s: Row, ordine: Row) {
-  const p = String(s.provincia || '').trim().toUpperCase().slice(0, 2);
-  if (p || s.scelta !== 'altro_indirizzo') return p;
-  const o = ordine.indirizzo || {};
-  return String(s.cap || '').trim() && String(s.cap).trim() === String(o.cap || '').trim() ? String(o.provincia || '').trim().toUpperCase().slice(0, 2) : '';
-}
-
 function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string, dalleMail = '', memoria: Row | null = null) {
   const s = a.svincolo;
   if (!s || s.scelta === 'nessuna' || !SCELTE_SVINCOLO.includes(s.scelta)) return {};
@@ -777,7 +777,7 @@ function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string,
       stato: 'da_approvare', tracking: ferma.numero, cliente_gls: ferma.cliente_gls || null,
       ordine: ordine.numero, negozio: ordine.store_id, problema: ferma.problema,
       scelta: s.scelta, telefono: tel, nome: s.nome || '', via: s.via || '', cap: s.cap || '',
-      citta: s.citta || '', provincia: provinciaSvincolo(s, ordine), note: (s.note_corriere || '').slice(0, 65),
+      citta: s.citta || '', provincia: String(s.provincia || '').trim().length === 2 ? String(s.provincia).trim().toUpperCase() : '', note: (s.note_corriere || '').slice(0, 65),
       ripetuta, preavviso: ripetuta || s.scelta === 'riconsegna_preavviso',
       ...(ferma.deposito?.sede ? { deposito: ferma.deposito } : {}),
     },
@@ -945,6 +945,9 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
     // Il cliente ha detto come vuole il pacco fermo: è il passaggio da non far aspettare, GLS lo rende in pochi giorni
     const sv = svincoloDaMail(a, ordini, fermate, mittente, primoCellulare([mail.testo, mail.testo_citato, ...(precedenti || []).map(p => p.testo)], nostri), ricordo);
     if ('svincolo' in sv) {
+      // GLS vuole sempre la provincia: se il cliente non l'ha scritta si ricava dal CAP o dalla città
+      const s = (sv as Row).svincolo;
+      if (!s.provincia && s.scelta === 'altro_indirizzo') s.provincia = (await db.rpc('tc_provincia', { p_cap: s.cap, p_citta: s.citta })).data || '';
       a.priorita = 'urgente';
       a.titolo = `SVINCOLO DA MANDARE · ${a.titolo}`;
     }
@@ -980,6 +983,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       analisi: {
         categoria: a.categoria, argomento: a.argomento, modifica: a.modifica, lingua: a.lingua, dubbi: a.dubbi, note: a.note, ordini: riferimenti,
         ...(a.ordine_non_trovato ? { ordine_non_trovato: true } : {}),
+        ...(soloRichiesta(a) ? { chiede_dati: true } : {}),
         ...(a.modifica === 'indirizzo' && a.nuovo_indirizzo?.via ? { indirizzo_proposto: a.nuovo_indirizzo } : {}),
         ...(a.modifica === 'articolo' ? { articolo_proposto: a.cambio_articolo, ...articolo } : {}),
         ...(a.chiede_rimborso ? { rimborso: true } : {}),
@@ -1019,7 +1023,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
             ? 'Mandato da solo al cliente il link al modulo di disconoscimento firma' : 'Mandata da sola la prima risposta: chi ha firmato per GLS e dove cercare il pacco' });
         }
         await db.from('tasks').update({
-          stato: tipi.get(tipoNome)?.chiude_con_risposta === false || ant?.numero ? undefined : 'completato',
+          stato: (tipi.get(tipoNome)?.chiude_con_risposta === false && !soloRichiesta(a)) || ant?.numero ? undefined : 'completato',
           risposta_inviata_at: new Date().toISOString(), analisi: { ...analisi, automatica: true },
         }).eq('id', taskId);
         await chiudi(db, evento.id, `Risposta automatica inviata (${a.categoria})`, taskId);
@@ -1139,6 +1143,8 @@ Deno.serve(async (req) => {
   }
 
   await applicaIndirizzi(db);
+  await confermeIndirizzo(db).catch(e => console.error('Conferme indirizzo', e));
+  await richiesteDati(db).catch(e => console.error('Richieste dati', e));
   await applicaArticoli(db).catch(e => console.error('Cambio articoli', e));
   await inviaDopoRistampa(db).catch(e => console.error('Conferme dopo la ristampa', e));
   await archiviaDoppioni(db).catch(e => console.error('Archivio doppioni', e));

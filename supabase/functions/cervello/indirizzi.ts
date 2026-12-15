@@ -5,9 +5,8 @@
 //     tutti i controlli di indirizzoDaMail; l'ordine già stampato resta a una persona
 //   • analisi.indirizzo_stato = 'approvato': l'ha chiesto una persona, anche su ordine già stampato
 // In entrambi i casi l'ordine dev'essere ancora da evadere nel momento della modifica.
-// Dopo il cambio nasce il task "Conferma al cliente" (sql/conferma-indirizzo.sql). Se il cambio l'ha
-// deciso il cervello, la conferma parte subito da sola; resta a una persona se non c'è la bozza
-// (lingua diversa dall'italiano) o se l'ordine era già stampato (DDT e fogli da sostituire).
+// Dopo il cambio nasce il task "Conferma al cliente" (sql/conferma-indirizzo.sql) e la conferma parte da sola
+// (confermeIndirizzo), anche se il cambio l'ha fatto una persona o se il DDT va ristampato.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { API_VERSION, getToken, type Store } from '../_shared/shopify.ts';
@@ -117,7 +116,7 @@ async function applica(db: SupabaseClient, t: Row) {
   const blocco = order.cancelledAt ? 'ordine annullato'
     : order.displayFulfillmentStatus !== 'UNFULFILLED' ? `ordine non più da evadere (${order.displayFulfillmentStatus})`
     : '';
-  // Ordine già stampato: si cambia lo stesso, poi task «RISTAMPARE DDT» e la conferma aspetta la ristampa (ristampa.ts)
+  // Ordine già stampato: si cambia lo stesso, poi task «RISTAMPARE DDT» (ristampa.ts)
   if (blocco) return { blocco };
 
   const n = a.indirizzo_nuovo, ora = order.shippingAddress || {};
@@ -159,16 +158,10 @@ export async function applicaIndirizzi(db: SupabaseClient) {
         await salva({ indirizzo_stato: 'fermato', dubbi: `Indirizzo NON cambiato in automatico: ${blocco}.` });
       } else if (stampato) {
         const { negozio, numero } = t.analisi.indirizzo_ordine;
-        const ristampa = await creaRistampa(db, { negozio, numero, cosa: `nuovo indirizzo ${nuovo}`, di: t.id });
+        const ristampa = await creaRistampa(db, { negozio, numero, cosa: `nuovo indirizzo ${nuovo}`, di: t.id, confermata: true });
         await salva({ indirizzo_stato: 'applicato', ristampa_task: ristampa }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS (ordine già stampato: DDT da ristampare)' });
-        // La conferma (nata dal trigger) parte da sola solo dopo la ristampa, e solo se il cambio l'ha deciso il cervello
-        if (t.analisi.indirizzo_stato === 'da_applicare') {
-          const { data: c } = await db.from('tasks').select('id, analisi').eq('fonte_rif->>conferma_di', t.id).maybeSingle();
-          if (c) await db.from('tasks').update({ analisi: { ...c.analisi, attende_ristampa: ristampa } }).eq('id', c.id);
-        }
       } else {
         await salva({ indirizzo_stato: 'applicato' }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS' });
-        if (t.analisi.indirizzo_stato === 'da_applicare') await confermaDaSola(db, t.id);
       }
     } catch (e) {
       const motivo = `Cambio indirizzo non riuscito: ${e instanceof Error ? e.message : e}`;
@@ -179,28 +172,71 @@ export async function applicaIndirizzi(db: SupabaseClient) {
   }
 }
 
-// Conferma al cliente inviata subito, nella stessa conversazione della sua mail
-async function confermaDaSola(db: SupabaseClient, taskId: string) {
-  const { data: c } = await db.from('tasks').select('id, mail_id, bozza_risposta, descrizione, analisi, stato, risposta_inviata_at')
-    .eq('fonte_rif->>conferma_di', taskId).maybeSingle();
-  if (!c || !(c.bozza_risposta || '').trim() || c.risposta_inviata_at || ['completato', 'non_completato'].includes(c.stato)) return;
-  if (/già stampato/i.test(c.descrizione || '')) return;
-  const { data: mail } = await db.from('mail_messaggi').select('*').eq('id', c.mail_id).maybeSingle();
+const normVia = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Indirizzo cambiato (dal cervello, dal tasto in Mail o a mano su Shopify): la conferma al cliente parte sempre da sola,
+// anche se il DDT va ristampato, che è un lavoro nostro (Riccardo 2026-12-15). Una sola per ordine. Resta a una persona
+// solo se manca la bozza (lingua diversa dall'italiano) o se l'indirizzo scritto non è quello che c'è ora nell'ordine.
+export async function confermeIndirizzo(db: SupabaseClient) {
+  const { data: tasks } = await db.from('tasks').select('id, titolo, created_at, mail_id, bozza_risposta, analisi, fonte_rif')
+    .not('fonte_rif->>conferma_di', 'is', null).is('risposta_inviata_at', null)
+    .not('stato', 'in', '(completato,non_completato)').order('created_at', { ascending: false }).limit(100);
+  const chiudi = (id: string, motivo: string) => db.from('tasks').update({ stato: 'completato', motivo }).eq('id', id);
+  const visti = new Set<string>();
+  let inviate = 0;
+  for (const t of (tasks || []) as Row[]) {
+    const { data: origine } = await db.from('tasks').select('analisi').eq('id', t.fonte_rif.conferma_di).maybeSingle();
+    const rif = origine?.analisi?.indirizzo_ordine;
+    if (!rif) continue;
+    const chiave = `${rif.negozio}|${rif.numero}`;
+    const { data: o } = await db.from('shopify_orders').select('indirizzo, stato_evasione, annullato_at').eq('store_id', rif.negozio).eq('numero', rif.numero).maybeSingle();
+    if (!o) continue;
+    if (o.annullato_at || o.stato_evasione === 'FULFILLED') { await chiudi(t.id, 'Chiuso da solo: ordine già spedito o annullato, la conferma dell\'indirizzo non serve più'); continue; }
+    const { data: gia } = await db.from('tasks').select('id').eq('titolo', t.titolo).gte('risposta_inviata_at', t.created_at).limit(1);
+    if (visti.has(chiave) || gia?.length) { await chiudi(t.id, 'Chiuso da solo: stessa conferma già mandata al cliente'); continue; }
+    visti.add(chiave);
+    if (!(t.bozza_risposta || '').trim() || t.analisi?.conferma_ferma || inviate >= 8) continue;
+    const testo = normVia(t.bozza_risposta), via = normVia(String(o.indirizzo?.via || '').split(',')[0]);
+    if (!via || !testo.includes(via) || !testo.includes(normVia(o.indirizzo?.cap))) {
+      await db.from('tasks').update({ analisi: { ...t.analisi, conferma_ferma: true, dubbi: 'Conferma NON mandata: l\'indirizzo scritto nella bozza non è quello che c\'è ora nell\'ordine. Controlla e rispondi tu.' } }).eq('id', t.id);
+      continue;
+    }
+    if (await mandaBozza(db, t, 'Conferma inviata in automatico dopo il cambio di indirizzo')) inviate++;
+  }
+}
+
+// Bozza che chiede solo un dato al cliente (segnata dal cervello con chiede_dati): parte da sola, se nella conversazione
+// non è arrivato o partito altro nel frattempo
+export async function richiesteDati(db: SupabaseClient) {
+  const { data: tasks } = await db.from('tasks').select('id, mail_id, bozza_risposta, analisi')
+    .eq('analisi->>chiede_dati', 'true').is('risposta_inviata_at', null).not('stato', 'in', '(completato,non_completato)')
+    .gte('created_at', new Date(Date.now() - 2 * 86_400_000).toISOString()).limit(8);
+  for (const t of (tasks || []) as Row[]) {
+    if (!(t.bozza_risposta || '').trim() || (t.analisi?.dubbi || '').trim()) continue;
+    const { data: mail } = await db.from('mail_messaggi').select('casella_id, filo, ricevuto_at').eq('id', t.mail_id).maybeSingle();
+    if (!mail) continue;
+    const { data: dopo } = await db.from('mail_messaggi').select('id').eq('casella_id', mail.casella_id).eq('filo', mail.filo).gt('ricevuto_at', mail.ricevuto_at).limit(1);
+    if (!dopo?.length) await mandaBozza(db, t, 'Chiesti al cliente i dati mancanti in automatico');
+  }
+}
+
+// Manda la bozza del task nella conversazione della sua mail e lo chiude
+async function mandaBozza(db: SupabaseClient, t: Row, motivo: string) {
+  const { data: mail } = await db.from('mail_messaggi').select('*').eq('id', t.mail_id).maybeSingle();
   const { data: casella } = mail ? await db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle() : { data: null };
-  if (!mail || !casella) return;
+  if (!mail?.da_email || !casella) return false;
   // Prenotazione atomica: se due giri arrivano insieme, solo chi segna l'invio per primo manda la mail
   const { data: presa } = await db.from('tasks').update({ risposta_inviata_at: new Date().toISOString() })
-    .eq('id', c.id).is('risposta_inviata_at', null).select('id');
-  if (!presa?.length) return;
+    .eq('id', t.id).is('risposta_inviata_at', null).select('id');
+  if (!presa?.length) return false;
   try {
-    await inviaRisposta(db, casella, mail, c.bozza_risposta.trim());
-    await db.from('tasks').update({
-      stato: 'completato', motivo: 'Conferma inviata in automatico dopo il cambio su Shopify',
-      risposta_inviata_at: new Date().toISOString(), analisi: { ...c.analisi, automatica: true },
-    }).eq('id', c.id);
+    await inviaRisposta(db, casella, mail, t.bozza_risposta.trim());
   } catch (e) {
-    const msg = `Conferma automatica non inviata: ${e instanceof Error ? e.message : e}`;
-    console.error('Conferma indirizzo', c.id, msg);
-    await db.from('tasks').update({ risposta_inviata_at: null, analisi: { ...c.analisi, dubbi: msg.slice(0, 300) } }).eq('id', c.id);
+    const msg = `Risposta automatica non inviata: ${e instanceof Error ? e.message : e}`;
+    console.error('Invio', t.id, msg);
+    await db.from('tasks').update({ risposta_inviata_at: null, analisi: { ...t.analisi, conferma_ferma: true, dubbi: msg.slice(0, 300) } }).eq('id', t.id);
+    return false;
   }
+  await db.from('tasks').update({ stato: 'completato', motivo, analisi: { ...t.analisi, attende_ristampa: null, automatica: true } }).eq('id', t.id);
+  return true;
 }
