@@ -37,6 +37,7 @@ from reportlab.pdfgen import canvas
 
 import bello
 import libreria_calzini
+import nomi_bienjugado
 
 API = '2026-10'
 ROMA = ZoneInfo('Europe/Rome')
@@ -417,7 +418,7 @@ def nome_riga(o, l):
 
 
 # Righe che il giro lascia fuori dai PDF di stampa (il resto dell'ordine si stampa) e ordini lasciati fuori del tutto
-MOTIVI_RIGA_FUORI = ('non è nella libreria dei calzini', 'prodotto non più su Shopify')
+MOTIVI_RIGA_FUORI = ('non è nella libreria dei calzini', 'prodotto non più su Shopify', 'nome non composto')
 
 
 def fuori_dal_giro(output):
@@ -1011,6 +1012,8 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                             alla_libreria(i, dati)
                         except Exception as e:   # la libreria non deve mai fermare la stampa
                             problemi.append(f'{ordine}, {titolo}: libreria calzini non aggiornata ({type(e).__name__}: {str(e)[:60]})')
+                if prefisso == 'Bienjugado' and 'chiquita' in titolo.lower():
+                    dati = nomi_bienjugado.togli_riga(dati)   # riga bianca a metà nel file di Customily
                 if ritocco:   # scritta "BELLO <testo> MA LA FIGA!?" sopra lo sfondo di Customily
                     dati, _, avvisi = bello.componi(dati, ritocco[1], ritocco[0])
                     problemi.extend(f'{ordine}, {titolo}: {a}' for a in avvisi)
@@ -1450,6 +1453,12 @@ def giro(args, applica, reg):
                     file = libreria.file(n['id'], l)
                 if file is None and n['id'] == 'bienjugado':
                     file = file_fun(l)
+                    if file is None and nomi_bienjugado.nome_cliente(l):   # Grid, Bolt, Madrid... col nome del cliente
+                        try:
+                            file = nomi_bienjugado.componi(l)
+                        except Exception as e:
+                            senza_file[n['id']].append(senza_file_motivo(o, l, f'nome non composto ({str(e)[:80]}), file da fare a mano'))
+                            continue
                 if file:
                     voci_stampa.append((n['id'], o['name'], l['title'], file, l['unfulfilledQuantity'], None, None))
                 elif calzino and not libreria_calzini.personalizzata(l):
