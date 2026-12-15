@@ -75,29 +75,46 @@ const MailBox = {
 
   async loadLista({ altre = false } = {}) {
     const gen = ++this._gen;
+    if (!altre) this.pronta = false;   // finché l'elenco non arriva davvero la pagina non dice «Hai risposto a tutto»
     if (this.vista === 'bozze') {   // le bozze salvate non sono conversazioni: si leggono da mail_bozze
       await MailBozze.load();
       if (gen !== this._gen) return false;
-      this.fili = []; this.altre = false;
+      this.fili = []; this.altre = false; this.pronta = true; this.errore = null;
       return true;
     }
     const prima = altre && this.fili.length ? this.fili[this.fili.length - 1].ultima_at : null;
-    const r = await this._rpc('tc_mail_lista', {
+    const r = await this._conTempo(() => this._rpc('tc_mail_lista', {
       p_casella: this.casella || this.gruppo?.join(',') || null, p_vista: this.vista, p_cerca: this.cerca || null, p_prima: prima, p_limite: MAIL_PAGINA, p_tag: this.tag,
-    });
+    })).catch(e => { if (gen === this._gen) throw e; return null; });   // di un filtro già cambiato non importa l'errore
     if (gen !== this._gen) return false;
     const nuovi = r.fili || [];
     this.fili = altre ? [...this.fili, ...nuovi] : nuovi;
     this.altre = nuovi.length === MAIL_PAGINA;
+    this.pronta = true;
+    this.errore = null;
     return true;
   },
 
+  // Richiesta rimasta appesa (rete caduta, Mac appena riacceso): dopo 8 secondi si rifà, fino a 3 volte
+  async _conTempo(chiedi, tentativi = 3) {
+    for (let i = 1; ; i++) {
+      let timer;
+      try {
+        return await Promise.race([chiedi(), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('Le mail non arrivano: controlla la connessione'), { scaduta: true })), 8000); })]);
+      } catch (e) {
+        if (i >= tentativi || e.notInstalled) throw e;
+      } finally { clearTimeout(timer); }
+    }
+  },
+
+  // L'elenco si mostra appena arriva: firme, modelli, tag, bozze e numeri si aggiungono dopo e, se uno si blocca, non lo fermano
   async load() {
     this.caricamento = true;
-    try {
-      await Promise.all([this.loadCaselle(), this.loadLista(), MailFirme.load(), MailModelli.load(), MailTag.load(), MailBozze.load()]);
-      this.errore = null;
-    } catch (e) { this.errore = e; }
+    for (const [chiedi, mostra] of [
+      [() => this.loadCaselle(), () => { renderMailBoxes(); renderMailList(); }], [() => MailTag.load(), () => { renderMailBoxes(); renderMailList(); }],
+      [() => MailFirme.load(), null], [() => MailModelli.load(), null], [() => MailBozze.load(), null],
+    ]) Promise.resolve().then(chiedi).then(mostra).catch(e => console.error('Mail', e));
+    try { await this.loadLista(); } catch (e) { this.errore = e; }
     this.caricamento = false;
   },
 
@@ -126,9 +143,9 @@ const MailBox = {
     await this.loadBadge();
     if (!mailVisibile() || this.caricamento || this.invio) return;
     try {
-      const prima = JSON.stringify(this.fili);
+      const prima = JSON.stringify(this.fili), errore = this.errore;
       await this.loadCaselle();
-      if (await this.loadLista() && JSON.stringify(this.fili) !== prima) renderMailList();
+      if (await this.loadLista() && (errore || !this.fili.length || JSON.stringify(this.fili) !== prima)) renderMailList();
       renderMailBoxes();
     } catch { /* riprova al giro dopo */ }
   },
@@ -507,6 +524,8 @@ function mailOrdineOpzione(o, scelto, onclick) {
 // ─────────────────────────────────────────────
 
 async function openMailPage() {
+  MailBox.pronta = false;
+  MailBox.errore = null;
   renderMailPage();
   await MailBox.load();
   renderMailPage();
@@ -625,8 +644,8 @@ function renderMailList() {
   const list = document.getElementById('mail-list');
   if (!list) return;
   if (MailBox.vista === 'bozze' && !MailBox.errore) { renderMailBozzeList(list); return; }
-  if (MailBox.caricamento && !MailBox.fili.length) { list.innerHTML = `<div class="empty-list">Caricamento…</div>`; return; }
-  if (MailBox.errore) { list.innerHTML = `<div class="empty-list">${escapeHtml(MailBox.errore.message)}</div>`; return; }
+  if (!MailBox.errore && !MailBox.pronta && !MailBox.fili.length) { list.innerHTML = `<div class="empty-list">Caricamento…</div>`; return; }
+  if (MailBox.errore && !MailBox.pronta) { list.innerHTML = `<div class="empty-list">${escapeHtml(MailBox.errore.message)}<br><button type="button" class="btn btn-secondary btn-sm" style="margin-top:12px" onclick="MailBox.errore=null;reloadMailList()">Riprova</button></div>`; return; }
   if (!MailBox.fili.length) {
     const vuoti = { rispondere: 'Hai risposto a tutto.', attesa: 'Non aspettiamo nessun cliente.', risolte: 'Nessuna mail risolta.', archivio: 'Archivio vuoto.', cestino: 'Cestino vuoto.', inviate: 'Nessuna mail inviata.' };
     list.innerHTML = `<div class="empty-list">${MailBox.cerca ? 'Nessuna mail trovata.' : vuoti[MailBox.vista] || 'Nessuna mail.'}</div>`;
