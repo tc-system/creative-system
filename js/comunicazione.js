@@ -13,6 +13,7 @@
  * Shopify e Spedizioni (solo admin) riusano le schede Shop e Spedizioni che erano nel Centro di controllo,
  * filtrate sul negozio (renderControlOrders / renderControlGls).
  * WhatsApp: da configurare.
+ * Non pagati (2026-12-15): ultimo bottone a destra, ordini Shopify da pagare di tutti i negozi, js/non-pagati.js (solo admin).
  * Analytics (2026-12-12): vendite ed evasione del negozio per mese e anno, js/analytics.js (solo con la gestione economica).
  * Resi e reclami (2026-12-09): pratiche post-vendita per ordine (resi, rimborsi, consegnati ma non ricevuti), js/pratiche.js.
  * Da fare (dal 2026-12-06, al posto della sezione Task): i task aperti del negozio arrivati dalle mail del cervello
@@ -153,6 +154,18 @@ async function openComunicazionePage() {
   if (neg === 'task' && can) return comApriTask(decodeURIComponent(can));
   // Analytics, Report e ADV ora stanno in Analisi
   if (['analytics', 'report', 'adv'].includes(can) && Nav.isAllowed('analisi')) return Nav.go('analisi', `${neg}/${can}`);
+  // Non pagati: pagina di tutti i negozi, senza brand scelto
+  if (neg === NON_PAGATI_ID && TCAuth.isAdmin()) {
+    if (Comun.canale !== NON_PAGATI_ID) Comun.canalePrima = Comun.canale;
+    Comun.negozio = null;
+    Comun.canale = NON_PAGATI_ID;
+    comRestituisciMail();
+    renderComunicazionePage();
+    await Promise.all([comCaricaConteggi(), nonPagatiCarica()]);
+    renderComunicazionePage();
+    renderHeader();
+    return;
+  }
   Comun.negozio = comNegozio(neg) ? neg : comOrdine()[0].id;
   Comun.canale = comCanali().some(c => c.id === can) ? can : 'mail';
   if (Comun.canale !== 'mail') comRestituisciMail();
@@ -160,7 +173,7 @@ async function openComunicazionePage() {
   if (comCanaleShop(Comun.canale)) comCaricaShop();
   else if (!Ctrl.loaded) Ctrl.load().then(() => renderComunicazionePage());   // numeri e righe di Da fare
   if (Comun.canale === 'pratiche' && Pratiche.lista && Pratiche.negozio === Comun.negozio) praticheCarica(Comun.negozio);
-  await Promise.all([comCaricaConteggi(), praticheCaricaAperte()]);
+  await Promise.all([comCaricaConteggi(), praticheCaricaAperte(), nonPagatiCarica()]);
   renderComunicazionePage();
   renderHeader();
 }
@@ -199,16 +212,18 @@ function renderComNegozi() {
     return `
     <button type="button" class="glass-card com-negozio-btn ${n.id === Comun.negozio ? 'is-on' : ''}" role="tab" data-id="${n.id}"
       aria-selected="${n.id === Comun.negozio}" aria-label="${escapeHtml(nome)}" title="${escapeHtml(nome)} · trascina per spostarlo"
-      onpointerdown="comTrascinaInizio(event)" onclick="comScegli('${n.id}', '${Comun.canale}')" onkeydown="comTastiNegozio(event)">
+      onpointerdown="comTrascinaInizio(event)" onclick="comScegli('${n.id}', '${Comun.canale === NON_PAGATI_ID ? Comun.canalePrima || 'mail' : Comun.canale}')" onkeydown="comTastiNegozio(event)">
       <img src="${n.logo}" alt="" draggable="false">
       ${tot ? `<span class="com-badge" aria-hidden="true">${tot > 99 ? '99+' : tot}</span>` : ''}
     </button>`;
-  }).join('');
+  }).join('') + renderNonPagatiBottone();
 }
 
 function renderComCanali() {
   const bar = document.getElementById('com-canali');
   if (!bar) return;
+  bar.hidden = nonPagatiAperto();
+  if (bar.hidden) return;
   const negozio = comNegozio(Comun.negozio);
   bar.innerHTML = comCanali().map(c => {
     const x = Comun.caricato ? comStato(negozio, c) : { attivo: true };
@@ -224,6 +239,7 @@ function renderComCanali() {
 function renderComBody() {
   const body = document.getElementById('com-body');
   if (!body) return;
+  if (nonPagatiAperto()) { comRestituisciMail(); body.innerHTML = renderNonPagati(); return; }
   const negozio = comNegozio(Comun.negozio);
   const canale = COM_CANALI.find(c => c.id === Comun.canale);
   const vuoto = (titolo, testo) => `
@@ -333,12 +349,12 @@ function comTrascinaMuovi(ev) {
   if (!t.mosso && Math.hypot(ev.clientX - t.x0, ev.clientY - t.y0) < 6) return;
   if (!t.mosso) { t.mosso = true; t.btn.classList.add('is-drag'); document.body.classList.add('com-dragging'); }
   const bar = t.btn.parentElement;
-  const altri = [...bar.children].filter(b => b !== t.btn);
+  const altri = [...bar.children].filter(b => b !== t.btn && b.dataset.id);
   // Va prima del primo bottone che sta dopo il puntatore: su una riga più in basso, o sulla stessa riga più a destra
   const prima = altri.find(b => {
     const r = b.getBoundingClientRect();
     return ev.clientY < r.top || (ev.clientY <= r.bottom && ev.clientX < r.left + r.width / 2);
-  }) || null;
+  }) || bar.querySelector('.com-nonpagati-btn');   // Non pagati resta sempre ultimo
   if (t.btn.nextElementSibling !== prima) {
     // FLIP: gli altri bottoni scivolano nella nuova posizione
     const pos = new Map(altri.map(b => [b, b.getBoundingClientRect()]));
@@ -369,7 +385,7 @@ function comTrascinaFine() {
     const a = t.btn.getBoundingClientRect();
     t.btn.animate([{ transform: `translate(${da.left - a.left}px, ${da.top - a.top}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
     t.btn.classList.remove('is-drag');
-    comSalvaOrdine([...t.btn.parentElement.children].map(b => b.dataset.id));
+    comSalvaOrdine([...t.btn.parentElement.children].map(b => b.dataset.id).filter(Boolean));
   }
   // Il clic che segue il rilascio non deve aprire il negozio se lo si è trascinato
   if (t.mosso) setTimeout(() => { Comun.trascina = null; }, 0);
