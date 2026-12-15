@@ -73,7 +73,7 @@ const comNegozio = (id) => COM_NEGOZI.find(n => n.id === id);
 // Caselle mail del negozio (mail_caselle.brand): anche più di una
 const comCaselle = (negozio, caselle = MailBox.caselle) => caselle.filter(c => c.brand === negozio.id);
 
-// Numero nella navbar: mail da leggere delle caselle dei negozi + conversazioni Instagram/Facebook da leggere.
+// Numero nella navbar: mail da rispondere delle caselle dei negozi + conversazioni Instagram/Facebook da leggere.
 // Si aggiorna con il giro di un minuto della Mail (MailBox.poll → loadBadge) e quando si legge qualcosa.
 async function comLoadBadge() {
   if (!Nav.isAllowed('comunicazione')) return;
@@ -82,7 +82,7 @@ async function comLoadBadge() {
     supabaseClient.from('social_conversazioni').select('account, social_account!inner(negozio)').eq('da_leggere', true),
   ]);
   const negozi = COM_NEGOZI.map(n => n.id);
-  const mail = (c.data?.caselle || []).filter(x => negozi.includes(x.brand)).reduce((t, x) => t + (x.non_lette || 0), 0);
+  const mail = (c.data?.caselle || []).filter(x => negozi.includes(x.brand)).reduce((t, x) => t + (x.da_rispondere || 0), 0);
   const social = (s.data || []).filter(r => negozi.includes(r.social_account?.negozio)).length;
   const n = (c.error ? 0 : mail) + (s.error ? 0 : social);
   if (n !== Comun.badge) { Comun.badge = n; renderSidebar(); }
@@ -125,8 +125,8 @@ function comStato(negozio, canale) {
   if (canale.id === 'mail') {
     const cc = comCaselle(negozio);
     if (!cc.length) return { testo: Nav.isAllowed('comunicazione') ? 'Da configurare' : 'Serve l\'accesso alla Mail', attivo: false };
-    const n = cc.reduce((t, c) => t + (c.non_lette || 0), 0);
-    return { testo: n ? `${n} da leggere` : cc.map(c => c.indirizzo).join(', '), n, attivo: true, errore: cc.find(c => c.ultimo_errore)?.ultimo_errore };
+    const n = cc.reduce((t, c) => t + (c.da_rispondere || 0), 0);
+    return { testo: n ? `${n} da rispondere` : cc.map(c => c.indirizzo).join(', '), n, attivo: true, errore: cc.find(c => c.ultimo_errore)?.ultimo_errore };
   }
   const conti = (Comun.account || []).filter(a => a.piattaforma === canale.piattaforma && a.negozio === negozio.id);
   if (!conti.length) return { testo: 'Non collegato', attivo: false };
@@ -193,9 +193,9 @@ function renderComNegozi() {
   const bar = document.getElementById('com-negozi');
   if (!bar) return;
   bar.innerHTML = comOrdine().map(n => {
-    // Notifiche del negozio: mail e conversazioni da leggere di tutti i canali
+    // Notifiche del negozio: mail da rispondere e conversazioni da leggere di tutti i canali
     const tot = Comun.caricato ? comCanali(n.id).filter(c => !['dafare', 'pratiche'].includes(c.id)).reduce((s, c) => s + (comStato(n, c).n || 0), 0) : 0;
-    const nome = `${n.label}${tot ? `, ${tot} da leggere` : ''}`;
+    const nome = `${n.label}${tot ? `, ${tot} da rispondere o leggere` : ''}`;
     return `
     <button type="button" class="glass-card com-negozio-btn ${n.id === Comun.negozio ? 'is-on' : ''}" role="tab" data-id="${n.id}"
       aria-selected="${n.id === Comun.negozio}" aria-label="${escapeHtml(nome)}" title="${escapeHtml(nome)} · trascina per spostarlo"
