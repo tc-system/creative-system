@@ -580,6 +580,8 @@ function ctrlAltezzaBarra() {
 function refreshControlPage() {
   // Shop, Spedizioni e Da fare stanno nella pagina Brand
   if (Nav.current === 'comunicazione' && (comCanaleShop(Comun.canale) || Comun.canale === 'dafare')) { renderComunicazionePage(); return; }
+  // Task aperto in popup dalla mail: si aggiorna la conversazione, si resta lì
+  if (Nav.current === 'comunicazione' && document.getElementById('mail-read')) { mailAggiornaAperta(); return; }
   if (!ctrlAperto()) return;
   // Un aggiornamento in tempo reale non deve cancellare le regole in modifica
   if (Ctrl.view === 'cervello' && CtrlBrain.sez === 'regole' && CtrlBrain.modificato) return;

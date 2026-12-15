@@ -721,7 +721,7 @@ function renderMailReader() {
         <span class="mail-task">
           <span class="td-tag" style="--c:${['completato', 'non_completato'].includes(t.stato) ? '#16a34a' : '#f59e0b'};">${MAIL_STATI_TASK[t.stato] || t.stato}</span>
           <span>${escapeHtml(t.titolo || 'Task')}${t.assegnato_a ? ` · ${escapeHtml(t.assegnato_a)}` : ' · coda comune'}</span>
-          ${Nav.isAllowed('comunicazione') ? `<a class="ctrl-btn" href="${mailLinkTask(t.id)}">Apri task</a>` : ''}
+          ${Nav.isAllowed('comunicazione') ? `<a class="ctrl-btn" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">Apri task</a>` : ''}
         </span>`).join('')}
     </div>` : '';
 
@@ -776,6 +776,39 @@ function mailNotaTaskInvio(taskAperti) {
 // Link diretto al task in Brand → Da fare del suo negozio, già aperto (vedi openComunicazionePage)
 const mailLinkTask = (id) => `#/comunicazione/task/${encodeURIComponent(id)}`;
 
+// Dalla mail il task si apre nel suo popup, senza lasciare la conversazione (il link resta per aprirlo in un'altra scheda)
+function mailApriTask(e, id) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return true;
+  e.preventDefault();
+  (async () => {
+    if (!Ctrl.loaded) await Ctrl.load();
+    if (await apriTaskDaLink(id)) openTaskDetail(id);
+  })().catch(err => showToast(err.message, 'error'));
+  return false;
+}
+
+// Task cambiato dal popup (svincolo mandato, completato…): la conversazione aperta si aggiorna sul posto,
+// senza toccare la risposta che si sta scrivendo
+async function mailAggiornaAperta() {
+  const f = MailBox.aperto, c = MailBox.conversazione;
+  if (!f || !c) return;
+  const r = await MailBox._rpc('tc_mail_filo', { p_casella: f.casella_id, p_filo: f.filo }).catch(() => null);
+  if (!r || MailBox.aperto !== f || MailBox.conversazione !== c) return;
+  const nuova = { messaggi: r.messaggi || [], tasks: r.tasks || [] };
+  if (JSON.stringify([nuova.messaggi, nuova.tasks]) === JSON.stringify([c.messaggi, c.tasks])) return;
+  // Bozza del cervello già partita dal popup: non deve restare pronta per un secondo invio
+  const daInviare = (t) => !['completato', 'non_completato'].includes(t.stato) && t.bozza_risposta && !t.risposta_inviata_at;
+  const prima = c.tasks.find(daInviare)?.bozza_risposta;
+  if (prima && !nuova.tasks.some(daInviare) && MailBox.bozza.trim() === MailFirme.applica(prima, f.casella_id).trim()) {
+    MailBox.bozza = MailFirme.applica('', f.casella_id);
+  }
+  MailBox.conversazione = nuova;
+  renderMailReaderKeepText();
+  await MailBox.load();
+  renderMailBoxes();
+  renderMailList();
+}
+
 // Mail su una spedizione: in testa il link al task del pacco nel Centro di controllo.
 // Prima il cliente da chiamare (fermo dopo uno svincolo), poi le istruzioni a GLS da mandare,
 // poi un task aperto col tracking, poi l'ultimo.
@@ -794,7 +827,7 @@ function renderMailSpedizione(c, f) {
   const cosa = !aperto(t) ? `Task ${(MAIL_STATI_TASK[t.stato] || t.stato).toLowerCase()}`
     : t.chiamare ? 'Chiamare il cliente: fermo di nuovo dopo lo svincolo, storico nel task'
     : t.svincolo ? 'Istruzioni GLS da mandare' : 'Spedizione da seguire';
-  return `<a class="mail-sped${aperto(t) ? ' is-open' : ''}" href="${mailLinkTask(t.id)}">${Icons.truck(14)} ${cosa}${t.tracking ? ` · <span class="td-mono">${escapeHtml(t.tracking)}</span>` : ''}: apri il task</a>`;
+  return `<a class="mail-sped${aperto(t) ? ' is-open' : ''}" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">${Icons.truck(14)} ${cosa}${t.tracking ? ` · <span class="td-mono">${escapeHtml(t.tracking)}</span>` : ''}: apri il task</a>`;
 }
 
 // Task aperto che non riguarda una spedizione: link sempre in vista e, per il cambio
@@ -805,7 +838,7 @@ function renderMailTaskAperto(c) {
   if (!t) return '';
   const cambia = t.indirizzo && TCAuth.isAdmin()
     ? `<button type="button" class="mail-sped is-open" onclick="mailCambiaIndirizzo('${t.id}')">${Icons.edit(14)} Cambia indirizzo ${escapeHtml(t.indirizzo.numero)}</button>` : '';
-  return `<span class="mail-task-azioni">${cambia}<a class="mail-sped" href="${mailLinkTask(t.id)}">Apri task</a></span>`;
+  return `<span class="mail-task-azioni">${cambia}<a class="mail-sped" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">Apri task</a></span>`;
 }
 
 // L'indirizzo dato dal cliente va nell'ordine su Shopify: finestra unica (js/cambia-indirizzo.js),
