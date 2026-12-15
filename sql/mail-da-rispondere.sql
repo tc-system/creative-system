@@ -6,6 +6,8 @@
 --     rispondere = il cliente aspetta qualcosa da noi (anche se l'ultima mail è nostra ma non conclude)
 --     attesa     = abbiamo chiesto qualcosa al cliente e aspettiamo lui
 --     risolta    = conclusa, non serve altro
+--     risolvere  = messa da una persona col tasto «Da risolvere»: resta lì, anche se arrivano o partono altre mail,
+--                  finché una persona non la segna risolta o da rispondere. Claude non la tocca.
 --   Il giudizio vale per l'ultimo messaggio: se ne arriva uno nuovo si rifà. Una persona può correggerlo.
 -- Si può rieseguire.
 -- ════════════════════════════════════════════════════════
@@ -14,13 +16,15 @@ create table if not exists mail_giudizi (
   casella_id   text not null,
   filo         text not null,
   messaggio_id uuid not null,          -- ultimo messaggio (escluse le automatiche) quando è stato giudicato
-  stato        text check (stato in ('rispondere', 'attesa', 'risolta')),   -- null = giudizio non riuscito
+  stato        text check (stato in ('rispondere', 'attesa', 'risolta', 'risolvere')),   -- null = giudizio non riuscito
   motivo       text,
   deciso_da    text,                   -- nickname se l'ha deciso una persona, null = Claude
   tentativi    integer not null default 0,
   at           timestamptz not null default now(),
   primary key (casella_id, filo)
 );
+alter table mail_giudizi drop constraint if exists mail_giudizi_stato_check;
+alter table mail_giudizi add constraint mail_giudizi_stato_check check (stato in ('rispondere', 'attesa', 'risolta', 'risolvere'));
 alter table mail_giudizi enable row level security;   -- nessuna policy: solo dalle funzioni
 revoke all on mail_giudizi from anon, authenticated;
 
@@ -51,7 +55,7 @@ language sql stable security definer set search_path = public as $$
          case when g.stato is not null then g.motivo
               when f.niente then 'Segnata a mano: non serve risposta' end, g.deciso_da
     from fili f
-    left join mail_giudizi g on g.casella_id = f.casella_id and g.filo = f.filo and g.messaggio_id = f.ultimo_id
+    left join mail_giudizi g on g.casella_id = f.casella_id and g.filo = f.filo and (g.messaggio_id = f.ultimo_id or g.stato = 'risolvere')
     left join mail_messaggi u on u.id = f.ultimo_id
     left join lateral (
       select exists (select 1 from tasks t where t.mail_id = f.ultimo_id and t.stato in ('completato', 'non_completato'))
@@ -83,6 +87,7 @@ language sql stable security definer set search_path = public as $$
     left join mail_caselle c on c.id = s.casella_id
     left join mail_messaggi u on u.id = s.ultimo_id
    where u.nessuna_risposta_at is null
+     and s.stato is distinct from 'risolvere'
      and case
        when g.messaggio_id is null then s.ultimo_dir = 'out' or s.ultimo_at < now() - interval '8 minutes'
        when g.deciso_da is not null then false
@@ -103,23 +108,28 @@ $$;
 revoke execute on function _tc_mail_da_giudicare(integer) from public, anon, authenticated;
 grant execute on function _tc_mail_da_giudicare(integer) to service_role;
 
--- Correzione a mano: vale finché non arriva un messaggio nuovo
+-- Correzione a mano: vale finché non arriva un messaggio nuovo; «Da risolvere» resta finché non la toglie una persona
+-- e tiene il motivo scritto da Claude (cosa vuole il cliente)
 create or replace function tc_mail_segna(p_casella text, p_filo text, p_stato text)
 returns jsonb security definer set search_path = public language plpgsql as $$
-declare v_id uuid;
+declare v_id uuid; v_motivo text;
 begin
   if not app_vede_scheda('mail') then return jsonb_build_object('success', false, 'error', 'Non hai accesso alle mail'); end if;
-  if p_stato not in ('rispondere', 'risolta') then return jsonb_build_object('success', false, 'error', 'Stato non valido'); end if;
+  if p_stato not in ('rispondere', 'risolta', 'risolvere') then return jsonb_build_object('success', false, 'error', 'Stato non valido'); end if;
   select m.id into v_id from mail_messaggi m
    where m.casella_id = p_casella and m.filo = p_filo and (m.direzione = 'out' or not m.automatica)
    order by m.ricevuto_at desc limit 1;
   if v_id is null then return jsonb_build_object('success', false, 'error', 'Conversazione non trovata'); end if;
+  if p_stato = 'risolvere' then
+    select g.motivo into v_motivo from mail_giudizi g
+     where g.casella_id = p_casella and g.filo = p_filo and g.messaggio_id = v_id and g.motivo not like 'Segnata da %';
+  end if;
   insert into mail_giudizi (casella_id, filo, messaggio_id, stato, motivo, deciso_da, tentativi, at)
-  values (p_casella, p_filo, v_id, p_stato, 'Segnata da ' || app_nickname(), app_nickname(), 0, now())
+  values (p_casella, p_filo, v_id, p_stato, coalesce(v_motivo, 'Segnata da ' || app_nickname()), app_nickname(), 0, now())
   on conflict (casella_id, filo) do update set messaggio_id = excluded.messaggio_id, stato = excluded.stato,
     motivo = excluded.motivo, deciso_da = excluded.deciso_da, tentativi = 0, at = now();
   update mail_messaggi set nessuna_risposta_at = null, nessuna_risposta_da = null
-   where casella_id = p_casella and filo = p_filo and nessuna_risposta_at is not null and p_stato = 'rispondere';
+   where casella_id = p_casella and filo = p_filo and nessuna_risposta_at is not null and p_stato in ('rispondere', 'risolvere');
   return jsonb_build_object('success', true);
 end;
 $$;
@@ -152,7 +162,7 @@ update mail_tag set attivo = false where id in ('senza_risposta', 'aspetta_clien
 create index if not exists tasks_mail_idx on tasks (mail_id) where mail_id is not null;
 create index if not exists pratiche_email_idx on pratiche (lower(email));
 
--- Elenco con le viste nuove (rispondere, attesa, risolte), lo stato e il motivo di ogni conversazione
+-- Elenco con le viste nuove (rispondere, risolvere, attesa, risolte), lo stato e il motivo di ogni conversazione
 CREATE OR REPLACE FUNCTION public.tc_mail_lista(p_casella text, p_vista text, p_cerca text, p_prima timestamp with time zone, p_limite integer DEFAULT 50, p_tag text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -189,6 +199,7 @@ begin
         having
           case coalesce(p_vista, 'arrivo')
             when 'rispondere' then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
+            when 'risolvere'  then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
             when 'attesa'     then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
             when 'risolte'    then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
             when 'arrivo'     then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
@@ -210,7 +221,7 @@ begin
                 or m.testo ilike '%' || v_cerca || '%'))
       ) x
       left join _tc_mail_stati() s on s.casella_id = x.casella_id and s.filo = x.filo
-      where case p_vista when 'rispondere' then s.stato = 'rispondere' when 'attesa' then s.stato = 'attesa'
+      where case p_vista when 'rispondere' then s.stato = 'rispondere' when 'risolvere' then s.stato = 'risolvere' when 'attesa' then s.stato = 'attesa'
                          when 'risolte' then s.stato = 'risolta' else true end
       order by x.ultima desc
       limit case when p_tag is null then least(greatest(coalesce(p_limite, 50), 1), 200) end) w
@@ -240,8 +251,10 @@ begin
                      where m.casella_id = c.id and m.direzione = 'in' and not m.automatica and m.letta_at is null
                        and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
       ,'da_rispondere', coalesce(r.n, 0)
+      ,'da_risolvere', coalesce(r.risolvere, 0)
     ) order by c.nome, c.indirizzo) from mail_caselle c
-      left join (select s.casella_id, count(*) as n from _tc_mail_stati() s where s.stato = 'rispondere' group by 1) r on r.casella_id = c.id
+      left join (select s.casella_id, count(*) filter (where s.stato = 'rispondere') as n, count(*) filter (where s.stato = 'risolvere') as risolvere
+                   from _tc_mail_stati() s where s.stato in ('rispondere', 'risolvere') group by 1) r on r.casella_id = c.id
      where c.attivo
   ), '[]'::jsonb));
 end;

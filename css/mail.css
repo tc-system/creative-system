@@ -19,7 +19,7 @@
 .mail-list-head { display: flex; flex-direction: column; gap: 10px; }
 .mail-boxes:empty { display: none; }
 /* Schede larghe quanto la pagina, tutte uguali; se lo spazio è poco vanno su due righe */
-.mail-list-head .segmented { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; width: 100%; overflow: visible; }
+.mail-list-head .segmented { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; width: 100%; overflow: visible; }
 .mail-list-head .segmented button { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .mail-rispondere-n { margin-left: 3px; font-variant-numeric: tabular-nums; }
 .mail-search { width: 100%; }
@@ -232,7 +232,7 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
   .mail-list { overflow: visible; }
   .mail-page:not(.is-reading) .mail-read-pane { display: none; }
   .mail-page.is-reading .mail-list-pane, .mail-page.is-reading .mail-list-head { display: none; }
-  .mail-list-head .segmented { grid-template-columns: 1.6fr repeat(3, minmax(0, 1fr)); }
+  .mail-list-head .segmented { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mail-list-head .segmented button { font-size: 0.72rem; padding-left: 2px; padding-right: 2px; }
   .mail-thread { overflow: visible; padding: 12px; }
   .mail-back { display: inline-flex; }
