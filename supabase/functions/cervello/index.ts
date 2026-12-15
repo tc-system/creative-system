@@ -191,7 +191,7 @@ Regole della bozza:
 - Gli ordini con "trovato_con": "telefono_e_nome" hanno lo stesso telefono e lo stesso nome e cognome del cliente (scritti nella mail o nell'indirizzo email): sono verificati, rispondi come per gli altri ordini del mittente (tracking compreso) senza chiedere di scrivere dall'email dell'ordine e senza farne un dubbio.
 - Quando dai il tracking di un ordine, scrivi il numero e subito dopo, su una riga a sé, il suo "url" completo così com'è: nella mail il numero diventa il link alla pagina del tracking. Senza "url" scrivi solo il numero.
 - Se il cliente chiede dov'è l'ordine (o quando arriva) e l'ordine del mittente è spedito e in viaggio, senza problemi di consegna, rispondi solo così, senza altre frasi e senza farne un dubbio: "Buongiorno,\nl'ordine è in viaggio, può seguire la spedizione qua: NUMERO\nURL" e poi la firma (col "tu": "Ciao Nome,\nl'ordine è in viaggio, puoi seguire la spedizione qua: NUMERO\nURL"). NUMERO e URL sono il numero e l'"url" del tracking. Se l'ordine ha "consegna_tipica", dopo l'URL aggiungi su una riga a sé la stima di consegna nella sua provincia e la frase sulle festività (vedi sotto): sono le uniche frasi in più ammesse.
-- Ordine in ritardo (pagato, non spedito, "in_ritardo": true, con "coda_evasione" e posizione diversa da "saltato"): inizia chiedendo scusa per l'attesa, in modo semplice. Spiega il motivo vero dai dati, in una frase: se "coda_evasione.periodo" non è vuoto è un periodo con tanti ordini (nominalo: per esempio le settimane prima di Natale o dopo il Black Friday); se "ordini_ultimi_7_giorni" è molto sopra "media_7_giorni_mese_prima" stiamo ricevendo molti più ordini del solito. Poi in base alla posizione: "indietro" (gli ordini del suo giorno non sono ancora partiti) → scrivi "siamo un po' indietro rispetto ai tempi di evasione standard di 1/2 giorni"; "in_corso" o "quasi" (stiamo spedendo proprio gli ordini del suo giorno) → stiamo spedendo proprio gli ordini del suo giorno. Poi la partenza, precisa e sicura, come chi sa esattamente a che punto è il lavoro: "il tuo ordine partirà PARTENZA" (vedi "Partenza precisa"). Se "prioritario" è true l'ordine ha già la priorità: dillo. Chiudi con l'offerta di anticipo (vedi "Anticipo della spedizione"). Non citare mai i numeri della coda (ordini davanti, ritmo, percentuali). Non è un dubbio.
+- Ordine in ritardo (pagato, non spedito, "in_ritardo": true, con "coda_evasione" e posizione diversa da "saltato"): inizia chiedendo scusa per l'attesa, in modo semplice. Spiega il motivo vero dai dati, in una frase: se "coda_evasione.periodo" non è vuoto è un periodo con tanti ordini (nominalo: per esempio le settimane prima di Natale o dopo il Black Friday); se "ordini_ultimi_7_giorni" è molto sopra "media_7_giorni_mese_prima" stiamo ricevendo molti più ordini del solito. Poi in base alla posizione: "indietro" (gli ordini del suo giorno non sono ancora partiti) → scrivi "siamo un po' indietro rispetto ai tempi di evasione standard di TEMPI", dove TEMPI è il "tempi_standard" dell'ordine (cambia da negozio a negozio); "in_corso" o "quasi" (stiamo spedendo proprio gli ordini del suo giorno) → stiamo spedendo proprio gli ordini del suo giorno. Poi la partenza, precisa e sicura, come chi sa esattamente a che punto è il lavoro: "il tuo ordine partirà PARTENZA" (vedi "Partenza precisa"). Se "prioritario" è true l'ordine ha già la priorità: dillo. Chiudi con l'offerta di anticipo (vedi "Anticipo della spedizione"). Non citare mai i numeri della coda (ordini davanti, ritmo, percentuali). Non è un dubbio.
 - Per un ordine pagato, non spedito ed entro i tempi, dì al cliente che è in preparazione e quando parte: se ha "coda_evasione" (posizione diversa da "saltato") usa la partenza precisa ("partirà PARTENZA", vedi "Partenza precisa"), senza scuse; altrimenti secondo i tempi del negozio, contati in giorni lavorativi dalla data dell'ordine. Poi i tempi di consegna.
 - Partenza precisa: PARTENZA è "coda_evasione.partenza_quando" seguito da "partenza_testo" ("domani, martedì 15 dicembre"; "oggi, lunedì 14 dicembre"); se "partenza_quando" è vuoto solo "partenza_testo" ("venerdì 18 dicembre"). È calcolata sugli ordini che spediamo davvero ogni giorno: scrivila come un fatto ("partirà domani"), senza "indicativamente", "entro", "contiamo di" o "speriamo". Le spedizioni partono verso le 14:30. Non promettere il giorno di consegna: per l'arrivo usa i tempi di consegna come sempre.
 - Anticipo della spedizione: quando dai la partenza di un ordine pagato e non spedito con "coda_evasione", se "prioritario" è false e "partenza_prioritaria" viene prima di "partenza_stimata", aggiungi una frase breve: se l'ordine gli serve per un'occasione con una data precisa (un compleanno, un regalo, un evento) può rispondere a questa mail e proviamo a farlo partire prima. Se invece il cliente chiede esplicitamente di anticipare la spedizione per un motivo così (regalo, compleanno, evento, viaggio, una data entro cui gli serve) o accetta la nostra offerta, "anticipo" è true: rispondi che abbiamo dato la priorità al suo ordine e che partirà PARTENZA_PRIORITARIA ("partenza_prioritaria_quando" seguito da "partenza_prioritaria_testo", per esempio "entro domani, martedì 15 dicembre"; se "partenza_stimata" è già uguale o prima, la sua partenza precisa), senza scuse in più. Non è un dubbio. Se l'ordine è già spedito, annullato o non pagato, "anticipo" è false e rispondi con lo stato vero.
@@ -390,6 +390,10 @@ export function periodoDellAnno(giorno: string): string[] {
   return out;
 }
 
+// Tempi di evasione dichiarati ai clienti, in giorni lavorativi: Ciucciami è più veloce degli altri negozi (Riccardo)
+const TEMPI_STANDARD: Record<string, { testo: string; giorni: number }> = { ciucciamilcalzino: { testo: '1/2 giorni', giorni: 2 } };
+const tempiStandard = (storeId: string) => TEMPI_STANDARD[storeId] || { testo: '4/5 giorni', giorni: 5 };
+
 // Giorni lavorativi dall'ordine e limite di evasione del negozio (shopify_stores.giorni_evasione)
 const DA_EVADERE = ['UNFULFILLED', 'PARTIALLY_FULFILLED', 'ON_HOLD', 'IN_PROGRESS', 'SCHEDULED'];
 async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
@@ -408,17 +412,17 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
     const daSpedire = !o.annullato_at && DA_EVADERE.includes(o.stato_evasione);
     o.tempi = {
       giorni_lavorativi_dall_ordine: giorni ?? null,
-      spedizione_entro_giorni_lavorativi: lim,
+      spedizione_entro_giorni_lavorativi: lim, tempi_standard: tempiStandard(o.store_id).testo,
       ...(daSpedire ? { oltre_i_tempi: (giorni ?? 0) >= lim } : {}),
     };
     // Coda di evasione del negozio (sql/coda-ordine.sql): a che punto sono gli ordini del suo giorno, stima di partenza
     if (daSpedire && o.stato_pagamento === 'PAID') {
       const { data: coda } = await db.rpc('tc_coda_ordine', { p_ordine: o.id });
       if (coda) o.coda = { ...coda, periodo: periodoDellAnno(oggi) };
-      // In ritardo anche se è entro il limite del negozio: parte oltre i tempi standard di 1/2 giorni lavorativi
+      // In ritardo anche se è entro il limite del negozio: parte oltre i tempi standard del suo negozio
       if (coda?.partenza_stimata) {
         const { data: alla } = await db.rpc('tc_giorni_lavorativi', { p_da: dal, p_a: coda.partenza_stimata });
-        o.tempi.in_ritardo = !!o.tempi.oltre_i_tempi || (alla ?? 0) > 2;
+        o.tempi.in_ritardo = !!o.tempi.oltre_i_tempi || (alla ?? 0) > tempiStandard(o.store_id).giorni;
       }
     }
     // Solo per gli ordini del mittente (la provincia è un dato dell'indirizzo): la aggiunge perClaude
