@@ -4136,8 +4136,11 @@ function renderLoginScreen() {
 }
 
 // Il database non risponde all'apertura: lo si dice, invece di lasciare la pagina vuota.
-// Se la risposta arriva dopo, si entra da soli.
+// Se la risposta arriva dopo si entra da soli; altrimenti si ricarica ogni 30 secondi.
+let avvioRiprova = null;
 function renderDatabaseFermo() {
+  clearTimeout(avvioRiprova);
+  avvioRiprova = setTimeout(() => location.reload(), 30000);
   const overlay = document.getElementById('login-overlay');
   if (!overlay) return;
   overlay.style.display = 'flex';
@@ -4165,6 +4168,7 @@ async function avviaGestionale(authPronta) {
     if (TCAuth.isLoggedIn()) await startApp();
     else if (TCAuth._erroreProfilo) renderDatabaseFermo();
     else renderLoginScreen();
+    if (!TCAuth._erroreProfilo) clearTimeout(avvioRiprova);
   } catch (e) {
     console.error('[Avvio]', e);
     renderDatabaseFermo();
