@@ -68,7 +68,8 @@ NEGOZI = [
     ('Negozi', re.compile(r'ordin[ei](?:dal)?(?:sit[oi]|shop|shopify|negozi[oi]?)|^(?:sit[oi]|shop|shopify|negozi[oi]?)(?:ordin[ei])? ')),
 ]
 SCIOLTI_ATTESA = 120   # secondi senza modifiche prima di spostare un file sciolto
-URGENZE = re.compile(r'urgenz[ae]', re.I)   # conto terzi: cartelle copiate tutti i giorni lavorativi
+URGENZE = re.compile(r'urgenz[ae]', re.I)   # conto terzi: cartella letta anche se sta in radice
+CT_DALLE, CT_ALLE = (6, 0), (17, 0)   # conto terzi: orario in cui si guarda il Drive (tutti i giorni)
 NUMERO = re.compile(r'^\d{1,3}\s*-\s*')
 # File da stampare con la colla nera: dalle cartelle degli ordini, sciolti, nella cartella "COLLA NERA"
 COLLA_NERA = 'COLLA NERA'
@@ -1035,26 +1036,21 @@ def scarica_caricati(cfg, cartella, prova):
 
 
 def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
-    """Alle 5 e poi ogni ora fino alle 14, nei giorni lavorativi: i file nuovi della cartella Drive
-    del cliente vanno in 1. Stampare/<cliente> sul NAS e si registrano (senza contarli). Si contano nel conto
-    terzi, e su Drive vanno in STAMPATO, quando in sede si spostano in <cliente>/stampato (vedi ct_stampato). Nei giorni di stampa del cliente (di solito mar e gio) tutti i file; negli
-    altri giorni lavorativi solo quelli nelle cartelle URGENZE. Il resto aspetta il giorno di stampa."""
+    """Ogni minuto, tutti i giorni dalle 6:00 alle 17:00 (Riccardo, 2026-12-15): i file nuovi della cartella
+    Drive del cliente vanno in 1. Stampare/1 - <cliente> sul NAS e si registrano (senza contarli). Si contano nel
+    conto terzi, e su Drive vanno in STAMPATO, quando in sede si spostano in <cliente>/stampato (vedi ct_stampato)."""
     if not os.path.exists(GOOGLE) or not os.path.isdir(cartella_nas):
         return
     ora = datetime.now()
-    if not forza and not (5 <= ora.hour <= 14):
+    if not forza and not (CT_DALLE <= (ora.hour, ora.minute) <= CT_ALLE):
         return
     dati = rpc(cfg, 'tc_dtf_ct_dati', {'p_chiave': cfg['chiave']})
-    if not dati.get('success') or not dati.get('clienti') or not (dati.get('lavorativo') or forza):
+    if not dati.get('success') or not dati.get('clienti'):
         return
     noti = dati.get('files') or {}
-    fatte = stato.setdefault('ct_ore', {})
-    giro = ora.strftime('%Y-%m-%d %H')
+    stato.pop('ct_ore', None)   # prima del 2026-12-15 si passava una volta all'ora
     tok = None
     for c in dati['clienti']:
-        if not forza and fatte.get(c['id']) == giro:
-            continue
-        solo_urgenze = not forza and ora.isoweekday() not in (c.get('giorni') or [2, 4])
         cartella = drive_id(c.get('drive_url'))
         if not cartella:
             print(f"  conto terzi {c['nome']}: link della cartella non valido", file=sys.stderr)
@@ -1065,8 +1061,6 @@ def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
         except urllib.error.HTTPError as e:
             print(f"  conto terzi {c['nome']}: cartella non leggibile ({e.code}): è condivisa con l'account robot?", file=sys.stderr)
             continue
-        if solo_urgenze:
-            files = [f for f in files if any(URGENZE.fullmatch(p.strip()) for p in f['percorso'].split('/')[:-1])]
 
         # Da copiare: i file mai copiati (o cambiati dopo la copia)
         def contato(f):
@@ -1105,9 +1099,6 @@ def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
                     copie[copia_chiave(c['id'], os.path.basename(x['_p']))] = {
                         'id': x['_f']['id'], 'mese': x['_f']['mese'], 'percorso': x['_f']['percorso']}
                 salva_copie(copie)
-
-        if not prova:
-            fatte[c['id']] = giro
 
 
 # ── "Fatto" dalla coda DTF-STAMPA: i file stampati escono da 1. Stampare ──
@@ -1745,7 +1736,7 @@ def main():
     ap.add_argument('--prova', action='store_true')
     ap.add_argument('--cartella', default=CARTELLA)
     ap.add_argument('--conto-terzi-ora', action='store_true',
-                    help='conto terzi subito, anche fuori dai giorni e dagli orari di stampa')
+                    help='conto terzi subito, anche fuori orario')
     a = ap.parse_args()
 
     cfg = leggi_config()

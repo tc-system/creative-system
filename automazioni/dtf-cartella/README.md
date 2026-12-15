@@ -87,9 +87,9 @@ Prova senza scrivere né rinominare: `python3 dtf_cartella.py --prova`
 
 Iter (deciso 2026-11-19):
 1. Il cliente (es. K1) carica i DTF nella sua cartella Google Drive.
-2. Nei suoi **giorni di stampa** (scheda cliente, di solito mar e gio; solo giorni lavorativi)
-   **alle 5:00** lo script copia i file nuovi in `DTF/1. Stampa/1. Stampare/1 - <cliente>` (es. `1 - K1`).
-   La cartella sta in cima alla coda DTF interno; niente task "senza ordine".
+2. **Ogni minuto, tutti i giorni dalle 6:00 alle 17:00** (dal 2026-12-15, anche weekend e festivi) lo script
+   copia i file nuovi in `DTF/1. Stampa/1. Stampare/1 - <cliente>` (es. `1 - K1`), qualunque sia il giorno di
+   stampa. La cartella sta in cima alla coda DTF interno; niente task "senza ordine".
 3. Subito dopo li registra (`tc_dtf_ct_copiati`, `copiato_at`) **senza contarli**: si contano nel calendario
    **DTF Conto terzi** solo da stampati (`sql/dtf-ct-stampato.sql`, dal 2026-11-26). **Su Drive restano dove sono**.
    - Dentro `1 - K1` c'è la sottocartella `stampato` (la crea lo script). Quando in sede si sposta un file lì,
@@ -98,11 +98,8 @@ Iter (deciso 2026-11-19):
      (legame copia ↔ Drive in `ct_copie.json` sul Mac mini; i file copiati prima del 26/11 erano già in STAMPATO).
    - **Ogni venerdì dalle 23:30** si cancellano i file in `1 - K1/stampato` (non quelli non ancora spostati su
      Drive per un errore: restano finché lo spostamento riesce). La cartella `stampato` non conta nei metri.
-4. Quello che arriva dopo le 5 segue lo stesso giro **ogni ora fino alle 14**; dopo le 14 aspetta il
-   prossimo giorno di stampa.
-5. **URGENZE** (dal 2026-11-20): le cartelle `URGENZE` (nel mese, es. `2026/11 - Novembre/URGENZE`, o nella
-   radice) fanno lo stesso giro **tutti i giorni lavorativi, lun–ven, dalle 5 alle 14**. Negli altri giorni si
-   copia solo da lì; nei giorni di stampa tutto. Vanno nella STAMPATO del loro mese come gli altri (da `1 - K1/stampato`).
+4. Quello che arriva dopo le 17 si copia alle 6 del mattino dopo. Le cartelle `URGENZE` (nel mese o nella
+   radice) seguono lo stesso giro.
 
 - Cartelle Drive divise per anni/mesi (`2026/11 - Novembre`): si leggono solo mese corrente e precedente,
   esclusa STAMPATO.
@@ -110,7 +107,7 @@ Iter (deciso 2026-11-19):
   API), **Editor** della cartella del cliente (serve per spostare in STAMPATO). Chiave JSON in
   `~/Library/Application Support/TC DTF/google.json` (600), mai nel repository.
 - Prova senza copiare/contare/spostare: `python3 dtf_cartella.py --prova --conto-terzi-ora`.
-  `--conto-terzi-ora` da solo fa il giro subito anche fuori da giorni e orari.
+  `--conto-terzi-ora` da solo fa il giro subito anche fuori orario.
 - Database: `sql/dtf-ct-drive.sql`, `sql/dtf-ct-copia.sql`.
 
 ## Ordini nuovi: file DTF preparati da soli

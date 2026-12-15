@@ -16,8 +16,8 @@ const DTF_STAMPATI_DAYS = 90;                  // in "Stampati" gli ultimi 90 gi
 const DTF_CT_ROBOT = 'dtf-lettore@tc-dtf.iam.gserviceaccount.com';   // account Google che legge le cartelle Drive
 const DTF_GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
-// Conto terzi da Google Drive. Nei giorni di stampa il Mac mini copia i file nuovi in
-// 1. Stampare/<cliente> (es. "K1"), li conta nel calendario e su Drive li sposta in STAMPATO
+// Conto terzi da Google Drive. Ogni minuto, dalle 6 alle 17, il Mac mini copia i file nuovi in
+// 1. Stampare/<cliente> (es. "K1"); da stampati li conta nel calendario e su Drive vanno in STAMPATO
 // (automazioni/dtf-cartella). Qui serve solo l'elenco dei clienti per riconoscere la loro cartella.
 const DtfCt = {
   clients: [],
@@ -1429,7 +1429,7 @@ function dtfOpenClientForm(id = null) {
             ${DTF_GIORNI.map((g, i) => `<button type="button" class="dtf-giorno" data-g="${i + 1}" aria-pressed="${(c?.giorni || [2, 4]).includes(i + 1)}"
               onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') !== 'true')">${g}</button>`).join('')}
           </div>
-          <span class="settings-section-hint" style="margin:4px 0 0;">In questi giorni i suoi file vanno in cima alla coda DTF interno. Quelli nella cartella URGENZE arrivano tutti i giorni lavorativi.</span></div>
+          <span class="settings-section-hint" style="margin:4px 0 0;">I file nuovi del Drive arrivano nella sua cartella da soli, ogni minuto dalle 6 alle 17, tutti i giorni.</span></div>
         <div class="dtf-access">
           <div class="form-group"><label class="form-label" for="dtf-c-pwd">Password per il cliente</label>
             <input id="dtf-c-pwd" type="password" class="form-input" autocomplete="new-password" minlength="8"
