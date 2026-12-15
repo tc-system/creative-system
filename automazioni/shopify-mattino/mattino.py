@@ -1644,8 +1644,11 @@ def giro(args, applica, reg):
             if avvisi:
                 errori_negozio[i] = avvisi[-1]
         esito = {n['id']: {'fatti': fatti.get(n['id'], []), 'errore': errori_negozio.get(n['id'])} for n in dati['negozi']}
-        risposta = invia_esito(not errori_negozio, esito)
-        reg.scrivi(f"Centro di controllo: {risposta['ordini_avanzati']} ordini passati alla preparazione")
+        try:   # i file si caricano comunque: il 2026-12-15 un errore qui ha lasciato vuote le Stampe del giorno
+            risposta = invia_esito(not errori_negozio, esito)
+            reg.scrivi(f"Centro di controllo: {risposta['ordini_avanzati']} ordini passati alla preparazione")
+        except Exception as e:
+            errori.append(f"Esito non arrivato al Centro di controllo ({type(e).__name__}: {str(e)[:120]})")
     # 7. Copia nella scheda "File del mattino": dopo tag ed esito, così un problema qui non ferma la stampa
     tutto_caricato = False
     try:
