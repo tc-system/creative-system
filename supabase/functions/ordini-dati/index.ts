@@ -20,7 +20,7 @@
 // con fonte 'verifica', dalla scheda Shop sulla via suggerita dalle mappe): tutto l'indirizzo in un colpo.
 // Con { azione: 'cambia-via', ordine_id, nuova } (un admin dalla scheda Shop): mette su Shopify la via suggerita
 // dalle mappe, rilegge l'ordine da Shopify e risponde con l'indirizzo com'è lì dopo il cambio.
-// Con { azione: 'segna-pagato', ordine_id } (un admin da Brand → Non pagati): segna l'ordine pagato su Shopify, poi qui.
+// Con { azione: 'segna-pagato', ordine_id } (da Brand → Non pagati: un admin o chi ha il permesso «Ordini non pagati»): segna l'ordine pagato su Shopify, poi qui.
 //   Con prova: true dice solo se Shopify lo lascerebbe segnare, senza toccare niente.
 //
 // Chi la può chiamare: il cron del database (x-sync-key) oppure un admin collegato.
@@ -355,6 +355,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const body = await req.json().catch(() => ({}));
   let chi = 'automatico';
   const syncKey = Deno.env.get('SHOPIFY_SYNC_KEY');
   if (!syncKey || req.headers.get('x-sync-key') !== syncKey) {
@@ -362,11 +363,18 @@ Deno.serve(async (req) => {
     const { data: caller } = await db.auth.getUser(jwt);
     if (!caller?.user) return fail('Accesso richiesto', 401);
     const { data: me } = await db.from('app_users').select('is_admin').eq('auth_id', caller.user.id).maybeSingle();
-    if (!me?.is_admin) return fail('Solo gli admin', 403);
-    chi = caller.user.email || caller.user.id;
+    if (!me?.is_admin) {
+      // Chi non è admin può solo segnare i pagamenti, col suo permesso (sql/permesso-pagamenti.sql)
+      if (body?.azione !== 'segna-pagato') return fail('Solo gli admin', 403);
+      const utente = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+        auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${jwt}` } },
+      });
+      const { data: puo } = await utente.rpc('tc_pagamenti_permesso');
+      if (puo !== true) return fail('Serve il permesso Ordini non pagati', 403);
+    }
+    chi = (caller.user.email || caller.user.id).split('@')[0];
   }
 
-  const body = await req.json().catch(() => ({}));
   if (body?.azione === 'leggi-indirizzo') {
     try { return reply({ success: true, ...(await leggiIndirizzo(db, body)) }); }
     catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
