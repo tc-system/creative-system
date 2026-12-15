@@ -3939,7 +3939,7 @@ async function createNewUser() {
 
 // ── Permessi di un account: schede visibili + gestione economica ──
 
-let _access = null;   // { nick, schede: Set, economia, corrispettivi }
+let _access = null;   // { nick, schede: Set, economia, corrispettivi, pagamenti }
 
 function openUserAccessDialog(nick) {
   const u = _usersList.find(x => x.nickname === nick);
@@ -3949,6 +3949,7 @@ function openUserAccessDialog(nick) {
     schede: new Set(Array.isArray(u.schede) ? u.schede : ALL_SECTIONS().map(i => i.id)),
     economia: !!u.can_view_economics,
     corrispettivi: !!u.vede_corrispettivi,
+    pagamenti: !!u.vede_pagamenti,
   };
   renderAccessDialog();
 }
@@ -3986,6 +3987,10 @@ function renderAccessDialog() {
           <span><strong>Corrispettivi</strong><small>Solo gli incassi giornalieri, senza Cassa e costi (con la gestione economica li vede già)</small></span>
           <input type="checkbox" class="switch" ${a.corrispettivi ? 'checked' : ''} onchange="_access.corrispettivi=this.checked">
         </label>
+        <label class="switch-row">
+          <span><strong>Ordini non pagati</strong><small>In Brand: vede gli ordini Shopify da pagare e li segna pagati</small></span>
+          <input type="checkbox" class="switch" ${a.pagamenti ? 'checked' : ''} onchange="_access.pagamenti=this.checked">
+        </label>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
           <button type="button" class="btn btn-secondary" onclick="closeModal('access-modal')">Annulla</button>
           <button type="submit" class="btn btn-primary" id="ac-save">Salva</button>
@@ -4013,7 +4018,7 @@ async function saveAccessDialog() {
   const btn = document.getElementById('ac-save');
   btn.disabled = true;
   try {
-    await TCAuth.setUserAccess(a.nick, { schede, economia: a.economia, corrispettivi: a.corrispettivi });
+    await TCAuth.setUserAccess(a.nick, { schede, economia: a.economia, corrispettivi: a.corrispettivi, pagamenti: a.pagamenti });
     showToast(`Permessi di ${a.nick} aggiornati — effettivi al prossimo accesso`);
     closeModal('access-modal');
     refreshUsersSection();

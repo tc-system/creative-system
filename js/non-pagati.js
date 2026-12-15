@@ -1,7 +1,7 @@
 /**
  * T&C Factory — Brand → Non pagati: riscontro dei pagamenti degli ordini Shopify di tutti i negozi
  *
- *  Ultimo bottone a destra nella fila dei brand (solo admin, come Shopify e Spedizioni): #/comunicazione/non-pagati
+ *  Ultimo bottone a destra nella fila dei brand (admin, o permesso «Ordini non pagati» dell'account: sql/permesso-pagamenti.sql): #/comunicazione/non-pagati
  *  Ordini non annullati ancora da pagare, anche già spediti. La spunta segna l'ordine pagato su Shopify
  *  (funzione ordini-dati, azione 'segna-pagato') e poi nel gestionale: da lì non si torna indietro, quindi chiede conferma.
  */
@@ -11,16 +11,14 @@ const NON_PAGATI_ID = 'non-pagati';
 const nonPagatiAperto = () => Nav.current === 'comunicazione' && Comun.canale === NON_PAGATI_ID;
 
 async function nonPagatiCarica() {
-  if (!TCAuth.isAdmin()) return;
-  const { data, error } = await supabaseClient.from('shopify_orders').select(`${SHOP_ORDINE_CAMPI}, pagamento`)
-    .is('annullato_at', null).not('stato_pagamento', 'in', '(PAID,PARTIALLY_REFUNDED,REFUNDED,VOIDED)')
-    .order('creato_at', { ascending: false }).limit(1000);
-  NonPagati.errore = error?.message || null;
-  if (!error) NonPagati.lista = data || [];
+  if (!TCAuth.canViewPagamenti()) return;
+  const { data, error } = await supabaseClient.rpc('tc_ordini_non_pagati');
+  NonPagati.errore = error?.message || (data?.success ? null : data?.error || 'Errore');
+  if (!NonPagati.errore) NonPagati.lista = data.ordini || [];
 }
 
 function renderNonPagatiBottone() {
-  if (!TCAuth.isAdmin()) return '';
+  if (!TCAuth.canViewPagamenti()) return '';
   const n = NonPagati.lista?.length || 0, on = Comun.canale === NON_PAGATI_ID;
   return `
     <button type="button" class="glass-card com-negozio-btn com-nonpagati-btn ${on ? 'is-on' : ''}" role="tab" aria-selected="${on}"
@@ -47,7 +45,7 @@ function nonPagatiRiga(o) {
       <div class="ctrl-cell"><strong class="ctrl-num">${escapeHtml(o.numero)}</strong></div>
       <div class="ctrl-cell"><strong class="ctrl-ell" style="color:color-mix(in srgb, ${coloreNegozio(o.store_id) || '#64748b'} 70%, var(--text-primary))">${escapeHtml(comNegozio(o.store_id)?.label || o.store_id)}</strong></div>
       <div class="ctrl-cell"><span title="Da ${escapeHtml(ctrlTestoGiorni(eta))}">${data}</span></div>
-      <div class="ctrl-cell">${o.email || o.telefono ? `<button type="button" class="ctrl-click ctrl-ell is-strong" onclick="apriStoricoCliente('${o.id}')" title="Storico ordini del cliente">${cliente}</button>` : `<strong class="ctrl-ell">${cliente}</strong>`}</div>
+      <div class="ctrl-cell">${TCAuth.isAdmin() && (o.email || o.telefono) ? `<button type="button" class="ctrl-click ctrl-ell is-strong" onclick="apriStoricoCliente('${o.id}')" title="Storico ordini del cliente">${cliente}</button>` : `<strong class="ctrl-ell">${cliente}</strong>`}</div>
       <div class="ctrl-cell">${o.email ? `<button type="button" class="ctrl-click ctrl-ell" onclick="ordineScriviMail('${o.id}')" title="Scrivi a ${escapeHtml(o.email)}">${escapeHtml(o.email)}</button>` : '<small>—</small>'}</div>
       <div class="ctrl-cell"><span>${escapeHtml(NON_PAGATI_METODI[o.pagamento] || o.pagamento || '—')}</span></div>
       <div class="ctrl-cell"><span class="td-tag" style="--c:${evasione[1]};">${escapeHtml(evasione[0])}</span></div>

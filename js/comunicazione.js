@@ -13,7 +13,7 @@
  * Shopify e Spedizioni (solo admin) riusano le schede Shop e Spedizioni che erano nel Centro di controllo,
  * filtrate sul negozio (renderControlOrders / renderControlGls).
  * WhatsApp: da configurare.
- * Non pagati (2026-12-15): ultimo bottone a destra, ordini Shopify da pagare di tutti i negozi, js/non-pagati.js (solo admin).
+ * Non pagati (2026-12-15): ultimo bottone a destra, ordini Shopify da pagare di tutti i negozi, js/non-pagati.js (admin o permesso «Ordini non pagati»).
  * Analytics (2026-12-12): vendite ed evasione del negozio per mese e anno, js/analytics.js (solo con la gestione economica).
  * Resi e reclami (2026-12-09): pratiche post-vendita per ordine (resi, rimborsi, consegnati ma non ricevuti), js/pratiche.js.
  * Da fare (dal 2026-12-06, al posto della sezione Task): i task aperti del negozio arrivati dalle mail del cervello
@@ -155,7 +155,7 @@ async function openComunicazionePage() {
   // Analytics, Report e ADV ora stanno in Analisi
   if (['analytics', 'report', 'adv'].includes(can) && Nav.isAllowed('analisi')) return Nav.go('analisi', `${neg}/${can}`);
   // Non pagati: pagina di tutti i negozi, senza brand scelto
-  if (neg === NON_PAGATI_ID && TCAuth.isAdmin()) {
+  if (neg === NON_PAGATI_ID && TCAuth.canViewPagamenti()) {
     if (Comun.canale !== NON_PAGATI_ID) Comun.canalePrima = Comun.canale;
     Comun.negozio = null;
     Comun.canale = NON_PAGATI_ID;
