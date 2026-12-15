@@ -7,6 +7,7 @@ colore in un altro ordine: la libreria lo conserva, così il mattino lo mette al
 Cartella (CS_LIBRERIA_CALZINI, di base ~/shopify-mattino/libreria-calzini):
   <negozio>/<chiave>.png         file presi da Customily (li scrive lo script)
   <negozio>/a-mano/<chiave>.png  file messi a mano: vincono sempre su quelli di Customily
+  <negozio>/nas/<chiave>.png     copia delle grafiche "print" sul NAS (solo Ciucciami), se Customily non ha mai dato il file
   indice.json                    per ogni chiave: file, impronta dei pixel, ordini da cui viene, campioni
 
 Chiave = handle del prodotto, più il colore se il prodotto ha varianti di colore (la taglia non conta):
@@ -26,6 +27,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import time
 import unicodedata
@@ -45,6 +47,31 @@ NOME_TAGLIA = re.compile(r'taglia|size|misura|numero|quantit|pezzi', re.I)
 VALORE_TAGLIA = re.compile(r'^(x{0,3}s|m|x{0,3}l|\d+\s*x?l|\d{2}\s*[-/]\s*\d{2}.*|.*\(\d{2}\s*[-/]\s*\d{2}\).*|default title)$', re.I)
 # Ciucciami vende quasi solo calzini, anche con titoli senza "Calzini" ("Se tutto passa, salutamelo")
 NON_CALZINI_CIUCCIAMI = re.compile(r'stampa nome|portachiavi|gift ?card|patch|t-?shirt|personalizzazione', re.I)
+
+
+# Grafiche pronte per la stampa sul NAS: "03 Grafiche/<collezione>/.../print/<nome>.png" (richiesta utente 2026-12-15:
+# i calzini di Ciucciami non devono mancare mai). Il nome del file deve essere quello del prodotto, spazi e simboli a parte
+NAS_CIUCCIAMI = Path(os.environ.get('CS_NAS_CIUCCIAMI', '~/NAS/DATI/Ciucciami')).expanduser()
+LARGHEZZA_MIN_NAS = 2500   # 23 cm a 276 dpi: i .jpg da 653 pixel (72 dpi) verrebbero sgranati
+# Prodotti col file che si chiama in un altro modo: handle -> percorso dentro NAS_CIUCCIAMI (controllati a vista)
+NOMI_NAS = {
+    'calzini-anti-social-fai-con-calma-che-tanto-non-ti-aspetto': '03 Grafiche/Anti Social/print/fai con calma.png',
+    'calzini-anti-social-love-hate': '03 Grafiche/Anti Social/print/love hate.png',
+    'calzini-brr-brr-patapim': '03 Grafiche/Meme/print/patapim.png',
+    'calzini-creatinino-crocodilo': '03 Grafiche/Meme/print/crocodilo.png',
+    'calzini-mai-piu-moscio': '03 Grafiche/Fitness/print/moscio.png',
+    'calzini-fall-by-night-copia': '03 Grafiche/Autunno/print/fall pois.png',
+    'calzini-stranger-demogorgone': '03 Grafiche/Cinema/print/demogorgone.png',
+    'calzini-stranger-surfer-boy-pizza': '03 Grafiche/Cinema/print/surfer boy pizza.png',
+    'calzini-anti-running-running-club': '03 Grafiche/Running/print/antirunning.png',
+    'calzini-ultra-runner': '03 Grafiche/Running/print/ultrarunner1.png',
+    'calzini-ultra-runner-\ufe0f': '03 Grafiche/Running/print/ultrarunner2.png',
+    'calzini-nature-pink': '03 Grafiche/Pattern/print/bianco/abstract nature pink.png',
+    'calzini-nature-tale': '03 Grafiche/Pattern/print/bianco/abstract nature tale.png',
+    'calzini-nature-violet': '03 Grafiche/Pattern/print/bianco/abstract nature violet.png',
+    'calzini-nature-yellow': '03 Grafiche/Pattern/print/bianco/abstract nature yellow.png',
+    'calzini-watermelon-1': None,   # sul NAS "watermelon" è un altro disegno
+}
 
 
 def e_calzino(negozio, l):
@@ -77,6 +104,16 @@ def chiave(l):
     return '__'.join([handle] + [c for c in colori if c])
 
 
+def _attaccato(t):
+    return _slug(t).replace('-', '')
+
+
+def _misure_ok(p):
+    with Image.open(p) as im:
+        w, h = im.size
+    return w >= LARGHEZZA_MIN_NAS and abs(w / h - RAPPORTO) <= 0.01
+
+
 def impronta(dati):
     """Impronta dei pixel (Customily cambia metadati e compressione a ogni ordine) e misure."""
     with Image.open(io.BytesIO(dati)) as im:
@@ -94,6 +131,7 @@ class Libreria:
         self.cambiata = False
         # Solo dove la cartella c'è (Mac in sede): sul server la libreria è spenta
         self.attiva = self.cartella.is_dir()
+        self._nas = None
 
     def file(self, negozio, l):
         """Il file per questa riga: prima quello messo a mano, poi quello preso da Customily. None se non c'è."""
@@ -107,7 +145,51 @@ class Libreria:
         v = self.indice.get(negozio, {}).get(k)
         if v and v.get('stato') == 'ok' and (self.cartella / v['file']).is_file():
             return self.cartella / v['file']
-        return None
+        return self.dal_nas(l, k) if negozio == 'ciucciamilcalzino' and self.attiva else None
+
+    def file_nas(self, l, k):
+        """La grafica sul NAS per questo prodotto, None se non c'è, se è piccola o se ce n'è più d'una con quel nome."""
+        handle = k.split('__')[0]
+        if k in NOMI_NAS:
+            if NOMI_NAS[k] is None:
+                return None
+            p = NAS_CIUCCIAMI / NOMI_NAS[k]
+            return p if p.is_file() and _misure_ok(p) else None
+        if k != handle:   # col colore non si indovina: serve la voce in NOMI_NAS
+            return None
+        if self._nas is None:
+            self._nas = {}
+            for radice, cartelle, file in os.walk(NAS_CIUCCIAMI / '03 Grafiche'):
+                cartelle[:] = [c for c in cartelle if not c.startswith(('.', '@', '#'))]
+                if 'print' not in [x.lower() for x in Path(radice).parts]:
+                    continue
+                for f in file:
+                    if not f.startswith(('.', '~')) and f.lower().endswith(('.png', '.jpg', '.jpeg', '.tif', '.tiff')):
+                        self._nas.setdefault(_attaccato(Path(f).stem), []).append(Path(radice) / f)
+        nomi = {_attaccato(re.sub(r'^\s*calzin[io]\s*-?\s*', '', l.get('title') or '', flags=re.I)),
+                _attaccato(re.sub(r'^calzin[io]-', '', handle))} - {''}
+        trovati = [p for p in {p for n in nomi for p in self._nas.get(n, [])} if _misure_ok(p)]
+        return trovati[0] if len(trovati) == 1 else None
+
+    def dal_nas(self, l, k):
+        """Copia in <negozio>/nas/ la grafica del NAS (di nuovo se è cambiata). Col NAS spento vale la copia già fatta."""
+        cartella = self.cartella / 'ciucciamilcalzino' / 'nas'
+        fatta = next((p for p in cartella.glob('*') if p.stem == k and p.suffix != '.part'), None)
+        try:
+            p = self.file_nas(l, k)
+            if p is None:
+                return fatta
+            dest = cartella / f'{k}{p.suffix.lower()}'
+            a = p.stat()
+            if not dest.is_file() or (dest.stat().st_size, int(dest.stat().st_mtime)) != (a.st_size, int(a.st_mtime)):
+                cartella.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_suffix('.part')
+                shutil.copy2(p, tmp)
+                tmp.replace(dest)
+            return dest
+        except Exception as e:   # il NAS non deve mai fermare il giro
+            print(f'NAS Ciucciami: {k}: {type(e).__name__} {str(e)[:100]}', file=sys.stderr)
+            return fatta
 
     def nome_a_mano(self, negozio, l):
         k = chiave(l)

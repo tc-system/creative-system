@@ -1440,7 +1440,7 @@ def giro(args, applica, reg):
                     voci_stampa.append((n['id'], o['name'], l['title'], url, l['unfulfilledQuantity'], ritocco, (l, o['createdAt'])))
                     continue
                 # Senza il file di Customily: quello messo a mano, quello già prodotto da Customily per lo stesso
-                # calzino e colore (libreria), quello nostro sul NAS (Bienjugado Fun senza nome)
+                # calzino e colore (libreria), quello nostro sul NAS (Ciucciami: dentro libreria.file; Bienjugado Fun senza nome)
                 calzino = libreria_calzini.e_calzino(n['id'], l)
                 file = None
                 if calzino and not libreria_calzini.personalizzata(l):
