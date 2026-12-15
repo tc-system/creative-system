@@ -23,7 +23,7 @@ function renderNonPagatiBottone() {
   return `
     <button type="button" class="glass-card com-negozio-btn com-nonpagati-btn ${on ? 'is-on' : ''}" role="tab" aria-selected="${on}"
       aria-label="Non pagati${n ? `, ${n} ordini` : ''}" onclick="Nav.go('comunicazione', '${NON_PAGATI_ID}')">
-      <span>Non pagati</span>
+      <span>Non<br>pagati</span>
       ${n ? `<span class="com-badge" aria-hidden="true">${n > 99 ? '99+' : n}</span>` : ''}
     </button>`;
 }
