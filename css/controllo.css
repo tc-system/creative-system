@@ -1456,10 +1456,10 @@ html.dark .com-canale b { color: #f87171; }
 /* Brand → Non pagati: ultimo bottone della fila e riscontro dei pagamenti */
 .com-negozi-bar .com-nonpagati-btn, html.dark .com-negozi-bar .com-nonpagati-btn {
   flex: 0 0 76px; width: 76px; height: 76px; padding: 6px; margin-left: auto; cursor: pointer; touch-action: auto;
-  background: #fecaca; color: #991b1b; font: inherit; font-size: 0.74rem; font-weight: 800; line-height: 1.15; text-align: center;
+  background: #fecaca; color: #991b1b; font: inherit; font-size: 2rem; font-weight: 800; line-height: 1;
 }
 .com-negozi-bar .com-nonpagati-btn:hover { background: #fca5a5; }
-@media (max-width: 600px) { .com-negozi-bar .com-nonpagati-btn { flex-basis: 60px; width: 60px; height: 60px; font-size: 0.66rem; } }
+@media (max-width: 600px) { .com-negozi-bar .com-nonpagati-btn { flex-basis: 60px; width: 60px; height: 60px; font-size: 1.6rem; } }
 /* Sette in fila sul computer: Non pagati resta a destra, non a capo */
 @media (min-width: 1200px) { .com-negozi-bar:has(.com-nonpagati-btn) .com-negozio-btn:not(.com-nonpagati-btn) { flex-basis: 120px; padding-inline: 16px; } }
 .com-canali[hidden] { display: none; }
