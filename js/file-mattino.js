@@ -11,13 +11,14 @@
  * stampa da qualsiasi Mac con la finestra di stampa del sistema (driver Epson). Dal 27/11 i PDF hanno una pagina
  * per pezzo, in ordine di arrivo, al massimo 20 pagine. Nei giorni prima le stampe identiche erano su una pagina
  * sola: le copie di ogni pagina arrivano dallo script del mattino in "<nome>.copie.json" e si leggono qui.
+ * Ogni giorno è un box che si apre e si chiude (all'inizio è aperto solo il più recente) e conta i file già stampati sul totale.
  * Ogni DDT ha una casella: i DDT scelti di un giorno si stampano insieme in un PDF solo, in ordine di numerazione.
  */
 
-const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {}, scelti: new Set() };
+const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {}, aperti: {}, scelti: new Set() };
 // Una scheda per negozio, in quest'ordine; il negozio si riconosce dall'inizio del nome del file o della cartella
-const FM_NEGOZI = [['ciucciami', 'Ciucciami'], ['bienjugado', 'Bienjugado'], ['boxfactorylab', 'Box Factory Lab'], ['asteroidi', 'Asteroidi']];
-const fmNegozioDi = (nome) => (FM_NEGOZI.find(([, n]) => nome.startsWith(n)) || [null])[0];
+const FM_NEGOZI = [['ciucciami', 'Ciucciami il Calzino', 'Ciucciami'], ['bienjugado', 'Bienjugado'], ['boxfactorylab', 'Box Factory Lab'], ['asteroidi', 'Asteroidi']];
+const fmNegozioDi = (nome) => (FM_NEGOZI.find(([, n, inizio]) => nome.startsWith(inizio || n)) || [null])[0];
 // DDT: il vecchio "DDT.pdf" unico e, dal 2026-12-11, quelli divisi ("Ciucciami - 6373-6390 DDT.pdf",
 // "DDT ordini con problemi.pdf", "Ciucciami - DDT altri ordini.pdf")
 const fmDaStampare = (nome) => /(^|\s)DDT(\s|\.pdf$)/.test(nome);
@@ -212,6 +213,28 @@ function renderFileMattino() {
   root.innerHTML = `<div class="fm-giorni">${giorni.map(fmRenderGiorno).join('')}</div>`;
 }
 
+// Quante righe sono già stampate o scaricate, sul totale; i DDT col loro bottone si contano a parte, le anteprime no
+function fmConta(file) {
+  const fatti = (l) => l.filter(f => FileMattino.stampe[f.percorso]).length;
+  const righe = file.filter(f => !/ - anteprima\.\w+$/.test(f.nome));
+  const ddt = file.filter(f => f.ddt).map(f => f.ddt);
+  return { fatti: fatti(righe), tot: righe.length, ddtFatti: fatti(ddt), ddtTot: ddt.length };
+}
+
+const fmAperto = (giorno) => FileMattino.aperti[giorno] ?? giorno === FileMattino.giorni?.[0]?.giorno;
+
+function fmApriGiorno(giorno) {
+  FileMattino.aperti[giorno] = !fmAperto(giorno);
+  renderFileMattino();
+  document.querySelector(`#fm-${giorno} button`)?.focus({ preventScroll: true });
+}
+
+// "Oggi" o "Ieri" accanto alla data
+function fmQuandoGiorno(g) {
+  const iso = (indietro) => { const d = new Date(); d.setDate(d.getDate() - indietro); return d.toLocaleDateString('sv-SE'); };
+  return g === iso(0) ? 'Oggi' : g === iso(1) ? 'Ieri' : '';
+}
+
 // In cima i file di tutti i negozi (DDT ordini con problemi), sotto una scheda per negozio
 function fmRenderGiorno(g) {
   const lista = (file) => `<ul class="fm-lista">${file.map(fmRigaFile).join('')}</ul>`;
@@ -222,17 +245,31 @@ function fmRenderGiorno(g) {
   const altre = g.gruppi.filter(s => !fmNegozioDi(s.nome));
   const conFile = (n) => n.file.length || n.gruppi.length;
   const scelto = negozi.find(n => n.id === FileMattino.negozio[g.giorno]) || negozi.find(conFile) || negozi[0];
+  const aperto = fmAperto(g.giorno);
+  const tutti = fmConta([...g.file, ...g.gruppi.flatMap(s => s.file)]);
+  const quando = fmQuandoGiorno(g.giorno);
+  const testa = `
+      <h2 id="fm-${g.giorno}"><button type="button" class="fm-testa" aria-expanded="${aperto}" onclick="fmApriGiorno('${g.giorno}')">
+        <i class="fm-freccia" aria-hidden="true">${Icons.chevronRight(18)}</i>
+        <span class="fm-data">${fmGiorno(g.giorno)}${quando ? `<span class="fm-quando">${quando}</span>` : ''}</span>
+        <span class="fm-conta ${tutti.tot && tutti.fatti === tutti.tot && tutti.ddtFatti === tutti.ddtTot ? 'is-fatto' : ''}"><b>${tutti.fatti}/${tutti.tot}</b> stampati</span>
+      </button></h2>`;
+  if (!aperto) return `<section class="fm-giorno" aria-labelledby="fm-${g.giorno}">${testa}</section>`;
+  const box = (n) => {
+    const c = fmConta([...n.file, ...n.gruppi.flatMap(s => s.file)]);
+    return `<button type="button" role="tab" aria-selected="${n === scelto}" class="tag-sezione ${n === scelto ? 'active' : ''}" style="--tag:${coloreNegozio(n.id) || '#64748b'};"
+            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')"><span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(n.nome)}${c.ddtTot ? `<small class="fm-box-ddt">DDT ${c.ddtFatti}/${c.ddtTot}</small>` : ''}</span><span class="tag-sezione-n" title="Stampati / da stampare in tutto">${c.fatti}/${c.tot}</span></button>`;
+  };
   return `
-    <section class="glass-card fm-giorno" aria-labelledby="fm-${g.giorno}">
-      <h2 id="fm-${g.giorno}">${fmGiorno(g.giorno)}</h2>
+    <section class="fm-giorno is-aperto" aria-labelledby="fm-${g.giorno}">
+      ${testa}
       ${fmBarraScelti(g.giorno)}
       ${comuni.length ? lista(comuni) : ''}${cartelle(altre)}
       ${scelto ? `
         <div class="tag-sezioni fm-negozi" role="tablist" aria-label="Negozi">
-          ${negozi.map(n => `<button type="button" role="tab" aria-selected="${n === scelto}" class="tag-sezione ${n === scelto ? 'active' : ''}" style="--tag:${coloreNegozio(n.id) || '#64748b'};"
-            onclick="fmScegliNegozio('${g.giorno}', '${n.id}')"><span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(n.nome)}</span><span class="tag-sezione-n">${n.file.length + n.gruppi.reduce((t, s) => t + s.file.length, 0)}</span></button>`).join('')}
+          ${negozi.map(box).join('')}
         </div>
-        <div class="fm-negozio" role="tabpanel">${conFile(scelto) ? `${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}` : `<div class="empty-list">Nessun file di ${escapeHtml(scelto.nome)} oggi.</div>`}</div>` : ''}
+        <div class="fm-negozio" role="tabpanel">${conFile(scelto) ? `${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}` : `<div class="empty-list">Nessun file di ${escapeHtml(scelto.nome)} in questo giorno.</div>`}</div>` : ''}
     </section>`;
 }
 
