@@ -1452,3 +1452,15 @@ li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem
 html.dark .com-canale b { color: #f87171; }
 .com-canale.is-on b { color: inherit; }
 @media (max-width: 700px) { .com-canali { grid-template-columns: repeat(2, minmax(0, 1fr)); } .com-canale { min-height: 48px; } .com-canale b { font-size: 1.2rem; } }
+
+/* Brand → Non pagati: ultimo bottone della fila e riscontro dei pagamenti */
+.com-nonpagati-btn { cursor: pointer; touch-action: auto; color: var(--text-secondary); font: inherit; font-size: 1.05rem; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+.com-nonpagati-btn:hover, .com-nonpagati-btn.is-on { color: var(--text-primary); }
+/* Sette in fila sul computer: Non pagati resta a destra, non a capo */
+@media (min-width: 1200px) { .com-negozi-bar:has(.com-nonpagati-btn) .com-negozio-btn { flex-basis: 120px; padding-inline: 16px; } }
+.com-canali[hidden] { display: none; }
+.com-negozi-bar:has(+ .com-canali[hidden]) { margin-bottom: 18px; }
+.np-riga { --cols: 52px 80px minmax(84px, 150px) 92px minmax(90px, 1fr) minmax(90px, 1.3fr) 78px 84px 96px; }
+.np-check input { width: 22px; height: 22px; margin: 0; accent-color: #16a34a; cursor: pointer; }
+.np-riga.is-invio { opacity: .5; }
+.np-totale { margin-left: auto; font-size: 1.05rem; font-variant-numeric: tabular-nums; }

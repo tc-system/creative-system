@@ -20,6 +20,8 @@
 // con fonte 'verifica', dalla scheda Shop sulla via suggerita dalle mappe): tutto l'indirizzo in un colpo.
 // Con { azione: 'cambia-via', ordine_id, nuova } (un admin dalla scheda Shop): mette su Shopify la via suggerita
 // dalle mappe, rilegge l'ordine da Shopify e risponde con l'indirizzo com'è lì dopo il cambio.
+// Con { azione: 'segna-pagato', ordine_id } (un admin da Brand → Non pagati): segna l'ordine pagato su Shopify, poi qui.
+//   Con prova: true dice solo se Shopify lo lascerebbe segnare, senza toccare niente.
 //
 // Chi la può chiamare: il cron del database (x-sync-key) oppure un admin collegato.
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
@@ -317,6 +319,35 @@ async function cambiaIndirizzo(db: SupabaseClient, body: Row) {
   return { prima: a.address1, dopo: dopo.address1, indirizzo };
 }
 
+// ── Pagamento riscontrato da una persona (bonifico arrivato): ordine pagato su Shopify ──
+const LEGGI_PAGAMENTO = `query($id: ID!) { order(id: $id) { cancelledAt canMarkAsPaid displayFinancialStatus } }`;
+const SEGNA_PAGATO = `mutation($input: OrderMarkAsPaidInput!) { orderMarkAsPaid(input: $input) {
+  order { displayFinancialStatus } userErrors { field message } } }`;
+
+async function segnaPagato(db: SupabaseClient, body: Row, chi: string) {
+  const { data: o } = await db.from('shopify_orders').select('id, shopify_id, store_id, numero, totale').eq('id', body.ordine_id).maybeSingle();
+  if (!o) throw new Error('Ordine non trovato');
+  const { store, token } = await negozio(db, o.store_id);
+  const { order } = await shopify(store, token, LEGGI_PAGAMENTO, { id: o.shopify_id });
+  if (!order) throw new Error('Ordine non trovato su Shopify');
+  if (body.prova) return { numero: o.numero, stato: order.displayFinancialStatus, si_puo: order.canMarkAsPaid };
+  if (order.cancelledAt) throw new Error('Ordine annullato su Shopify');
+  let stato = order.displayFinancialStatus;
+  // Già pagato su Shopify (segnato lì a mano): si allinea solo il gestionale
+  if (!pagato({ stato_pagamento: stato })) {
+    if (!order.canMarkAsPaid) throw new Error('Shopify non permette di segnare pagato questo ordine');
+    const { orderMarkAsPaid: r } = await shopify(store, token, SEGNA_PAGATO, { input: { id: o.shopify_id } });
+    if (r.userErrors?.length) throw new Error(`Shopify: ${r.userErrors.map((e: Row) => e.message).join('; ').slice(0, 300)}`);
+    stato = r.order?.displayFinancialStatus;
+    if (!pagato({ stato_pagamento: stato })) throw new Error(`Shopify non ha preso il pagamento: l'ordine risulta ${stato}`);
+  }
+  const { error } = await db.from('shopify_orders').update({ stato_pagamento: stato }).eq('id', o.id);
+  if (error) console.error(`${o.numero}: pagato su Shopify, gestionale da riallineare: ${error.message}`);   // lo fa la sincronizzazione
+  await db.from('automazione_esecuzioni').insert({ nome: 'segna-pagato', stato: 'ok', fine: new Date().toISOString(),
+    riepilogo: { segnati_a_mano: 1 }, output: `${o.numero} (${o.store_id}) · ${o.totale} € segnato pagato su Shopify da ${chi}` });
+  return { numero: o.numero, stato };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return fail('Metodo non consentito', 405);
@@ -324,6 +355,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  let chi = 'automatico';
   const syncKey = Deno.env.get('SHOPIFY_SYNC_KEY');
   if (!syncKey || req.headers.get('x-sync-key') !== syncKey) {
     const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -331,6 +363,7 @@ Deno.serve(async (req) => {
     if (!caller?.user) return fail('Accesso richiesto', 401);
     const { data: me } = await db.from('app_users').select('is_admin').eq('auth_id', caller.user.id).maybeSingle();
     if (!me?.is_admin) return fail('Solo gli admin', 403);
+    chi = caller.user.email || caller.user.id;
   }
 
   const body = await req.json().catch(() => ({}));
@@ -344,6 +377,11 @@ Deno.serve(async (req) => {
   }
   if (body?.azione === 'cambia-via') {
     try { return reply({ success: true, ...(await cambiaVia(db, body)) }); }
+    catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
+  }
+
+  if (body?.azione === 'segna-pagato') {
+    try { return reply({ success: true, ...(await segnaPagato(db, body, chi)) }); }
     catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
   }
 
