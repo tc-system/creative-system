@@ -3,7 +3,7 @@
  * Le mail di tutte le caselle dei negozi (lette da mail-sync ogni 5 minuti), divise in conversazioni:
  * a sinistra l'elenco, a destra la conversazione aperta con la risposta.
  *
- *  • Schede: Da rispondere, Da risolvere (messe a mano), In attesa (del cliente), Risolte, Tutte, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio, Cestino. Spostare una conversazione la sposta anche sulla casella
+ *  • Schede: Tutte, Da rispondere, Da risolvere (messe a mano), In attesa (del cliente), Risolte, Inviate, Bozze (mail_bozze: salvate a mano, mai la risposta suggerita), Archivio, Cestino. Spostare una conversazione la sposta anche sulla casella
  *    Aruba (edge function mail-azioni); in automatico lo spam va nel Cestino e le mail automatiche in Archivio.
  *  • Da rispondere / In attesa / Risolte: ogni conversazione è letta e giudicata dalla edge function mail-giudizio
  *    (sql/mail-da-rispondere.sql); si corregge dalla conversazione e vale fino al messaggio dopo.
@@ -20,11 +20,11 @@
 const MAIL_POLL_MS = 60000;
 const MAIL_PAGINA = 50;
 const MAIL_VISTE = [
+  ['arrivo', 'Tutte'],
   ['rispondere', 'Da rispondere'],
   ['risolvere', 'Da risolvere'],
   ['attesa', 'In attesa'],
   ['risolte', 'Risolte'],
-  ['arrivo', 'Tutte'],
   ['inviate', 'Inviate'],
   ['bozze', 'Bozze'],
   ['archivio', 'Archivio'],
