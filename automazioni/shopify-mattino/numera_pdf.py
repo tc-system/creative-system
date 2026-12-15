@@ -26,6 +26,7 @@ from reportlab.pdfgen import canvas
 
 import libreria_calzini
 import mattino as m
+import nomi_bienjugado
 
 SEGNO = '/CSNumerato'   # nei metadati del PDF numerato: non si numera due volte
 
@@ -40,7 +41,8 @@ def pagine_attese(negozio, ordini, problemi, dettaglio=None, righe_fuori=frozens
         for l in m.righe_ddt(o):
             if negozio in m.NEGOZI_DTF and m.capo_dtf(l):
                 continue
-            ha_file = m.url_file_stampa(l) or (libreria_calzini.e_calzino(negozio, l) and not libreria_calzini.personalizzata(l))
+            ha_file = m.url_file_stampa(l) or (libreria_calzini.e_calzino(negozio, l) and not libreria_calzini.personalizzata(l)) \
+                or (negozio == 'bienjugado' and nomi_bienjugado.nome_cliente(l))
             if dettaglio is not None:
                 dettaglio.append(f"{o['name']} {o['createdAt']} | {l['title']} | {l['variantTitle']} | q{l['quantity']}/u{l['unfulfilledQuantity']} | "
                                  f"url={'s' if m.url_file_stampa(l) else 'n'} calz={libreria_calzini.e_calzino(negozio, l)} pers={libreria_calzini.personalizzata(l)}")

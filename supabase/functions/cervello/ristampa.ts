@@ -1,7 +1,7 @@
 // T&C Factory — Cambi su ordini già stampati (indirizzo, taglia o colore), scelta di Riccardo 2026-12-13:
 //   1. il cambio si fa comunque su Shopify;
 //   2. nasce un task urgente «RISTAMPARE DDT» per chi stampa, con cosa è cambiato (DDT nuovo, fogli e articolo da controllare);
-//   3. la conferma al cliente parte da sola quando quel task è chiuso come fatto (inviaDopoRistampa, a ogni giro del cervello).
+//   3. indirizzo: la conferma al cliente parte subito (confermeIndirizzo, 2026-12-15); taglia o colore: parte da sola quando quel task è chiuso come fatto (inviaDopoRistampa, a ogni giro del cervello).
 // Il task che aspetta ha analisi.attende_ristampa = id del task di ristampa.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
@@ -12,7 +12,7 @@ type Row = Record<string, any>;
 
 const oggi = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
 
-export async function creaRistampa(db: SupabaseClient, r: { negozio: string; numero: string; cosa: string; di: string }) {
+export async function creaRistampa(db: SupabaseClient, r: { negozio: string; numero: string; cosa: string; di: string; confermata?: boolean }) {
   const [{ data: tipo }, { data: ordine }] = await Promise.all([
     db.from('task_tipi').select('id').eq('nome', 'Stampa DDT').maybeSingle(),
     db.from('shopify_orders').select('cliente').eq('store_id', r.negozio).eq('numero', r.numero).maybeSingle(),
@@ -25,7 +25,7 @@ export async function creaRistampa(db: SupabaseClient, r: { negozio: string; num
       '',
       '1. Ristampa il DDT dell\'ordine (Centro di controllo → Shopify → DDT) e butta quello vecchio.',
       '2. Controlla i fogli di stampa e l\'articolo già preparato: se sono cambiati taglia o colore, sostituiscili.',
-      '3. Chiudi questo task come fatto: la conferma al cliente parte da sola.',
+      r.confermata ? '3. Chiudi questo task come fatto: al cliente la conferma è già partita da sola.' : '3. Chiudi questo task come fatto: la conferma al cliente parte da sola.',
     ].join('\n'),
     priorita: 'urgente', macroarea: r.negozio, fonte: 'shopify', fonte_rif: { fase: 'ristampa', ristampa_di: r.di },
     giorno: oggi(), creato_da: 'cervello',

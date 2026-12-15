@@ -130,9 +130,11 @@ async function giudica(db: SupabaseClient, client: Anthropic, g: Row) {
     const testo = await contesto(db, g);
     const { data: ultimo } = await db.from('mail_messaggi').select('direzione').eq('id', g.messaggio_id).maybeSingle();
     let d = await chiedi(db, client, g, testo, MODELLO);
-    // Dubbi, e nostre ultime mail che non concluderebbero: decide Sonnet. Se resta il dubbio, una mail ricevuta va vista
-    if (!d.certo || (ultimo?.direzione === 'out' && d.stato === 'rispondere')) d = await chiedi(db, client, g, testo, SECONDO);
-    const stato = d.certo || ultimo?.direzione === 'out' || d.stato === 'risolta' ? d.stato : 'rispondere';
+    // Dubbi: decide Sonnet. Se resta il dubbio, una mail ricevuta va vista. Se l'ultima mail è nostra la conversazione
+    // non torna mai in «Da rispondere» (Riccardo 2026-12-15): se non conclude sta in attesa, col motivo
+    const nostra = ultimo?.direzione === 'out';
+    if (!d.certo && !(nostra && d.stato !== 'risolta')) d = await chiedi(db, client, g, testo, SECONDO);
+    const stato = nostra ? (d.stato === 'rispondere' ? 'attesa' : d.stato) : d.certo || d.stato === 'risolta' ? d.stato : 'rispondere';
     await salva({ stato, motivo: String(d.motivo || '').slice(0, 200), tentativi: 0 });
     return { stato, certo: d.certo };
   } catch (e) {

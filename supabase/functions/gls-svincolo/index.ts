@@ -201,7 +201,7 @@ Deno.serve(async (req) => {
 
   let body: Row;
   try { body = await req.json(); } catch { return fail('Richiesta non valida'); }
-  const { data: task } = await db.from('tasks').select('id, assegnato_a, mail_id, analisi, risposta_inviata_at').eq('id', body.task_id || '').maybeSingle();
+  const { data: task } = await db.from('tasks').select('id, assegnato_a, mail_id, macroarea, bozza_risposta, analisi, risposta_inviata_at').eq('id', body.task_id || '').maybeSingle();
   if (!task) return fail('Task non trovato', 404);
   if (!me!.is_admin && task.assegnato_a && task.assegnato_a !== me!.nickname) return fail(`Il task è assegnato a ${task.assegnato_a}`, 403);
   const sv = task.analisi?.svincolo;
@@ -230,8 +230,22 @@ Deno.serve(async (req) => {
     cap: taglia(body.cap, 10), provincia: taglia(body.provincia, 2).toUpperCase(),
     data: '',
   };
+  if (tipo === 2 && !dati.provincia) dati.provincia = (await db.rpc('tc_provincia', { p_cap: dati.cap, p_citta: dati.citta })).data || '';
   if (tipo === 2 && !(dati.nome && dati.via && dati.citta && dati.cap && dati.provincia)) return fail('Per un altro indirizzo servono nome, via, CAP, città e provincia');
-  const testo = String(body.testo || '').trim();
+  // Svincolo nato da una mail: la risposta parte sempre. Senza testo si usa la bozza, e senza bozza una conferma semplice
+  let testo = String(body.testo || '').trim();
+  if (!testo && task.mail_id && !task.risposta_inviata_at) {
+    testo = String(task.bozza_risposta || '').trim();
+    if (!testo && (task.analisi?.lingua || 'it') === 'it') {
+      const { data: negozio } = await db.from('shopify_stores').select('nome').eq('id', sv.negozio || task.macroarea || '').maybeSingle();
+      const cosa: Record<string, string> = {
+        riconsegna: 'di riconsegnare il pacco al tuo indirizzo', riconsegna_preavviso: 'di riconsegnare il pacco al tuo indirizzo, con una telefonata prima di passare',
+        altro_indirizzo: `di consegnare il pacco a questo indirizzo: ${dati.via}, ${dati.cap} ${dati.citta} (${dati.provincia})`,
+        ritiro_sede: 'di tenere il pacco in sede per il ritiro', reso_mittente: 'di rimandarci il pacco',
+      };
+      testo = `Ciao,\nabbiamo chiesto a GLS ${cosa[scelta]}${sv.ordine ? ` (ordine ${sv.ordine})` : ''}.\n\nA presto,\n${negozio?.nome || ''}`.trim();
+    }
+  }
   if (testo && /\[[^\]\n]{2,300}\]|\{\{[^}\n]*\}\}|<[A-Z_ ]{3,}>/.test(testo)) return fail('La conferma contiene ancora un segnaposto tra parentesi quadre');
 
   // Prenota: due clic o due persone non mandano due volte le istruzioni

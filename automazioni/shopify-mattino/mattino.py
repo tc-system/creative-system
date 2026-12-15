@@ -37,6 +37,7 @@ from reportlab.pdfgen import canvas
 
 import bello
 import libreria_calzini
+import nomi_bienjugado
 
 API = '2026-10'
 ROMA = ZoneInfo('Europe/Rome')
@@ -417,7 +418,7 @@ def nome_riga(o, l):
 
 
 # Righe che il giro lascia fuori dai PDF di stampa (il resto dell'ordine si stampa) e ordini lasciati fuori del tutto
-MOTIVI_RIGA_FUORI = ('non è nella libreria dei calzini', 'prodotto non più su Shopify')
+MOTIVI_RIGA_FUORI = ('non è nella libreria dei calzini', 'prodotto non più su Shopify', 'nome non composto')
 
 
 def fuori_dal_giro(output):
@@ -1011,6 +1012,8 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                             alla_libreria(i, dati)
                         except Exception as e:   # la libreria non deve mai fermare la stampa
                             problemi.append(f'{ordine}, {titolo}: libreria calzini non aggiornata ({type(e).__name__}: {str(e)[:60]})')
+                if prefisso == 'Bienjugado' and 'chiquita' in titolo.lower():
+                    dati = nomi_bienjugado.togli_riga(dati)   # riga bianca a metà nel file di Customily
                 if ritocco:   # scritta "BELLO <testo> MA LA FIGA!?" sopra lo sfondo di Customily
                     dati, _, avvisi = bello.componi(dati, ritocco[1], ritocco[0])
                     problemi.extend(f'{ordine}, {titolo}: {a}' for a in avvisi)
@@ -1408,6 +1411,7 @@ def giro(args, applica, reg):
     # le richieste su ordini già stampati o senza numero d'ordine restano nei task del Centro di controllo
     in_stampa = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini + non_pagati[n['id']]}
     richieste = {}
+    da_fermare = set()   # solo indirizzo, email o telefono da correggere: il file si stampa, il DDT resta segnato (2026-12-15)
     nomi = {n['id']: n['nome'] for n in negozi}
     for m in dati['modifiche']:
         testo = (m.get('descrizione') or m.get('titolo') or '').strip()
@@ -1416,8 +1420,10 @@ def giro(args, applica, reg):
             continue
         for num in dentro:
             richieste.setdefault((m['negozio'], num), []).append(testo)   # timbro su ogni DDT
+            if not m.get('solo_dati'):
+                da_fermare.add((m['negozio'], num))
 
-    # 4. File di stampa: esclusi gli ordini da modificare, per non stampare un file sbagliato
+    # 4. File di stampa: esclusi gli ordini con articoli o scritte da modificare o da annullare, per non stampare un file sbagliato
     voci_stampa = []
     libreria = libreria_calzini.Libreria()
     senza_file = {n['id']: [] for n in negozi}
@@ -1426,7 +1432,7 @@ def giro(args, applica, reg):
         if n['id'] not in NEGOZI_FILE_STAMPA:
             continue
         for o in ordini:
-            if (n['id'], o['name']) in richieste:
+            if (n['id'], o['name']) in da_fermare:
                 esclusi[n['id']].append(o['name'])
                 continue
             for l in righe_ddt(o):
@@ -1440,13 +1446,19 @@ def giro(args, applica, reg):
                     voci_stampa.append((n['id'], o['name'], l['title'], url, l['unfulfilledQuantity'], ritocco, (l, o['createdAt'])))
                     continue
                 # Senza il file di Customily: quello messo a mano, quello già prodotto da Customily per lo stesso
-                # calzino e colore (libreria), quello nostro sul NAS (Bienjugado Fun senza nome)
+                # calzino e colore (libreria), quello nostro sul NAS (Ciucciami: dentro libreria.file; Bienjugado Fun senza nome)
                 calzino = libreria_calzini.e_calzino(n['id'], l)
                 file = None
                 if calzino and not libreria_calzini.personalizzata(l):
                     file = libreria.file(n['id'], l)
                 if file is None and n['id'] == 'bienjugado':
                     file = file_fun(l)
+                    if file is None and nomi_bienjugado.nome_cliente(l):   # Grid, Bolt, Madrid... col nome del cliente
+                        try:
+                            file = nomi_bienjugado.componi(l)
+                        except Exception as e:
+                            senza_file[n['id']].append(senza_file_motivo(o, l, f'nome non composto ({str(e)[:80]}), file da fare a mano'))
+                            continue
                 if file:
                     voci_stampa.append((n['id'], o['name'], l['title'], file, l['unfulfilledQuantity'], None, None))
                 elif calzino and not libreria_calzini.personalizzata(l):
@@ -1515,7 +1527,7 @@ def giro(args, applica, reg):
         if n['id'] not in NEGOZI_DTF:
             continue
         voci = [(o['name'], l['title'], l['variantTitle'], l['customAttributes'], l['unfulfilledQuantity'])
-                for o in ordini if (n['id'], o['name']) not in richieste for l in righe_ddt(o)]
+                for o in ordini if (n['id'], o['name']) not in da_fermare for l in righe_ddt(o)]
         try:
             import dtf   # qui: se mancano le librerie si ferma solo questa parte
             # Fuori dal Mac (server) il font dei nomi arriva con la libreria
@@ -1644,8 +1656,11 @@ def giro(args, applica, reg):
             if avvisi:
                 errori_negozio[i] = avvisi[-1]
         esito = {n['id']: {'fatti': fatti.get(n['id'], []), 'errore': errori_negozio.get(n['id'])} for n in dati['negozi']}
-        risposta = invia_esito(not errori_negozio, esito)
-        reg.scrivi(f"Centro di controllo: {risposta['ordini_avanzati']} ordini passati alla preparazione")
+        try:   # i file si caricano comunque: il 2026-12-15 un errore qui ha lasciato vuote le Stampe del giorno
+            risposta = invia_esito(not errori_negozio, esito)
+            reg.scrivi(f"Centro di controllo: {risposta['ordini_avanzati']} ordini passati alla preparazione")
+        except Exception as e:
+            errori.append(f"Esito non arrivato al Centro di controllo ({type(e).__name__}: {str(e)[:120]})")
     # 7. Copia nella scheda "File del mattino": dopo tag ed esito, così un problema qui non ferma la stampa
     tutto_caricato = False
     try:
