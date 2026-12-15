@@ -181,7 +181,7 @@ export async function confermeIndirizzo(db: SupabaseClient) {
   const { data: tasks } = await db.from('tasks').select('id, titolo, created_at, mail_id, bozza_risposta, analisi, fonte_rif')
     .not('fonte_rif->>conferma_di', 'is', null).is('risposta_inviata_at', null)
     .not('stato', 'in', '(completato,non_completato)').order('created_at', { ascending: false }).limit(100);
-  const chiudi = (id: string, motivo: string) => db.from('tasks').update({ stato: 'completato', motivo }).eq('id', id);
+  const chiudi = (id: string, motivo: string) => db.from('tasks').update({ stato: 'completato', motivo }).eq('id', id).is('risposta_inviata_at', null);   // un altro giro può averla appena mandata
   const visti = new Set<string>();
   let inviate = 0;
   for (const t of (tasks || []) as Row[]) {
@@ -192,7 +192,7 @@ export async function confermeIndirizzo(db: SupabaseClient) {
     const { data: o } = await db.from('shopify_orders').select('indirizzo, stato_evasione, annullato_at').eq('store_id', rif.negozio).eq('numero', rif.numero).maybeSingle();
     if (!o) continue;
     if (o.annullato_at || o.stato_evasione === 'FULFILLED') { await chiudi(t.id, 'Chiuso da solo: ordine già spedito o annullato, la conferma dell\'indirizzo non serve più'); continue; }
-    const { data: gia } = await db.from('tasks').select('id').eq('titolo', t.titolo).gte('risposta_inviata_at', t.created_at).limit(1);
+    const { data: gia } = await db.from('tasks').select('id').eq('titolo', t.titolo).neq('id', t.id).gte('risposta_inviata_at', t.created_at).limit(1);
     if (visti.has(chiave) || gia?.length) { await chiudi(t.id, 'Chiuso da solo: stessa conferma già mandata al cliente'); continue; }
     visti.add(chiave);
     if (!(t.bozza_risposta || '').trim() || t.analisi?.conferma_ferma || inviate >= 8) continue;
