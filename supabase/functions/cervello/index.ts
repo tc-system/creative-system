@@ -307,8 +307,12 @@ async function cercaOrdini(db: SupabaseClient, mail: Row) {
   // Anche col prefisso del negozio (CIC-7551, BJ-1234, BFL-…): su Shopify i numeri sono salvati così
   // Un numero subito dopo il nome di un mese è l'anno di una data («5 dicembre 2026»), non un ordine
   const MESE = /(?:gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?|january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\.?\s+$/i;
+  // …e l'anno in corso (o quello prima o dopo) vale come ordine solo se è scritto come tale: «#2026», «ordine 2026»
+  const anno = new Date().getFullYear();
+  const èAnno = (m: RegExpMatchArray) => Math.abs(Number(m[1]) - anno) <= 1 && m[1].length === 4 && !m[0].startsWith('#')
+    && !/(?:[A-Za-z]-|\b(?:ordine|order|pedido)\s*(?:n(?:umero|r|[.°º])?\s*[.:°º]?\s*)?)$/i.test(testo.slice(Math.max(0, m.index! - 20), m.index));
   const numeri = [...new Set([...testo.matchAll(/(?:(?<=[A-Za-z]-)|(?<![\d.,/-]))#?(\d{3,7})(?![\d.,/-]*\d)/g)]
-    .filter(m => !MESE.test(testo.slice(Math.max(0, m.index! - 15), m.index))).map(m => m[1]))].slice(0, 6);
+    .filter(m => !èAnno(m) && !MESE.test(testo.slice(Math.max(0, m.index! - 15), m.index))).map(m => m[1]))].slice(0, 6);
   const { data: citati } = numeri.length
     ? await db.from('shopify_orders').select(campi)
       .or(numeri.flatMap(n => [`numero.eq."${n}"`, `numero.eq."#${n}"`, `numero.like."*-${n}"`]).join(',')).limit(8)
@@ -596,6 +600,11 @@ async function creaTask(db: SupabaseClient, evento: Row, mail: Row, storeId: str
 
 // Risposta automatica: il tipo lo consente, nessun dubbio, ordine del mittente,
 // nessuna risposta allo stesso mittente nelle ultime 24 ore (evita i botta e risposta tra automatismi)
+// Domanda sulle taglie con la guida nella bozza («M 39/41»): non dipende da nessun ordine, parte sempre da sola
+// (Riccardo 2026-12-15). Niente tetto del giorno né blocco per ordini altrui; fino a 3 risposte in 24 ore allo stesso cliente.
+const soloTaglie = (a: Row) => a.categoria === 'info_prodotto'
+  && (String(a.bozza || '').match(/\b(?:XS|S|M|L|XL)\b[^\n\d]{0,40}\d{2}\s*[\/–-]\s*\d{2}\b/g) || []).length >= 2;
+
 async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a: Row, ordini: Row[], mittente: string) {
   if (tipo?.autonomia !== 'automatico' || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
   if (a.chiede_rimborso) return false;   // rimborsi: sempre una persona
@@ -604,7 +613,8 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
   // o la coda non si conosce (Riccardo 2026-12-12)
   if (ordini.some(o => o.tempi?.oltre_i_tempi && (!o.coda || o.coda.posizione === 'saltato'))) return false;
   // Domande di chi non ha ancora comprato (taglie, spedizioni, pagamenti): si risponde anche senza ordini
-  if ((!ordini.length && a.categoria !== 'info_prodotto') || !sicuraPerOrdini(a.bozza, ordini, mittente)) return false;
+  const taglie = soloTaglie(a);
+  if ((!ordini.length && a.categoria !== 'info_prodotto') || !sicuraPerOrdini(a.bozza, ordini, mittente, taglie)) return false;
   const ieri = new Date(Date.now() - 86_400_000).toISOString();
   // Freno ai botta e risposta: niente seconda risposta automatica allo stesso cliente entro 24 ore. Le nostre mail
   // scritte a mano, le richieste dati e gli avvisi non contano (prima bloccavano 23 mail al mese senza motivo).
@@ -615,6 +625,7 @@ async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a
       .gte('risposta_inviata_at', ieri).in('mail_id', (sue || []).map((m: Row) => m.id)) : Promise.resolve({ count: 0 }),
     db.from('tasks').select('id', { count: 'exact', head: true }).eq('analisi->>automatica', 'true').gte('created_at', ieri),
   ]);
+  if (taglie) return (recenti.count ?? 3) < 3;
   return (a.anticipo === true || (recenti.count ?? 1) === 0) && (oggi.count ?? MAX_AUTOMATICHE_GIORNO) < MAX_AUTOMATICHE_GIORNO;
 }
 
@@ -671,10 +682,10 @@ async function chiediOrdine(db: SupabaseClient, casella: Row, mail: Row, a: Row,
 // Con ordini non verificati la risposta parte da sola solo se non ne rivela niente: né numero (se c'è anche un
 // ordine suo), né tracking, né indirizzo, né articoli. Così si risponde sugli ordini suoi e, se l'unico trovato
 // è per nome o telefono, si dà lo stato generale (in preparazione, spedito) senza dati personali.
-function sicuraPerOrdini(bozza: string, ordini: Row[], mittente: string) {
+function sicuraPerOrdini(bozza: string, ordini: Row[], mittente: string, taglie = false) {
   const suoi = ordini.filter(o => delMittente(o, mittente)), altri = ordini.filter(o => !delMittente(o, mittente));
   if (!altri.length) return true;
-  if (!suoi.length && altri.length > 1) return false;   // più ordini di altri: non si sa quale
+  if (!suoi.length && altri.length > 1 && !taglie) return false;   // più ordini di altri: non si sa quale
   const testo = String(bozza || '').toLowerCase();
   for (const o of altri) {
     const cifre = String(o.numero || '').replace(/\D/g, '');
