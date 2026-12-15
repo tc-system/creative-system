@@ -4135,6 +4135,42 @@ function renderLoginScreen() {
   `;
 }
 
+// Il database non risponde all'apertura: lo si dice, invece di lasciare la pagina vuota.
+// Se la risposta arriva dopo, si entra da soli.
+function renderDatabaseFermo() {
+  const overlay = document.getElementById('login-overlay');
+  if (!overlay) return;
+  overlay.style.display = 'flex';
+  overlay.innerHTML = `
+    <div class="login-card glass" role="alert">
+      <div class="login-brand">
+        <span class="cs-logo cs-logo-login" role="img" aria-label="Creative System">
+          <img class="cs-logo-full cs-on-light" src="img/brand/cs-testo-nero.png" alt="" width="784" height="273">
+          <img class="cs-logo-full cs-on-dark" src="img/brand/cs-testo-bianco.png" alt="" width="784" height="273">
+        </span>
+      </div>
+      <h1 style="text-align:center;font-size:1.1rem;margin:0 0 8px;">Il database non risponde</h1>
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-muted);margin-bottom:24px;">Appena torna, il gestionale si apre da solo.</p>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="location.reload()">Riprova</button>
+    </div>
+  `;
+}
+
+// Apertura della pagina: sessione salvata → app, altrimenti login
+const AVVIO_ATTESA_MS = 12000;
+async function avviaGestionale(authPronta) {
+  const avviso = setTimeout(renderDatabaseFermo, AVVIO_ATTESA_MS);
+  try {
+    await authPronta;
+    if (TCAuth.isLoggedIn()) await startApp();
+    else if (TCAuth._erroreProfilo) renderDatabaseFermo();
+    else renderLoginScreen();
+  } catch (e) {
+    console.error('[Avvio]', e);
+    renderDatabaseFermo();
+  } finally { clearTimeout(avviso); }
+}
+
 async function doLogin() {
   const nick = document.getElementById('login-nick')?.value?.trim();
   const pwd  = document.getElementById('login-pwd')?.value;

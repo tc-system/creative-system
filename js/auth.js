@@ -34,6 +34,7 @@ const TCAuth = {
   async _loadProfile(user) {
     const profile = (cols) => supabaseClient.from('app_users').select(cols).eq('auth_id', user.id).maybeSingle();
     const { data, error } = await profile('nickname, is_admin, can_view_economics, vede_corrispettivi, vede_pagamenti, schede');
+    this._erroreProfilo = !!error;   // il database non ha risposto: diverso da «account non abilitato»
     if (error || !data) { this._session = null; return null; }
     // Schede null = tutte
     this._session = {
