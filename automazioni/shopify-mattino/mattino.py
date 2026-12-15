@@ -1408,6 +1408,7 @@ def giro(args, applica, reg):
     # le richieste su ordini già stampati o senza numero d'ordine restano nei task del Centro di controllo
     in_stampa = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini + non_pagati[n['id']]}
     richieste = {}
+    da_fermare = set()   # solo indirizzo, email o telefono da correggere: il file si stampa, il DDT resta segnato (2026-12-15)
     nomi = {n['id']: n['nome'] for n in negozi}
     for m in dati['modifiche']:
         testo = (m.get('descrizione') or m.get('titolo') or '').strip()
@@ -1416,8 +1417,10 @@ def giro(args, applica, reg):
             continue
         for num in dentro:
             richieste.setdefault((m['negozio'], num), []).append(testo)   # timbro su ogni DDT
+            if not m.get('solo_dati'):
+                da_fermare.add((m['negozio'], num))
 
-    # 4. File di stampa: esclusi gli ordini da modificare, per non stampare un file sbagliato
+    # 4. File di stampa: esclusi gli ordini con articoli o scritte da modificare o da annullare, per non stampare un file sbagliato
     voci_stampa = []
     libreria = libreria_calzini.Libreria()
     senza_file = {n['id']: [] for n in negozi}
@@ -1426,7 +1429,7 @@ def giro(args, applica, reg):
         if n['id'] not in NEGOZI_FILE_STAMPA:
             continue
         for o in ordini:
-            if (n['id'], o['name']) in richieste:
+            if (n['id'], o['name']) in da_fermare:
                 esclusi[n['id']].append(o['name'])
                 continue
             for l in righe_ddt(o):
@@ -1515,7 +1518,7 @@ def giro(args, applica, reg):
         if n['id'] not in NEGOZI_DTF:
             continue
         voci = [(o['name'], l['title'], l['variantTitle'], l['customAttributes'], l['unfulfilledQuantity'])
-                for o in ordini if (n['id'], o['name']) not in richieste for l in righe_ddt(o)]
+                for o in ordini if (n['id'], o['name']) not in da_fermare for l in righe_ddt(o)]
         try:
             import dtf   # qui: se mancano le librerie si ferma solo questa parte
             # Fuori dal Mac (server) il font dei nomi arriva con la libreria
