@@ -3,7 +3,8 @@
 //   azione 'sposta'   { casella }           sposta su Aruba le mail con cartella_voluta (archivio, cestino,
 //                                            di nuovo in arrivo). Le chiama il cron _tc_mail_riordina
 //                                            (x-sync-key) o la pagina Mail subito dopo il clic.
-//   azione 'allegato' { mail_id, indice, nome }  scarica la mail dalla casella e restituisce l'allegato
+//   azione 'allegato' { mail_id, indice, nome }  scarica dalla casella solo quell'allegato
+//   azione 'rileggi'  { casella }           rifà l'elenco degli allegati delle mail già salvate (solo x-sync-key)
 //
 // Le mail si ritrovano per Message-ID nella cartella dove stanno: gli UID cambiano a ogni spostamento.
 // Senza Message-ID (es. gli avvisi di Aruba) si usa l'UID salvato all'arrivo, solo in Posta in arrivo
@@ -11,11 +12,11 @@
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import PostalMime from 'npm:postal-mime@2';
-import { Imap, Cartelle, cartelleCasella, capacita, uidDaMessageId, quota, cartellaInviata } from '../_shared/imap.ts';
+import { Imap, Cartelle, cartelleCasella, capacita, uidDaMessageId, quota, cartellaInviata, tutteLeCartelle } from '../_shared/imap.ts';
+import { allegatiPerUid, decodificaParte } from '../_shared/mail-allegati.ts';
 
 const MAX_PER_GIRO = 40;
-const MAX_MAIL = 30_000_000;   // oltre questa dimensione l'allegato si apre dal programma di posta
+const MAX_ALLEGATO = 40_000_000;   // oltre questa dimensione l'allegato si apre dal programma di posta
 const TIME_BUDGET_MS = 100_000;
 
 const cors = {
@@ -143,7 +144,7 @@ async function segnaErrore(db: SupabaseClient, righe: Row[], e: unknown) {
 // ── Allegati ──
 
 async function allegato(db: SupabaseClient, mailId: string, indice: number, nome: string | null) {
-  const { data: mail } = await db.from('mail_messaggi').select('id, casella_id, uid, message_id, cartella, direzione').eq('id', mailId).maybeSingle();
+  const { data: mail } = await db.from('mail_messaggi').select('id, casella_id, uid, message_id, cartella, direzione, allegati').eq('id', mailId).maybeSingle();
   if (!mail) return fail('Mail non trovata', 404);
   const { data: casella } = await db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle();
   if (!casella) return fail('Casella non trovata');
@@ -153,42 +154,96 @@ async function allegato(db: SupabaseClient, mailId: string, indice: number, nome
     const cartelle = await cartelleCasella(imap);
     // Mail inviata dal gestionale: la copia con gli allegati è nella cartella Inviata.
     // Ricevuta: prima dove dovrebbe stare, poi nelle altre (il programma di posta può averla spostata)
+    // e per ultime tutte le altre cartelle della casella
     const inviata = mail.direzione === 'out' ? await cartellaInviata(imap) : null;
-    if (mail.direzione === 'out' && (!inviata || !mail.message_id)) return fail('Mail inviata non trovata nella cartella Inviata', 404);
-    const ordine = inviata ? [inviata] : [mail.cartella, ...['inbox', 'archivio', 'cestino'].filter(c => c !== mail.cartella)];
+    const solite = inviata ? [inviata] : [mail.cartella, ...['inbox', 'archivio', 'cestino'].filter(c => c !== mail.cartella)].map(c => nomeCartella(cartelle, c));
+    const prova = async (cartella: string) => {
+      await imap.comando(`EXAMINE ${quota(cartella)}`, 20_000, `apertura ${cartella}`);
+      if (mail.message_id) {
+        const finto = String(mail.message_id).match(/^<inviata-\d+-(\d+)@cs>$/);   // inviata senza Message-ID: l'UID è nel nome
+        if (finto) return cartella === inviata ? Number(finto[1]) : null;
+        return (await uidDaMessageId(imap, mail.message_id))[0] || null;
+      }
+      return cartella === cartelle.inbox && mail.uid ? Number(mail.uid) : null;
+    };
     let uid: number | null = null;
-    for (const c of ordine) {
-      await imap.comando(`EXAMINE ${quota(inviata || nomeCartella(cartelle, c))}`, 20_000, `apertura ${c}`);
-      if (mail.message_id) uid = (await uidDaMessageId(imap, mail.message_id))[0] || null;
-      else if (c === 'inbox' && mail.uid) uid = mail.uid;
-      if (uid) break;
+    for (const c of solite) if ((uid = await prova(c))) break;
+    if (!uid && mail.message_id) {
+      for (const c of (await tutteLeCartelle(imap)).filter(x => !solite.includes(x))) {
+        uid = await prova(c).catch((e: Error) => { if (/IMAP bloccato|Connessione IMAP chiusa/.test(e.message)) throw e; return null; });
+        if (uid) break;
+      }
     }
     if (!uid) return fail('La mail non è più nella casella Aruba', 404);
 
-    const info = await imap.comando(`UID FETCH ${uid} (RFC822.SIZE)`, 15_000, 'dimensione');
-    const size = Number(info.map(r => r.testo).join(' ').match(/RFC822\.SIZE (\d+)/)?.[1]) || 0;
-    if (size > MAX_MAIL) return fail('Mail troppo grande: apri l\'allegato dal programma di posta', 413);
-
-    const r = await imap.comando(`UID FETCH ${uid} (BODY.PEEK[])`, 90_000, 'scaricamento mail');
-    const sorgente = r.find(x => x.literal.length)?.literal[0];
-    if (!sorgente) return fail('Mail non leggibile');
-    await imap.comando('LOGOUT', 3_000).catch(() => {});
-
-    const p = await PostalMime.parse(sorgente);
-    const allegati = (p.attachments || []).filter(a => a.disposition !== 'inline');
-    // Stesso nome e stessa posizione dell'elenco salvato; se l'elenco era parziale, basta il nome
-    const a = (allegati[indice] && (!nome || allegati[indice].filename === nome) ? allegati[indice] : null)
-      || (nome ? allegati.find(x => x.filename === nome) : null)
-      || (p.attachments || []).find(x => nome && x.filename === nome);
+    const trovata = (await allegatiPerUid(imap, [uid])).get(uid);
+    if (!trovata) return fail('La mail non è più nella casella Aruba', 404);
+    const lista = trovata.allegati;
+    const salvato: Row = mail.allegati?.[indice] || {};
+    const cercato = salvato.nome || nome;
+    const a = lista.find(x => salvato.parte && x.parte === salvato.parte && x.nome === cercato)
+      || (lista[indice]?.nome === cercato ? lista[indice] : null)
+      || lista.find(x => x.nome === cercato)
+      || (!salvato.parte && mail.allegati?.length === lista.length ? lista[indice] : null);   // elenco vecchio, nomi scritti in altro modo
     if (!a) return fail('Allegato non trovato nella mail', 404);
+    if (a.dimensione > MAX_ALLEGATO) return fail('Allegato troppo grande: aprilo dal programma di posta', 413);
 
-    const contenuto = typeof a.content === 'string' ? new TextEncoder().encode(a.content) : new Uint8Array(a.content as ArrayBuffer);
+    const r = await imap.comando(`UID FETCH ${uid} (BODY.PEEK[${a.parte}])`, 90_000, 'scaricamento allegato');
+    const sorgente = r.find(x => x.literal.length)?.literal[0];
+    if (!sorgente) return fail('Allegato non leggibile');
+    await imap.comando('LOGOUT', 3_000).catch(() => {});
+    const contenuto = decodificaParte(sorgente, a.codifica);
     return new Response(contenuto, {
-      headers: { ...cors, 'Content-Type': 'application/octet-stream', 'X-Tipo': a.mimeType || '', 'Access-Control-Expose-Headers': 'X-Tipo' },
+      headers: { ...cors, 'Content-Type': 'application/octet-stream', 'X-Tipo': a.tipo, 'Access-Control-Expose-Headers': 'X-Tipo' },
     });
   } finally {
     imap.chiudi();
   }
+}
+
+// Elenco degli allegati rifatto per le mail già salvate: una richiesta ogni 100 mail, cartella per cartella
+async function rileggi(db: SupabaseClient, casella: Row) {
+  const deadline = Date.now() + TIME_BUDGET_MS;
+  const righe: Row[] = [];
+  for (let da = 0; ; da += 1000) {
+    const { data, error } = await db.from('mail_messaggi').select('id, uid, message_id, direzione, allegati').eq('casella_id', casella.id).order('id').range(da, da + 999);
+    if (error) throw new Error(error.message);
+    righe.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  const perId = new Map(righe.filter(r => r.message_id).map(r => [r.message_id, r]));
+  const perUid = new Map(righe.filter(r => !r.message_id && r.uid).map(r => [Number(r.uid), r]));
+  const trovate = new Set<string>();
+  let aggiornate = 0, completa = true;
+  const imap = await collega(casella);
+  try {
+    const c = await cartelleCasella(imap);
+    const inviata = await cartellaInviata(imap);
+    const t = new Date(Date.parse(casella.attiva_dal) - 2 * 86_400_000);
+    const dal = `${t.getUTCDate()}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getUTCMonth()]}-${t.getUTCFullYear()}`;
+    for (const cartella of new Set([c.inbox, c.archivio, c.cestino, ...(inviata ? [inviata] : []), ...await tutteLeCartelle(imap)])) {
+      const aperta = (await imap.comando(`EXAMINE ${quota(cartella)}`, 20_000, `apertura ${cartella}`)).map(r => r.testo).join(' ');
+      const validity = aperta.match(/UIDVALIDITY (\d+)/)?.[1];
+      const ric = await imap.comando(`UID SEARCH SINCE ${dal}`, 20_000, 'ricerca');
+      const uids = (ric.find(r => r.testo.startsWith('* SEARCH'))?.testo.match(/\d+/g) || []).map(Number);
+      for (let i = 0; i < uids.length; i += 100) {
+        if (Date.now() > deadline) { completa = false; break; }
+        for (const [uid, x] of await allegatiPerUid(imap, uids.slice(i, i + 100))) {
+          const r = (x.messageId && perId.get(x.messageId)) || (cartella === inviata ? perId.get(`<inviata-${validity}-${uid}@cs>`) : cartella === c.inbox ? perUid.get(uid) : null);
+          if (!r || trovate.has(r.id)) continue;
+          trovate.add(r.id);
+          if (JSON.stringify(r.allegati || []) === JSON.stringify(x.allegati)) continue;
+          const { error } = await db.from('mail_messaggi').update({ allegati: x.allegati }).eq('id', r.id);
+          if (error) throw new Error(error.message);
+          aggiornate++;
+        }
+      }
+    }
+    await imap.comando('LOGOUT', 3_000).catch(() => {});
+  } finally {
+    imap.chiudi();
+  }
+  return { casella: casella.id, mail: righe.length, trovate: trovate.size, aggiornate, completa };
 }
 
 // ── Ingresso ──
@@ -221,10 +276,20 @@ Deno.serve(async (req) => {
       if (!casella) return fail('Casella non trovata', 404);
       return reply({ success: true, ...(await sposta(db, casella)) });
     }
+    if (body.azione === 'rileggi') {
+      if (!dalCron) return fail('Non consentito', 403);
+      const { data: casella } = await db.from('mail_caselle').select('*').eq('id', body.casella || '').maybeSingle();
+      if (!casella) return fail('Casella non trovata', 404);
+      return reply({ success: true, ...(await rileggi(db, casella)) });
+    }
     if (body.azione === 'allegato') {
-      if (dalCron) return fail('Non consentito', 403);
       if (!body.mail_id) return fail('Mail mancante');
-      return await allegato(db, body.mail_id, Number(body.indice) || 0, body.nome || null);
+      const inizio = Date.now();
+      const r = await allegato(db, body.mail_id, Number(body.indice) || 0, body.nome || null);
+      if (!dalCron || !r.ok) return r;
+      // Con la chiave del cron è una prova: solo peso, primi byte e tempo, mai il file
+      const b = new Uint8Array(await r.arrayBuffer());
+      return reply({ success: true, prova: body.mail_id, indice: Number(body.indice) || 0, byte: b.length, ms: Date.now() - inizio, primi: [...b.slice(0, 4)].map(x => x.toString(16).padStart(2, '0')).join('') });
     }
     return fail('Azione sconosciuta');
   } catch (e) {

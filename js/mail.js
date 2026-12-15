@@ -1135,14 +1135,31 @@ async function afterMailMove() {
   MailBox.loadBadge();
 }
 
+// Tipo vero del file: molti programmi mandano foto e PDF come «application/octet-stream», conta l'estensione
+const MAIL_TIPI = { jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', pdf: 'application/pdf', txt: 'text/plain' };
+function mailTipoAllegato(a) {
+  const t = String(a.tipo || '').toLowerCase();
+  return Object.values(MAIL_TIPI).includes(t) ? t : MAIL_TIPI[String(a.nome || '').split('.').pop().toLowerCase()] || t || 'application/octet-stream';
+}
+
+// Foto e PDF arrivati senza tipo né estensione: si riconoscono dai primi byte del file
+async function mailTipoDaiByte(blob) {
+  const b = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const t = String.fromCharCode(...b);
+  return t.startsWith('\x89PNG') ? 'image/png' : t.startsWith('\xff\xd8\xff') ? 'image/jpeg' : t.startsWith('GIF8') ? 'image/gif'
+    : t.startsWith('%PDF') ? 'application/pdf' : t.startsWith('RIFF') && t.slice(8) === 'WEBP' ? 'image/webp' : null;
+}
+
 // Allegato scaricato al momento dalla casella: si apre in una scheda nuova (immagini, PDF, testo) o si salva
 async function openMailAttachment(mailId, indice, scarica, btn) {
   const m = MailBox.conversazione?.messaggi.find(x => x.id === mailId);
   const a = m?.allegati?.[indice];
   if (!a) return;
-  const apribile = /^(image\/|application\/pdf|text\/plain)/i.test(a.tipo || '');
+  let tipo = mailTipoAllegato(a);
+  const ignoto = tipo === 'application/octet-stream' && !/\.[a-z0-9]{1,5}$/i.test(a.nome || '');
+  const apribile = ignoto || Object.values(MAIL_TIPI).includes(tipo);   // il resto (HEIC, SVG, Word…) si scarica
   // La scheda si apre subito, prima dell'attesa: dopo, il browser la bloccherebbe come popup
-  const scheda = !scarica && apribile ? window.open('', '_blank') : null;
+  let scheda = !scarica && apribile ? window.open('', '_blank') : null;
   if (scheda) scheda.document.write(`<p style="font-family:sans-serif;padding:24px">Apertura di ${escapeHtml(a.nome || 'allegato')}…</p>`);
   const wrap = btn?.closest('.mail-att');
   wrap?.classList.add('is-loading');
@@ -1152,11 +1169,17 @@ async function openMailAttachment(mailId, indice, scarica, btn) {
       const dett = await error.context?.json?.().catch(() => null);
       throw new Error(dett?.error || 'Allegato non disponibile');
     }
-    const blob = new Blob([data], { type: a.tipo || 'application/octet-stream' });
+    let nome = a.nome || 'allegato';
+    if (ignoto) {
+      const vero = await mailTipoDaiByte(new Blob([data]));
+      if (vero) { tipo = vero; nome += `.${Object.keys(MAIL_TIPI).find(k => MAIL_TIPI[k] === vero)}`; }
+      else { scheda?.close(); scheda = null; }   // non si può mostrare: si scarica
+    }
+    const blob = new Blob([data], { type: tipo });
     const url = URL.createObjectURL(blob);
     if (scheda) scheda.location.href = url;
     else {
-      const link = Object.assign(document.createElement('a'), { href: url, download: a.nome || 'allegato' });
+      const link = Object.assign(document.createElement('a'), { href: url, download: nome });
       document.body.appendChild(link); link.click(); link.remove();
     }
     setTimeout(() => URL.revokeObjectURL(url), 60000);

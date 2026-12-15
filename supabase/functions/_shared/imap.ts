@@ -161,6 +161,11 @@ export async function cartelleCasella(imap: Imap): Promise<Cartelle> {
   return { inbox: 'INBOX', archivio, cestino };
 }
 
+// Nomi di tutte le cartelle apribili
+export async function tutteLeCartelle(imap: Imap): Promise<string[]> {
+  return vociList((await imap.comando('LIST "" "*"', 15_000, 'elenco cartelle')).map(r => r.testo)).filter(v => !/\\Noselect\b/i.test(v.flag)).map(v => v.nome);
+}
+
 export async function capacita(imap: Imap): Promise<string> {
   return (await imap.comando('CAPABILITY', 10_000)).map(r => r.testo).join(' ').toUpperCase();
 }

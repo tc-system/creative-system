@@ -19,10 +19,11 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import { Imap, cartellaInviata, quota } from '../_shared/imap.ts';
+import { allegatiPerUid } from '../_shared/mail-allegati.ts';
 
 const MAX_PER_GIRO = 15;          // mail per casella a ogni giro: le altre al giro dopo
 const MAX_INVIATE_PER_GIRO = 100; // solo intestazioni: alla prima lettura recupera tutte le risposte già date
-const MAX_SORGENTE = 2_000_000;   // oltre questa dimensione si scaricano solo intestazioni e testo, non gli allegati
+const MAX_SORGENTE = 2_000_000;   // il testo si legge dai primi 2 MB; l'elenco degli allegati viene dalla struttura della mail, a qualsiasi peso
 const MAX_TESTO = 20_000;
 const TIME_BUDGET_MS = 110_000;
 
@@ -140,7 +141,11 @@ async function elencoMail(imap: Imap, uids: number[]): Promise<Meta[]> {
   }).sort((a, b) => a.uid - b.uid);
 }
 
-// Al massimo 2 MB: oltre, gli allegati restano fuori ma il testo c'è
+// Elenco completo degli allegati; se il server non lo dà, resta quello ricavato dal contenuto scaricato
+const strutture = (imap: Imap, uids: number[]) => allegatiPerUid(imap, uids)
+  .catch((e) => { console.error('Struttura allegati', e); return new Map() as Awaited<ReturnType<typeof allegatiPerUid>>; });
+
+// Al massimo 2 MB: basta per il testo
 async function scaricaSorgente(imap: Imap, m: Meta): Promise<Uint8Array | null> {
   const risposte = await imap.comando(`UID FETCH ${m.uid} (BODY.PEEK[]<0.${MAX_SORGENTE}>)`, 40_000, `scaricamento mail ${m.uid}`);
   return risposte.find(r => r.literal.length)?.literal[0] || null;
@@ -179,7 +184,9 @@ async function syncInviata(db: SupabaseClient, imap: Imap, c: Casella, deadline:
   if (!uids.length && ripartenza) ultimoUid = Math.max(0, uidNext - 1);
 
   let salvate = 0;
-  for (const msg of uids.length ? await elencoMail(imap, uids) : []) {
+  const inviateMeta = uids.length ? await elencoMail(imap, uids) : [];
+  const allegati = await strutture(imap, inviateMeta.filter(m => m.arrivata >= dal).map(m => m.uid));
+  for (const msg of inviateMeta) {
     if (Date.now() > deadline) break;
     if (msg.arrivata >= dal) {
       const env = await PostalMime.parse(msg.intestazioni);
@@ -202,6 +209,7 @@ async function syncInviata(db: SupabaseClient, imap: Imap, c: Casella, deadline:
         ricevuto_at: (env.date && !isNaN(new Date(env.date).getTime()) ? new Date(env.date) : msg.arrivata).toISOString(),
         testo: pieno ? (senzaCitazione(pieno) || pieno).slice(0, MAX_TESTO) : null,
         testo_citato: pieno ? parteCitata(pieno).slice(0, MAX_TESTO) : null,
+        allegati: allegati.get(msg.uid)?.allegati || [],
       });
       if (error && error.code !== '23505') throw new Error(`salvataggio: ${error.message}`);
       if (!error) salvate++;
@@ -244,6 +252,7 @@ async function syncCasella(db: SupabaseClient, c: Casella, deadline: number) {
     if (!uids.length && ripartenza) ultimoUid = Math.max(0, uidNext - 1);
 
     const meta = uids.length ? await elencoMail(imap, uids) : [];
+    const allegatiMail = await strutture(imap, meta.filter(m => m.arrivata >= dal).map(m => m.uid));
 
     for (const msg of meta) {
       if (Date.now() > deadline) break;
@@ -283,7 +292,7 @@ async function syncCasella(db: SupabaseClient, c: Casella, deadline: number) {
           : testoPieno ? (senzaCitazione(testoPieno) || testoPieno).slice(0, MAX_TESTO) : null,
         testo_citato: automatica ? null : parteCitata(testoPieno).slice(0, MAX_TESTO),
         // deno-lint-ignore no-explicit-any
-        allegati: (parsed?.attachments || []).map((a: any) => ({ nome: a.filename || 'allegato', tipo: a.contentType, dimensione: a.size })),
+        allegati: allegatiMail.get(msg.uid)?.allegati || (parsed?.attachments || []).map((a: any) => ({ nome: a.filename || 'allegato', tipo: a.contentType, dimensione: a.size })),
         automatica,
         autenticazione: autenticazione(msg.intestazioni),
       };
