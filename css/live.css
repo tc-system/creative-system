@@ -17,6 +17,8 @@
 }
 @media (max-width: 700px) { .live-griglia { grid-template-columns: 1fr; grid-template-areas: "sx" "mappa" "feed"; } }
 
+.live-page .an-titolo .adv-live { display: inline-block; margin-right: 6px; vertical-align: middle; }
+
 /* Orologio e numeri */
 .live-orologio { display: flex; align-items: baseline; gap: 10px; }
 .live-orologio strong { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text-primary); line-height: 1; }

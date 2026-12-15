@@ -26,11 +26,14 @@ begin
                'pezzi', (select coalesce(sum((r->>'qnt')::int), 0) from jsonb_array_elements(coalesce(o.righe, '[]')) r),
                'prodotto', o.righe->0->>'titolo',
                'citta', o.indirizzo->>'citta', 'provincia', o.indirizzo->>'provincia', 'paese', o.indirizzo->>'paese',
-               'nuovo', not exists (
+               'nuovo', not exists (   -- due ricerche separate: con un OR non usa gli indici ed è lentissima
                  select 1 from shopify_orders p
-                  where p.store_id = o.store_id and p.creato_at < o.creato_at and p.annullato_at is null
-                    and ((o.email is not null and lower(p.email) = lower(o.email))
-                      or (o.telefono_cifre is not null and p.telefono_cifre = o.telefono_cifre))))
+                  where lower(p.email) = lower(o.email) and p.store_id = o.store_id
+                    and p.creato_at < o.creato_at and p.annullato_at is null)
+               and not exists (
+                 select 1 from shopify_orders p
+                  where p.telefono_cifre = o.telefono_cifre and p.store_id = o.store_id
+                    and p.creato_at < o.creato_at and p.annullato_at is null))
              order by o.creato_at)
         from shopify_orders o
        where o.store_id = p_store and o.creato_at >= v_oggi and o.annullato_at is null), '[]'::jsonb),
