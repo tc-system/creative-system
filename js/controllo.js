@@ -4521,7 +4521,7 @@ const REGOLE_SEZIONI = [
   { id: 'cambi', label: 'Cambi', voci: [['possibile', 'Si può cambiare?'], ['come', 'Come funziona']] },
   { id: 'rimborsi', label: 'Rimborsi', voci: [['tempi', 'Tempi'], ['metodo', 'Metodo'], ['trattenute', 'Trattenute']] },
   { id: 'ordini', label: 'Ordini', voci: [['modifiche', 'Modifiche e annullamenti'], ['danni', 'Prodotto danneggiato o sbagliato'], ['minimo', 'Quantità minima'], ['personalizzati', 'Prodotti personalizzati']] },
-  { id: 'prodotti', label: 'Prodotti e domande frequenti', voci: [['taglie_calzini', 'Taglie dei calzini'], ['taglie_tshirt', 'Taglie delle t-shirt'], ['personalizzazione', 'Come funziona la personalizzazione'], ['regalo', 'Confezione regalo e pacco senza prezzi'], ['pagamenti', 'Metodi di pagamento'], ['cura', 'Lavaggio e cura'], ['aziende', 'Aziende, squadre ed eventi'], ['rivenditori', 'Negozi che vogliono rivendere']] },
+  { id: 'prodotti', label: 'Prodotti e domande frequenti', voci: [['taglie_calzini', 'Taglie dei calzini'], ['taglie_tshirt', 'Taglie delle t-shirt'], ['personalizzazione', 'Come funziona la personalizzazione'], ['regalo', 'Confezione regalo e pacco senza prezzi'], ['pagamenti', 'Metodi di pagamento'], ['sconto', 'Codice sconto'], ['cura', 'Lavaggio e cura'], ['aziende', 'Aziende, squadre ed eventi'], ['rivenditori', 'Negozi che vogliono rivendere']] },
   { id: 'assistenza', label: 'Assistenza', voci: [['orari', 'Orari'], ['firma', 'Firma delle mail'], ['tono', 'Tono delle risposte']] },
 ];
 
