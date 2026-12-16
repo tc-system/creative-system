@@ -1348,20 +1348,25 @@ const MailBozze = {
 };
 window.MailBozze = MailBozze;
 
+// Bozze delle caselle che si stanno guardando: il numero sulla scheda e l'elenco partono dalle stesse
+function mailBozzeQui() {
+  const caselle = MailBox.casella ? [MailBox.casella] : MailBox.gruppo;
+  return MailBozze.lista.filter(b => !caselle || caselle.includes(b.casella_id));
+}
+
 // Numero di bozze sulla scheda Bozze
 function renderMailBozzeN() {
   const n = document.querySelector('.mail-list-head [data-vista="bozze"] .mail-bozze-n');
   if (!n) return;
-  n.textContent = MailBozze.lista.length;
-  n.hidden = !MailBozze.lista.length;
+  const quante = mailBozzeQui().length;
+  n.textContent = quante;
+  n.hidden = !quante;
 }
 
 // Scheda Bozze: mail nuove e risposte salvate (e quelle preparate per te), filtrate per casella e ricerca
 function renderMailBozzeList(list) {
-  const caselle = MailBox.casella ? [MailBox.casella] : MailBox.gruppo;
   const q = MailBox.cerca.toLowerCase();
-  const bozze = MailBozze.lista.filter(b => (!caselle || caselle.includes(b.casella_id))
-    && (!q || [b.a, b.a_nome, b.oggetto, b.testo].some(x => (x || '').toLowerCase().includes(q))));
+  const bozze = mailBozzeQui().filter(b => !q || [b.a, b.a_nome, b.oggetto, b.testo].some(x => (x || '').toLowerCase().includes(q)));
   if (!bozze.length) { list.innerHTML = `<div class="empty-list">${q ? 'Nessuna bozza trovata.' : 'Nessuna bozza.'}</div>`; return; }
   const aperto = MailBox.chiave(MailBox.aperto);
   const tutte = !MailBox.casella && !MailBox.gruppo;
