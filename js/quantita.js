@@ -125,7 +125,7 @@ async function avvia(){
   pronto=true;sblocca();stato('Salvato');manda();
 }
 async function aggiorna(){
-  if(!pronto||document.hidden||invio)return;
+  if(!pronto||document.hidden||!innerWidth||invio)return;
   const n=salvataggi;
   try{
     const r=await chiama('tc_quantita_leggi',{p_solo_quantita:true});
@@ -146,6 +146,11 @@ function avviso(testo,prima){
   $('#msg').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('#msg').hidden=true,12000);
 }
 const copia=()=>JSON.parse(JSON.stringify(q));
+
+// Dentro il gestionale (Scorte): il link da mandare a chi compila dal telefono
+$('#link').hidden=window===top;
+$('#link').onclick=()=>navigator.clipboard.writeText(location.origin+'/quantita#'+CODICE)
+  .then(()=>avviso('Link copiato: si apre dal telefono, senza account.'),()=>avviso('Copia non riuscita: riprova.'));
 
 $('#svuota').onclick=()=>{const p=copia();mostra({});avviso('Quantità svuotate.',p)};
 

@@ -49,3 +49,6 @@ html.dark .scorte-stato.is-verde { color: #4ade80; }
 .scorte-fam { display: flex; flex-direction: column; gap: 6px; border-bottom: 0; padding: 0; }
 /* Nome del gruppo (Bandierine…) sopra le sue righe: titolo, non card */
 .scorte-fam > .scorte-tr:has(> :only-child) { background: none; box-shadow: none; padding: 10px 14px 0; min-height: 0; }
+
+/* Top 60 calzini: foglio quantità (quantita.html) */
+.scorte-quantita { display: block; width: 100%; height: max(480px, calc(100dvh - 210px)); border: 0; border-radius: 18px; margin-top: 12px; }
