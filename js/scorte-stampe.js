@@ -102,6 +102,8 @@ function renderScorteStampe(negozio) {
 function renderScortePage() {
   const root = document.getElementById('scorte-page-root');
   if (!root) return;
+  // Foglio quantità già aperto: non si ridisegna, si perderebbe il numero che si sta scrivendo
+  if (ScorteStampe.vista === 'quantita' && document.getElementById('scorte-quantita')) return;
   if (!SCORTE_NEGOZI.some(x => x.id === ScorteStampe.negozio)) ScorteStampe.negozio = null;
   // Box aperto: 'dtf' (primo, si apre all'inizio) o un negozio; ScorteStampe.negozio resta il negozio caricato
   if (ScorteStampe.vista == null) ScorteStampe.vista = typeof DtfFile !== 'undefined' ? 'dtf' : SCORTE_NEGOZI[0].id;
@@ -114,12 +116,12 @@ function renderScortePage() {
   if (document.activeElement?.closest?.('#scorte-root input[type="text"], #scorte-root input[type="number"]')) return;
   // Materiali DTF (supporto, inchiostri, liquido, DDT): js/dtf-file.js + js/dtf-acquisti.js
   if (dtfOn && Date.now() - DtfFile.storicoAt > 5 * 60 * 1000) setTimeout(() => DtfFile.caricaStorico());
-  const corpo = dtfOn ? `<div id="scorte-dtf-root">${DtfFile._scorte()}</div>` : renderScorteStampe(neg);
+  const corpo = dtfOn ? `<div id="scorte-dtf-root">${DtfFile._scorte()}</div>` : neg === 'quantita' ? scorteQuantitaHtml() : renderScorteStampe(neg);
   root.innerHTML = `
     <div class="glass-card list-shell">
       <div class="scorte-testa">
       <div class="lav-boxes scorte-negozi ctrl-schede" role="group" aria-label="Scorte">
-        ${[['dtf', 'DTF'], ['sub', 'Sublimazione'], ['gf', 'Grande formato'], ['ciucciamilcalzino', 'Calzini'], ['bienjugado', 'Stampe']].map(([id, nome]) => {
+        ${[['dtf', 'DTF'], ['sub', 'Sublimazione'], ['gf', 'Grande formato'], ['ciucciamilcalzino', 'Calzini'], ['bienjugado', 'Stampe'], ['quantita', 'Top 60 calzini']].map(([id, nome]) => {
           const rep = ['dtf', 'sub', 'gf'].includes(id);
           if (rep && typeof DtfFile === 'undefined') return '';
           const on = id === neg;
@@ -134,10 +136,24 @@ function renderScortePage() {
       ${corpo}
     </div>`;
 }
+// Top 60 calzini: lo stesso foglio del link personale (quantita.html, sql/fogli-quantita.sql), che si compila anche senza account
+function scorteQuantitaHtml() {
+  if (ScorteStampe.codiceQuantita) {
+    return `<iframe id="scorte-quantita" class="scorte-quantita" title="Quantità Top 60 calzini" src="/quantita.html#${encodeURIComponent(ScorteStampe.codiceQuantita)}"></iframe>`;
+  }
+  supabaseClient.rpc('tc_quantita_codice').then(({ data, error }) => {
+    if (ScorteStampe.vista !== 'quantita') return;
+    if (data) { ScorteStampe.codiceQuantita = data; renderScortePage(); return; }
+    if (error) console.error('[scorte quantità]', error);
+    const el = document.getElementById('scorte-quantita-attesa');
+    if (el) el.textContent = 'Foglio non caricato: ricarica la pagina';
+  });
+  return '<div class="empty-list" id="scorte-quantita-attesa">Caricamento…</div>';
+}
 function scorteScegliNegozio(id) {
   if (ScorteStampe.vista === id) return;
   ScorteStampe.vista = id;
-  if (['dtf', 'sub', 'gf'].includes(id) || ScorteStampe.negozio === id) { renderScortePage(); return; }
+  if (['dtf', 'sub', 'gf', 'quantita'].includes(id) || ScorteStampe.negozio === id) { renderScortePage(); return; }
   ScorteStampe.negozio = id;
   ScorteStampe.stampe = null;
   ScorteStampe.cerca = '';
