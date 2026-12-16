@@ -17,6 +17,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
+import { problemiOrdine } from '../_shared/ordini-dati.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { applicaIndirizzi, confermeIndirizzo, indirizzoDaMail, richiesteDati } from './indirizzi.ts';
 import { applicaArticoli, articoloDaMail, chiediConfermaOrdine, conferme, rispondiDiscordante } from './articoli.ts';
@@ -75,7 +76,7 @@ const SCELTE_SVINCOLO = ['nessuna', 'riconsegna', 'riconsegna_preavviso', 'altro
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'chiede_dati', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'ordine_exchange', 'memoria'],
+  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'chiede_dati', 'modifica', 'altre_richieste', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'ordine_exchange', 'memoria'],
   properties: {
     azione: { type: 'string', enum: ['task', 'scarta'] },
     categoria: { type: 'string', enum: [...Object.keys(TIPI), 'spam_phishing', 'nessuna_azione'] },
@@ -85,6 +86,7 @@ const SCHEMA = {
     conferma_ordine: { type: 'boolean' },
     chiede_dati: { type: 'boolean' },
     modifica: { type: 'string', enum: ['indirizzo', 'articolo', 'altro', 'nessuna'] },
+    altre_richieste: { type: 'boolean' },
     ordine_modifica: str,
     cambio_articolo: {
       type: 'object',
@@ -145,7 +147,8 @@ Campi:
 - chiede_dati: true se la bozza chiede al cliente solo il dato che manca (indirizzo completo, civico, CAP, taglia, telefono, numero d'ordine) e non dice che qualcosa è già stato fatto né promette altro: parte subito da sola, senza che nessuno la controlli. Non è un dubbio che manchi il dato che stiamo chiedendo. false in tutti gli altri casi.
 - conferma_ordine: true solo se nelle mail precedenti gli abbiamo chiesto di confermare che un ordine (numero e articoli) è il suo e in questa mail lo conferma ("sì", "è il mio", "confermo"); false in tutti gli altri casi. Se conferma e voleva cambiare taglia o colore, modifica è "articolo": prendi ordine_modifica e cambio_articolo dalle sue mail precedenti.
 - ordine_non_trovato: true solo se il cliente parla di un suo ordine e l'unico motivo per cui non puoi rispondere è che non trovi l'ordine (nessun ordine trovato, o nessuno che corrisponda a lui con le regole del dubbio 1); false in tutti gli altri casi. In quel caso la mail che gli chiede numero d'ordine, nome e cognome dell'ordine la manda il gestionale: la bozza scrivila comunque.
-- modifica: "indirizzo" se la categoria è modifica_ordine e l'unica cosa chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme ad altro; "nessuna" in tutti gli altri casi.
+- modifica: "indirizzo" se la categoria è modifica_ordine e l'unica modifica chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme a un'altra modifica dell'ordine (articoli, destinatario, annullamento) o a un rimborso; "nessuna" in tutti gli altri casi. Resta "indirizzo" anche quando, insieme all'indirizzo, il cliente chiede cose a cui risponde la bozza: quando parte o arriva, di anticipare la spedizione (allora "anticipo" è true), di essere chiamato dal corriere prima della consegna.
+- altre_richieste: true solo se modifica è "indirizzo" e nella stessa mail il cliente chiede anche altro (tempi, anticipo, telefonata del corriere…); false in tutti gli altri casi. Con true la bozza parte da sola appena il gestionale ha scritto l'indirizzo su Shopify: scrivi che abbiamo aggiornato l'indirizzo, riportalo per intero (via con civico scritta come in "nuovo_indirizzo", o la via dell'ordine più il civico se ha scritto solo quello, CAP e città) e rispondi a tutte le altre richieste. Né l'indirizzo né la priorità da dare sono un dubbio: li mette il gestionale prima dell'invio.
 - ordine_modifica: se modifica è "indirizzo" o "articolo", il numero dell'ordine da modificare; "" se non è chiaro quale.
 - cambio_articolo: se modifica è "articolo": articolo (il nome del prodotto come è scritto nell'ordine), taglia_attuale e taglia_nuova, colore_attuale e colore_nuovo (i valori come li scrive l'ordine; "" per quello che non cambia). Se modifica non è "articolo", tutti i campi "". La bozza scrivila come se il cambio fosse fatto: parte solo dopo che il gestionale l'ha fatto su Shopify.
 - nuovo_indirizzo: se modifica è "indirizzo", i dati copiati dalla mail senza correggerli né completarli: presso (azienda o "presso …", e anche scala, interno, piano, palazzina, citofono: mai il civico), via con numero civico (senza scala, interno o piano: quelli vanno in presso) (il civico va sempre qui, anche se il cliente lo scrive a parte; se il cliente dice che è senza numero civico o scrive SNC, al posto del numero scrivi "SNC", per esempio "Via Roma SNC" o solo "SNC" se manda solo quello), cap, citta, provincia (sigla di 2 lettere: se il cliente non la scrive e la città italiana è certa, mettila tu, es. Tivoli → RM), paese (codice ISO di 2 lettere: se non lo scrive e l'indirizzo è in Italia, IT). Gli altri dati che la mail non dà restano "" (il CAP non inventarlo e non dedurlo mai dalla città: se la città è quella dell'ordine lo prende il gestionale dall'ordine; CAP e provincia dell'ordine cambiano solo se lo chiede il cliente). Se modifica non è "indirizzo", tutti i campi "". Se la grafia dell'indirizzo o del nome è dubbia, scrivilo in "dubbi".
@@ -165,7 +168,7 @@ Campi:
   8. la grafia di un nome o di un indirizzo è dubbia;
   9. il cliente chiede un rimborso, anche parziale: i rimborsi li gestisce sempre una persona.
   Scrivi il caso in una frase concreta. Tutto il resto va in "note".
-- anticipo: true solo se il cliente chiede esplicitamente di far partire prima (anticipare, dare la precedenza, spedire subito) un suo ordine pagato e non ancora spedito per un motivo preciso (regalo, compleanno, evento, viaggio, una data entro cui gli serve), o risponde sì alla nostra offerta di anticiparlo; categoria stato_ordine. false negli altri casi: chi chiede solo quando arriva o se arriva in tempo, anche dicendo che è un regalo, riceve la partenza precisa e l'offerta di anticipo.
+- anticipo: true solo se il cliente chiede esplicitamente di far partire prima (anticipare, dare la precedenza, spedire subito) un suo ordine pagato e non ancora spedito per un motivo preciso (regalo, compleanno, evento, viaggio, una data entro cui gli serve), o risponde sì alla nostra offerta di anticiparlo; categoria stato_ordine (modifica_ordine se nella stessa mail ci manda anche l'indirizzo). false negli altri casi: chi chiede solo quando arriva o se arriva in tempo, anche dicendo che è un regalo, riceve la partenza precisa e l'offerta di anticipo.
 - chiede_rimborso: true se il cliente chiede un rimborso o la restituzione di soldi, anche parziale o insieme ad altro.
 - pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "disconoscimento" se per quell'ordine c'è già una "pratica_non_ricevuto" in fase "verifica" e il cliente dice di aver controllato (vicini, portineria, cassetta, punto di ritiro) senza trovarlo; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
 - ordine_exchange: se il cliente scrive di aver già fatto il nuovo ordine per un cambio (quello che spediamo con servizio exchange ritirando il vecchio prodotto), il numero del NUOVO ordine se lo scrive, altrimenti "fatto" (per esempio "ho rifatto l'ordine"). Mai il numero del vecchio ordine da cambiare. "" se il nuovo ordine non l'ha ancora fatto, se è un acquisto che non c'entra col cambio, e in tutti gli altri casi. Il gestionale scrive da solo EXCHANGE sul DDT del nuovo ordine: non metterlo tra i dubbi.
@@ -190,6 +193,9 @@ Regole della bozza:
 - Se un ordine ha il campo "spedizione", è lo stato reale dallo storico GLS e vale più di "evasione". Se c'è un problema (giacenza, indirizzo errato, consegna non riuscita) dillo al cliente con chiarezza e scrivi cosa gli serve fare.
 - I tempi si contano in giorni lavorativi: sabato, domenica e festivi non contano. Se indichi da quanti giorni è in corso qualcosa e il conteggio cambia, scrivi sia i giorni totali sia quelli lavorativi.
 - Usa "Cosa sappiamo già del cliente": non chiedere di nuovo un dato che ci ha già dato (telefono, indirizzo, campanello).
+- Conferma di un dato dell'ordine: se il cliente chiede solo se un dato è giusto (chi è il destinatario o referente, l'indirizzo, il telefono, gli articoli, le taglie) e nell'ordine è già come dice lui, non è una modifica: categoria stato_ordine, modifica "nessuna", rispondi di sì con il dato e non è un dubbio. "destinatario" è il nome sull'etichetta del corriere (può essere diverso da "cliente", che è chi ha pagato; nome e cognome possono essere invertiti). Se invece nell'ordine il dato è diverso da come dice lui, è una modifica da fare.
+- "telefono_corriere" è il numero che il corriere riceve con il pacco: se c'è, non chiederlo al cliente. Se il cliente vuole essere chiamato prima della consegna, scrivi che il corriere ha il suo numero, senza promettere la telefonata, e mettilo in "note"; non è un dubbio. Chiedi il telefono solo se manca.
+- Se un ordine da spedire ha "dati_mancanti", non può partire finché non li abbiamo: non scrivere quando parte senza dire che prima ci serve quel dato. Se il cliente ce l'ha già scritto (in questa mail, in quelle precedenti o in "Cosa sappiamo già del cliente") non richiederlo: se è l'indirizzo, categoria modifica_ordine, modifica "indirizzo" e "nuovo_indirizzo" con i dati che ci ha scritto.
 - Se il cliente chiede di un ordine e non ne risulta nessuno del mittente, chiedigli il numero d'ordine e il nome e cognome usati per l'acquisto.
 - Gli ordini con "trovato_con": "nome" hanno nome e cognome del cliente scritti nella mail ma un'email diversa: valgono come "non verificato" e non li dai per certi al cliente.
 - Gli ordini con "trovato_con": "telefono" hanno lo stesso numero di telefono scritto nella mail ma un'email diversa: valgono come "non verificato".
@@ -497,6 +503,10 @@ async function acquistiCliente(db: SupabaseClient, storeId: string, mittente: st
 
 function perClaude(o: Row, mittente: string, negozi: Map<string, string>, spedizioni: Map<string, Row>) {
   const verificato = delMittente(o, mittente);
+  // Destinatario, indirizzo e telefono solo a chi scrive dall'email dell'ordine: con nome e numero d'ordine potrebbe essere un altro
+  const stessaEmail = !!mittente && (o.email || '').toLowerCase() === mittente;
+  const daSpedire = !o.annullato_at && DA_EVADERE.includes(o.stato_evasione);
+  const mancanti = daSpedire ? problemiOrdine(o).map(p => p[1]) : [];
   const base = {
     negozio: negozi.get(o.store_id) || o.store_id,
     numero: o.numero,
@@ -518,6 +528,12 @@ function perClaude(o: Row, mittente: string, negozi: Map<string, string>, spediz
     tracking: (o.tracking || []).filter((t: Row) => t.numero || t.url).map((t: Row) => ({ ...t, url: linkTracking(t) })),
     spedizione: spedizioni.get(o.id) || null,
     citta: o.indirizzo?.citta || null,
+    ...(stessaEmail ? {
+      destinatario: o.indirizzo?.nome || null,
+      indirizzo_spedizione: o.indirizzo?.via ? [o.indirizzo.via, [o.indirizzo.cap, o.indirizzo.citta].filter(Boolean).join(' '), o.indirizzo.provincia].filter(Boolean).join(', ') : null,
+      telefono_corriere: o.telefono || null,
+    } : {}),
+    ...(mancanti.length ? { dati_mancanti: mancanti } : {}),
     ...(o.consegna_tipica ? { consegna_tipica: o.consegna_tipica } : {}),
   };
 }
@@ -1037,6 +1053,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       if (ex) a.note = `${ex.numero} è il nuovo ordine del cambio: sul DDT esce scritto EXCHANGE${ex.stampato ? ', ma era già stampato: ristampalo' : ''}. ${a.note || ''}`.trim();
     }
     const articolo = a.modifica === 'articolo' ? articoloDaMail(a, mail, mittente, ordini, await conferme(db, mittente)) : null;
+    const cambio = indirizzoDaMail(a, mail, mittente, ordini);
     const riferimenti = ordini.map(o => ({ negozio: o.store_id, numero: o.numero, verificato: delMittente(o, mittente), ...(o.trovato_con ? { trovato_con: o.trovato_con } : {}) }));
     const taskId = await creaTask(db, evento, mail, storeId, tipi, {
       tipo: TIPI[a.categoria] || TIPI.altro,
@@ -1054,7 +1071,8 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         ...(ant?.numero ? { anticipo: ant } : {}),
         ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
         ...((a.ordine_exchange || '').trim() ? { ordine_exchange: a.ordine_exchange.trim() } : {}),
-        ...indirizzoDaMail(a, mail, mittente, ordini),
+        ...cambio,
+        ...(cambio && a.altre_richieste && (a.bozza || '').trim() ? { risposta_completa: true } : {}),   // la bozza fa da conferma: risponde anche al resto
         ...gls,
         ...sv,
         ...(daChiamare.length ? {

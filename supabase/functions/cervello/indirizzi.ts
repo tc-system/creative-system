@@ -103,7 +103,7 @@ async function applica(db: SupabaseClient, t: Row) {
   const { negozio, numero } = a.indirizzo_ordine;
   const [{ data: store }, { data: ordine }] = await Promise.all([
     db.from('shopify_stores').select('id, nome, dominio, client_id').eq('id', negozio).maybeSingle(),
-    db.from('shopify_orders').select('shopify_id').eq('store_id', negozio).eq('numero', numero).maybeSingle(),
+    db.from('shopify_orders').select('id, shopify_id, indirizzo, telefono').eq('store_id', negozio).eq('numero', numero).maybeSingle(),
   ]);
   if (!store || !ordine) throw new Error(`Ordine ${numero} non trovato`);
 
@@ -143,7 +143,14 @@ async function applica(db: SupabaseClient, t: Row) {
     },
   } });
   if (orderUpdate.userErrors?.length) throw new Error(`Shopify: ${orderUpdate.userErrors.map((e: Row) => e.message).join('; ').slice(0, 300)}`);
-  return { blocco: '', stampato, nuovo: [riga1, n.dal_ordine ? `${ora.zip || ''} ${ora.city || ''}` : `${n.cap} ${n.citta}`].join(', ').replace(/\s+/g, ' ').trim() };
+  // Copia nel gestionale, scritta da applicaIndirizzi: senza, la conferma trovava ancora il vecchio indirizzo e si fermava (CIC-8209, CIC-9002)
+  const scritte = righeIndirizzo(riga1, riga2);
+  const copia = { id: ordine.id, telefono: n.telefono || ordine.telefono, indirizzo: {
+    ...(ordine.indirizzo || {}), via: [scritte.address1, scritte.address2].filter(Boolean).join(', '),
+    ...(n.dal_ordine ? {} : { cap: n.cap.trim(), citta: n.citta.trim(), paese: n.paese.toUpperCase(),
+      ...(n.cap.trim() !== String(ora.zip || '').trim() && n.provincia ? { provincia: n.provincia.trim().toUpperCase() } : {}) }),
+  } };
+  return { blocco: '', stampato, copia, nuovo: [riga1, n.dal_ordine ? `${ora.zip || ''} ${ora.city || ''}` : `${n.cap} ${n.citta}`].join(', ').replace(/\s+/g, ' ').trim() };
 }
 
 export async function applicaIndirizzi(db: SupabaseClient) {
@@ -154,20 +161,27 @@ export async function applicaIndirizzi(db: SupabaseClient) {
   for (const t of (tasks || []) as Row[]) {
     const salva = (extra: Row, resto: Row = {}) => db.from('tasks').update({ analisi: { ...t.analisi, ...extra }, ...resto }).eq('id', t.id);
     try {
-      const { blocco, stampato, nuovo } = await applica(db, t);
+      const { blocco, stampato, nuovo, copia } = await applica(db, t);
+      // Il cliente ha chiesto anche di anticipare: il task resta aperto finché l'ordine non parte
+      const chiuso = (motivo: string) => t.analisi.anticipo ? {} : { stato: 'completato', motivo };
       if (blocco) {
-        await salva({ indirizzo_stato: 'fermato', dubbi: `Indirizzo NON cambiato in automatico: ${blocco}.` });
+        await salva({ indirizzo_stato: 'fermato', risposta_completa: null, dubbi: `Indirizzo NON cambiato in automatico: ${blocco}.` });
       } else if (stampato) {
         const { negozio, numero } = t.analisi.indirizzo_ordine;
         const ristampa = await creaRistampa(db, { negozio, numero, cosa: `nuovo indirizzo ${nuovo}`, di: t.id, confermata: true });
-        await salva({ indirizzo_stato: 'applicato', ristampa_task: ristampa }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS (ordine già stampato: DDT da ristampare)' });
+        await salva({ indirizzo_stato: 'applicato', ristampa_task: ristampa }, chiuso('Indirizzo cambiato su Shopify da CS (ordine già stampato: DDT da ristampare)'));
       } else {
-        await salva({ indirizzo_stato: 'applicato' }, { stato: 'completato', motivo: 'Indirizzo cambiato su Shopify da CS' });
+        await salva({ indirizzo_stato: 'applicato' }, chiuso('Indirizzo cambiato su Shopify da CS'));
+      }
+      // Dopo il task: il trigger su shopify_orders (_tc_indirizzo_cambiato) non deve chiuderlo una seconda volta
+      if (copia) {
+        const { error } = await db.from('shopify_orders').update({ indirizzo: copia.indirizzo, telefono: copia.telefono }).eq('id', copia.id);
+        if (error) console.error('Copia indirizzo', t.id, error.message);   // la riallinea la sincronizzazione
       }
     } catch (e) {
       const motivo = `Cambio indirizzo non riuscito: ${e instanceof Error ? e.message : e}`;
       console.error('Indirizzo', t.id, motivo);
-      await salva({ indirizzo_stato: 'errore', dubbi: motivo.slice(0, 300) });
+      await salva({ indirizzo_stato: 'errore', risposta_completa: null, dubbi: motivo.slice(0, 300) });
       await db.rpc('_tc_automazione_fallita', { p_id: t.id, p_motivo: motivo });
     }
   }
