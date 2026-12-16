@@ -25,6 +25,7 @@ import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 import { gqlNegozio } from '../_shared/shopify-gql.ts';
+import { diceSollecito } from '../_shared/sollecito-testo.ts';
 import { bozzaConZona, proteggiZona } from '../_shared/zona.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
@@ -212,6 +213,7 @@ Regole della bozza:
 - Gli ordini segnati "non verificato" hanno un'email diversa dal mittente: puoi dire lo stato generale dell'ordine, ma non citare indirizzi, articoli o tracking; se serve altro, chiedi di scrivere dall'email usata per l'ordine.
 - Non promettere rimborsi, sconti (tranne il codice della regola "Codice sconto") o cambi: quelli li decide l'operatore. Scrivi che la richiesta è stata presa in carico.
 - Se il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (stato "in_viaggio", senza problema), compila comunque modifica "indirizzo", ordine_modifica e nuovo_indirizzo: la correzione a GLS la manda il gestionale da solo, subito, alla sede di partenza. Nella bozza scrivi che abbiamo segnalato a GLS l'indirizzo corretto e che la correzione la fa il corriere durante il viaggio, col tracking; non mettere in "dubbi" il contatto con GLS.
+- Pacco in ritardo o fermo da giorni senza giacenza, e serve un sollecito al corriere: nella bozza scrivi "Abbiamo sollecitato GLS" con queste parole. Il sollecito a GLS lo manda il gestionale da solo quando l'operatore preme «Invia risposta», quindi è vero e non va messo in "dubbi" né chiesto all'operatore. Se c'è "gls_sollecitato_il", l'abbiamo già sollecitato quel giorno: dillo. Vale solo per il sollecito: non scrivere mai che abbiamo fatto altro con GLS (aperto una verifica, chiesto informazioni, cambiato la consegna, telefonato) se non risulta dai dati o da un'altra di queste regole.
 - Se la spedizione ha stato "svincolata", le istruzioni a GLS le abbiamo già date (il giorno in "svincolata_il"): NON scrivere che il pacco è in giacenza o in attesa di istruzioni, NON scrivere che le mandiamo ora o di nuovo, non compilare "svincolo" e non proporre il ritiro in sede. Scrivi che abbiamo già dato a GLS le istruzioni per la consegna e che il deposito rimetterà in consegna il pacco nei prossimi giorni lavorativi, senza date precise; se il cliente indica un telefono o un indirizzo nuovo, mettilo in "dubbi" per l'operatore.
 - Se la spedizione ha stato "ferma_dopo_svincolo", le istruzioni a GLS le abbiamo già date (vedi "svincoli_gia_fatti" e "storico") e il corriere non è riuscito di nuovo a consegnare: NON compilare "svincolo" e non scrivere che mandiamo nuove istruzioni. Scrivi con chiarezza cosa è successo (date dei tentativi falliti, con la causa se GLS la indica) e che lo chiameremo noi al telefono per capire insieme come fargli arrivare il pacco; se non abbiamo il suo numero, chiediglielo. Non scrivere che il pacco è "in giacenza in attesa di istruzioni" come fosse la prima volta.
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
@@ -621,6 +623,7 @@ const soloRichiesta = (a: Row) => a.chiede_dati === true && a.categoria === 'mod
 async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a: Row, ordini: Row[], mittente: string) {
   if ((tipo?.autonomia !== 'automatico' && !soloRichiesta(a)) || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
   if (a.chiede_rimborso) return false;   // rimborsi: sempre una persona
+  if (diceSollecito(a.bozza)) return false;   // il sollecito a GLS parte col clic su «Invia risposta» (mail-send)
   if (a.modifica === 'articolo') return false;   // cambio taglia/colore: la bozza parte solo dopo il cambio (articoli.ts)
   // Ordine in ritardo: risponde da solo con scuse e stima, tranne quando è stato saltato nella coda (problema vero)
   // o la coda non si conosce (Riccardo 2026-12-12)
@@ -814,7 +817,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
 
   // Stato vero della spedizione dallo storico GLS: lo stato di Shopify spesso non si aggiorna
   const { data: tracciate } = ordini.length
-    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, spedito_at, richiesta_gls_at, store_id, qapla').in('ordine_id', ordini.map(o => o.id))
+    ? await db.from('spedizioni_tracking').select('ordine_id, numero, cliente_gls, stato, problema, ultimo_evento, ultimo_at, consegnata_at, eventi, deposito, svincolata_at, svincolo_tipo, spedito_at, sollecito_gls_at, richiesta_gls_at, store_id, qapla').in('ordine_id', ordini.map(o => o.id))
     : { data: [] };
   // Spedizioni che non vanno lisce: lo stato di Qapla' letto adesso (nuovo numero dopo una rietichettatura, eventi che GLS non dà)
   for (const t of (tracciate || []) as Row[]) {
@@ -872,6 +875,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     stato: t.stato, problema: t.problema, ultimo_stato_gls: t.ultimo_evento, quando: t.ultimo_at, consegnata_il: t.consegnata_at,
     ...(t.problema && GIACENZE.has(t.problema) && t.deposito?.sede ? { deposito_gls: t.deposito } : {}),
     ...firmaConsegna(t),
+    ...(t.sollecito_gls_at ? { gls_sollecitato_il: String(t.sollecito_gls_at).slice(0, 10) } : {}),
     ...(t.qapla ? { qapla: { ...t.qapla, ...(t.qapla.nuovo_tracking ? { nuovo_tracking_url: linkTracking({ numero: t.qapla.nuovo_tracking }) } : {}) } } : {}),
     ...(forseRietichettata(t.numero, t.eventi) && !t.qapla?.nuovo_tracking ? { forse_rietichettata: true, ...(t.richiesta_gls_at ? { nuovo_numero_chiesto_a_gls_il: String(t.richiesta_gls_at).slice(0, 10) } : {}) } : {}),
     ...(pratiche.has(t.ordine_id) ? { pratica_non_ricevuto: pratiche.get(t.ordine_id) } : {}),

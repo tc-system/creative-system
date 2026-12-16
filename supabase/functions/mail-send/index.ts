@@ -15,10 +15,12 @@
 // preparata (mail_bozze, che diventa inviata), stessa regola di accesso.
 // Allegati (sezione Mail, risposte e mail nuove): body.allegati = [{ nome, tipo, base64 }], al massimo
 // 10 file e 10 MB in tutto.
+// Se la risposta dice che abbiamo sollecitato GLS, il sollecito parte davvero, subito prima (_shared/sollecito-gls.ts).
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { inviaRisposta, inviaNuova, type Allegato } from '../_shared/mail.ts';
+import { sollecitaGls } from '../_shared/sollecito-gls.ts';
 import { problemiOrdine } from '../_shared/ordini-dati.ts';
 
 const cors = {
@@ -103,6 +105,7 @@ Deno.serve(async (req) => {
   if (!prenotato?.length) return fail('La risposta è già stata inviata');
 
   try {
+    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, [mail.id]);
     const { copia_in_inviata } = await inviaRisposta(db, casella, mail, testo, { persona: me.nickname });
     await db.from('tasks').update({ bozza_risposta: testo }).eq('id', task.id);
 
@@ -110,7 +113,7 @@ Deno.serve(async (req) => {
     const completa = (task as any).task_tipi?.chiude_con_risposta !== false;
     if (completa) await utente.rpc('tc_task_stato', { p_id: task.id, p_stato: 'completato' });
 
-    return reply({ success: true, copia_in_inviata, completato: completa });
+    return reply({ success: true, copia_in_inviata, completato: completa, sollecito_gls });
   } catch (e) {
     await db.from('tasks').update({ risposta_inviata_at: null }).eq('id', task.id);
     console.error('Invio', e);
@@ -141,6 +144,7 @@ async function rispondiAMail(db: any, utente: any, nickname: string, mailId: str
     .select('id, task_tipi(chiude_con_risposta)');
 
   try {
+    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, mailIds);
     const { copia_in_inviata } = await inviaRisposta(db, casella, mail, testo, { persona: nickname }, allegati);
     let completati = 0;
     for (const t of prenotati || []) {
@@ -151,7 +155,7 @@ async function rispondiAMail(db: any, utente: any, nickname: string, mailId: str
       if (error || esito?.success === false) await db.from('tasks').update({ stato: 'completato', motivo: 'Risposta inviata dalla sezione Mail' }).eq('id', t.id);
       completati++;
     }
-    return reply({ success: true, copia_in_inviata, task_completati: completati });
+    return reply({ success: true, copia_in_inviata, task_completati: completati, sollecito_gls });
   } catch (e) {
     const ids = (prenotati || []).map((t: { id: string }) => t.id);
     if (ids.length) await db.from('tasks').update({ risposta_inviata_at: null }).in('id', ids);
