@@ -787,7 +787,33 @@ function renderMailReader() {
 function diceSollecitoGls(testo) {
   return String(testo || '').split(/[.!?\n]+/).some(f => /\b(gls|corriere)\b/i.test(f)
     && /\b(abbiamo|ho|stiamo|sto)\b.*\bsollecit|\bsollecit(iamo|eremo|erò)(?![a-zà-ù])/i.test(f)
-    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+sollecito/i.test(f));
+    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+(\S+\s+)?sollecito/i.test(f));
+}
+
+// Secondo sollecito: mai in automatico (stessa regola di diceSecondo, _shared/sollecito-testo.ts)
+function diceSecondoSollecito(testo) {
+  return String(testo || '').split(/[.!?\n]+/).some(f => /\b(gls|corriere)\b/i.test(f)
+    && /\b(secondo|nuovo|altro|ulteriore)\s+sollecito\b|\b(di nuovo|nuovamente|ancora)\b.*\bsollecit|\bsollecit\S*\s+(di nuovo|nuovamente|ancora)\b/i.test(f)
+    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+(\S+\s+)?sollecito/i.test(f));
+}
+
+// Cosa succede con GLS inviando la risposta, per la conferma
+function notaSollecitoGls(testo) {
+  return diceSecondoSollecito(testo) ? ' Dopo si apre il secondo sollecito a GLS, da mandare a mano.'
+    : diceSollecitoGls(testo) ? ' Prima parte il sollecito a GLS.' : '';
+}
+
+// Risposta partita: si apre la bozza del secondo sollecito a GLS, pronta da controllare e inviare
+async function apriSecondoSollecito(data) {
+  const id = data.sollecito_gls?.secondi?.[0]?.bozza;
+  if (!id) return;
+  try {
+    if (!MailBox.caselle.length) await MailBox.loadCaselle();
+    if (!MailFirme.caricate) await MailFirme.load();
+    await MailBozze.load();
+    if (MailBozze.get(id)) return openMailBozza(id);
+  } catch { /* resta in Bozze */ }
+  showToast('Il secondo sollecito a GLS è in Brand → T&C Factory → Mail → Bozze', 'error');
 }
 
 // Cosa succede ai task della conversazione inviando la risposta: si completano tutti,
@@ -1260,7 +1286,7 @@ async function sendMailReply() {
   if (!testo || testo === MailFirme.di(MailBox.aperto.casella_id)) { showToast('Scrivi la risposta', 'error'); document.getElementById('mail-bozza')?.focus(); return; }
   const casella = mailCasella(MailBox.aperto.casella_id);
   const nAll = MailAllegati.risposta.length;
-  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${diceSollecitoGls(testo) ? ' Prima parte il sollecito a GLS.' : ''}`, { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${notaSollecitoGls(testo)}`, { ok: 'Invia' }))) return;
 
   const k = MailBox.chiave(MailBox.aperto);
   MailBox.invio = true;
@@ -1273,7 +1299,7 @@ async function sendMailReply() {
       throw new Error(dett?.error || error.message || 'Invio non riuscito');
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
-    showToast(`Risposta inviata${data.sollecito_gls?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
+    showToast(`Risposta inviata${data.sollecito_gls?.inviati?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
     if (MailBox.bozzaId) {
       await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
       MailBox.bozzaId = null;
@@ -1291,6 +1317,7 @@ async function sendMailReply() {
     // Riapre la stessa conversazione, ora con la risposta
     const i = MailBox.fili.findIndex(f => MailBox.chiave(f) === k);
     if (i >= 0) openMailThread(i); else { MailBox.bozzaDi = null; closeMailThread(); }
+    apriSecondoSollecito(data);
   } catch (e) {
     MailBox.invio = false;
     renderMailReaderKeepText();

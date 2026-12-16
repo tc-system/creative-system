@@ -2806,7 +2806,7 @@ async function sendTaskReply(id) {
   const dest = _taskMail?.taskId === id ? _taskMail.mail?.da_email : '';
   const tipo = Ctrl.tipo(Ctrl.tasks.find(x => x.id === id)?.tipo_id);
   const dopo = tipo?.chiude_con_risposta === false ? 'Il task resta aperto finché il lavoro non è fatto.' : 'Il task verrà completato.';
-  if (!(await uiConfirm(`Inviare la risposta a ${dest || 'al cliente'}? ${diceSollecitoGls(testo) ? 'Prima parte il sollecito a GLS. ' : ''}${dopo}`.replace(' a al ', ' al '), { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la risposta a ${dest || 'al cliente'}? ${dopo}${notaSollecitoGls(testo)}`.replace(' a al ', ' al '), { ok: 'Invia' }))) return;
   const btn = document.getElementById('task-send');
   if (btn) { btn.disabled = true; btn.textContent = 'Invio…'; }
   try {
@@ -2817,10 +2817,11 @@ async function sendTaskReply(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     closeModal(CTRL_MODAL);
-    showToast(`Risposta inviata${data.sollecito_gls?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
+    showToast(`Risposta inviata${data.sollecito_gls?.inviati?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
     await Ctrl.load();
     refreshControlPage();
     Ctrl.loadBadge();
+    apriSecondoSollecito(data);
   } catch (e) {
     showToast(e.message, 'error');
     if (btn) { btn.disabled = false; btn.textContent = 'Invia risposta'; }

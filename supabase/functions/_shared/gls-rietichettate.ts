@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { inviaNuova } from './mail.ts';
+import { contattiGls } from './sollecito-gls.ts';
 import { mailOriginale, testiMail } from './testi-mail.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -25,9 +26,14 @@ export const daChiedere = (giorniLavorativi: number) => giorniLavorativi >= 2 &&
 // Manda la richiesta a GLS se non è già partita. Ritorna quando è partita (anche prima), null se non è partita.
 export async function chiediNuovoNumero(db: SupabaseClient, s: { ordine_id: string; numero: string; numero_ordine?: string | null; cliente?: string | null; spedito_at?: string | null }): Promise<string | null> {
   const ora = new Date().toISOString();
+  // A GLS si è già scritto per questo pacco: ogni contatto dopo il primo è manuale (Riccardo 2026-12-16)
+  const { data: gia } = await db.from('spedizioni_tracking').select('richiesta_gls_at').eq('ordine_id', s.ordine_id).maybeSingle();
+  if (gia?.richiesta_gls_at) return gia.richiesta_gls_at;
+  const scritto = await contattiGls(db, s.numero).then(c => !!c.scritto_at, () => true);
+  if (scritto) return null;
   // Prenota: due giri in parallelo non mandano la stessa mail due volte
   const { data: prenotato } = await db.from('spedizioni_tracking').update({ richiesta_gls_at: ora })
-    .eq('ordine_id', s.ordine_id).is('richiesta_gls_at', null).select('ordine_id');
+    .eq('ordine_id', s.ordine_id).is('richiesta_gls_at', null).is('sollecito_gls_at', null).select('ordine_id');   // già sollecitata: il secondo contatto è sempre manuale
   if (!prenotato?.length) {
     const { data: g } = await db.from('spedizioni_tracking').select('richiesta_gls_at').eq('ordine_id', s.ordine_id).maybeSingle();
     return g?.richiesta_gls_at || null;

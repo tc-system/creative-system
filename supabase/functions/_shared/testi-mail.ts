@@ -254,7 +254,7 @@ Indirizzo sull'etichetta: {indirizzo_etichetta}
 Grazie per la collaborazione.`,
   },
   'gls-sollecito': {
-    oggetto: 'Sollecito consegna - Spedizione {tracking} - ordine {ordine} - {cliente}',
+    oggetto: '{tracking} - Sollecito consegna - ordine {ordine} - {cliente}',
     testo: `Buongiorno,
 vi sollecitiamo la consegna della spedizione {tracking} (ordine {ordine}) destinata a {cliente}: il destinatario ci ha scritto perché non l'ha ancora ricevuta.
 
@@ -263,6 +263,23 @@ Ultimo aggiornamento sul tracking: {ultimo_aggiornamento}
 Indirizzo di consegna: {indirizzo}
 Telefono: {telefono}
 
+{se:non_ritirata}Sul tracking non risulta nessuna scansione dopo la creazione dell'etichetta: se il pacco è stato rietichettato, ci indicate il nuovo numero di spedizione?
+Potete verificare dove si trova il pacco e farlo consegnare il prima possibile? Fateci sapere la data di consegna prevista.
+
+Grazie per la collaborazione.`,
+  },
+  'gls-sollecito-secondo': {
+    oggetto: '{tracking} - Secondo sollecito consegna - ordine {ordine} - {cliente}',
+    testo: `Buongiorno,
+vi scriviamo di nuovo per la spedizione {tracking} (ordine {ordine}) destinata a {cliente}: il destinatario non l'ha ancora ricevuta e ci ha scritto di nuovo.
+Vi avevamo già scritto il: {scritto_il}
+
+Spedita il: {spedita_il}
+Ultimo aggiornamento sul tracking: {ultimo_aggiornamento}
+Indirizzo di consegna: {indirizzo}
+Telefono: {telefono}
+
+{se:non_ritirata}Sul tracking non risulta nessuna scansione dopo la creazione dell'etichetta: se il pacco è stato rietichettato, ci indicate il nuovo numero di spedizione?
 Potete verificare dove si trova il pacco e farlo consegnare il prima possibile? Fateci sapere la data di consegna prevista.
 
 Grazie per la collaborazione.`,

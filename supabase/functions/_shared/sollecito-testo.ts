@@ -1,4 +1,4 @@
-// Regole di testo del sollecito a GLS (sollecito-gls.ts). diceSollecito è uguale a diceSollecitoGls in js/mail.js.
+// Regole di testo del sollecito a GLS (sollecito-gls.ts). diceSollecito e diceSecondo sono uguali a quelle in js/mail.js.
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -7,7 +7,14 @@ type Row = Record<string, any>;
 export function diceSollecito(testo: string) {
   return String(testo || '').split(/[.!?\n]+/).some(f => /\b(gls|corriere)\b/i.test(f)
     && /\b(abbiamo|ho|stiamo|sto)\b.*\bsollecit|\bsollecit(iamo|eremo|erò)(?![a-zà-ù])/i.test(f)
-    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+sollecito/i.test(f));
+    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+(\S+\s+)?sollecito/i.test(f));
+}
+
+// «Mandiamo un secondo sollecito a GLS», «sollecitiamo di nuovo il corriere»: il secondo si manda sempre a mano
+export function diceSecondo(testo: string) {
+  return String(testo || '').split(/[.!?\n]+/).some(f => /\b(gls|corriere)\b/i.test(f)
+    && /\b(secondo|nuovo|altro|ulteriore)\s+sollecito\b|\b(di nuovo|nuovamente|ancora)\b.*\bsollecit|\bsollecit\S*\s+(di nuovo|nuovamente|ancora)\b/i.test(f)
+    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+(\S+\s+)?sollecito/i.test(f));
 }
 
 const pulito = (n: unknown) => String(n ?? '').replace(/^#/, '').trim().toLowerCase();
