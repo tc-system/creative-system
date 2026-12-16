@@ -580,7 +580,7 @@ def disegna_riga(c, x, y, pezzi, sfondo):
     c.setFont('Noto', CORPO)
 
 
-def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, ordinati=False, prefisso=''):
+def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, ordinati=False, prefisso='', exchange=False):
     """Stessa impaginazione del documento di trasporto di Shopify."""
     W, H = A4
     SX, DX = 84, 519
@@ -607,6 +607,12 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         fascia()
         c.setFont('Noto', 17.5)
         c.drawString(SX, H - 81, shop['name'].upper())
+        if exchange:   # cambio: il corriere consegna questo e ritira il vecchio (sql/ordini-exchange.sql)
+            c.rect(SX, H - 104, 88, 17, stroke=0, fill=1)
+            c.setFillColorRGB(1, 1, 1)
+            c.setFont('NotoB', 12.5)
+            c.drawCentredString(SX + 44, H - 100, 'EXCHANGE')
+            c.setFillColorRGB(0, 0, 0)
         c.setFont('Noto', CORPO)
         c.drawRightString(DX, H - 73, f"Ordine {o['name']}")
         # Codice a barre col prefisso Qapla' del negozio e il numero senza "#": sparato in QUICK stampa l'etichetta
@@ -1413,6 +1419,7 @@ def giro(args, applica, reg):
     richieste = {}
     da_fermare = set()   # solo indirizzo, email o telefono da correggere: il file si stampa, il DDT resta segnato (2026-12-15)
     nomi = {n['id']: n['nome'] for n in negozi}
+    exchange = {(x['negozio'], x['numero']) for x in dati.get('exchange') or []}
     for m in dati['modifiche']:
         testo = (m.get('descrizione') or m.get('titolo') or '').strip()
         dentro = [num for num in m['ordini'] if (m.get('negozio'), num) in in_stampa]
@@ -1600,7 +1607,7 @@ def giro(args, applica, reg):
             disegna_riepilogo(c, oggi, generale, blocchi)
         for n, shop, o in voci:
             disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
-                        n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''))
+                        n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''), (n['id'], o['name']) in exchange)
         pagine = c.getPageNumber() - 1
         c.save()
         conferma_pdf(tmp, finale, pagine)

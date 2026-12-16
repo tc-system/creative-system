@@ -661,7 +661,7 @@ function renderMailList() {
   list.innerHTML = nota + MailBox.fili.map((f, i) => {
     const k = MailBox.chiave(f);
     return `
-    <button type="button" class="mail-row ${f.non_lette && ['arrivo', 'risolvere'].includes(MailBox.vista) ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}"
+    <button type="button" class="mail-row ${f.non_lette && !['inviate', 'archivio', 'cestino'].includes(MailBox.vista) ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}"
       onclick="openMailThread(${i})" ${k === aperto ? 'aria-current="true"' : ''}>
       <span class="mail-row-top">
         ${tutte ? `<i class="ctrl-dot" style="--m:${mailColore(f.casella_id)};" title="${escapeHtml(mailNomeCasella(f.casella_id))}" aria-label="${escapeHtml(mailNomeCasella(f.casella_id))}"></i>` : ''}

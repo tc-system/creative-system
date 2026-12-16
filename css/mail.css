@@ -34,7 +34,7 @@
 }
 .mail-row + .mail-row { margin-top: 2px; }
 .mail-row:hover { background: var(--fill-hover); }
-.mail-row.is-open { background: var(--accent-soft, var(--fill-press)); }
+.mail-row.is-open { background: var(--fill-press); }   /* grigio: l'azzurro è delle non lette */
 .mail-row:focus-visible { outline: 2px solid var(--accent-ink, var(--brand-gold)); outline-offset: -2px; }
 .mail-row-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .mail-row-who { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.88rem; font-weight: 550; }
@@ -54,12 +54,9 @@
 }
 /* Motivo del giudizio: cosa vuole il cliente, cosa aspettiamo o perché è chiusa */
 .mail-row-motivo { font-size: 0.8rem; font-weight: 600; color: var(--text-primary); line-height: 1.35; }
-/* Da leggere: barra a sinistra e testo pieno (il pallino è già quello della casella) */
-.mail-row { position: relative; }
-.mail-row.is-unread::before {
-  content: ''; position: absolute; left: 3px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px;
-  background: var(--accent-ink, var(--brand-gold));
-}
+/* Da leggere: fondo colorato e testo pieno; aprendola torna normale */
+.mail-row.is-unread { background: var(--accent-soft); }
+.mail-row.is-unread:hover { background: color-mix(in srgb, var(--accent-ink) 12%, var(--accent-soft)); }
 .mail-row.is-unread .mail-row-who { font-weight: 800; }
 .mail-row.is-unread .mail-row-subj { color: var(--text-primary); font-weight: 650; }
 .mail-row.is-unread .mail-row-date { color: var(--accent-ink, var(--brand-gold)); font-weight: 700; }

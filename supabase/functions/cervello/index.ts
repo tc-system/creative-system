@@ -72,7 +72,7 @@ const SCELTE_SVINCOLO = ['nessuna', 'riconsegna', 'riconsegna_preavviso', 'altro
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'chiede_dati', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'memoria'],
+  required: ['azione', 'categoria', 'argomento', 'ordine_non_trovato', 'conferma_ordine', 'chiede_dati', 'modifica', 'ordine_modifica', 'nuovo_indirizzo', 'cambio_articolo', 'priorita', 'lingua', 'titolo', 'riassunto', 'motivo_scarto', 'bozza', 'dubbi', 'note', 'svincolo', 'chiede_rimborso', 'anticipo', 'pratica', 'ordine_exchange', 'memoria'],
   properties: {
     azione: { type: 'string', enum: ['task', 'scarta'] },
     categoria: { type: 'string', enum: [...Object.keys(TIPI), 'spam_phishing', 'nessuna_azione'] },
@@ -105,6 +105,7 @@ const SCHEMA = {
     note: str,
     chiede_rimborso: { type: 'boolean' },
     pratica: { type: 'string', enum: ['reso', 'rimborso', 'non_ricevuto', 'disconoscimento', 'nessuna'] },
+    ordine_exchange: { type: 'string' },
     memoria: {
       type: 'object',
       additionalProperties: false,
@@ -164,6 +165,7 @@ Campi:
 - anticipo: true solo se il cliente chiede esplicitamente di far partire prima (anticipare, dare la precedenza, spedire subito) un suo ordine pagato e non ancora spedito per un motivo preciso (regalo, compleanno, evento, viaggio, una data entro cui gli serve), o risponde sì alla nostra offerta di anticiparlo; categoria stato_ordine. false negli altri casi: chi chiede solo quando arriva o se arriva in tempo, anche dicendo che è un regalo, riceve la partenza precisa e l'offerta di anticipo.
 - chiede_rimborso: true se il cliente chiede un rimborso o la restituzione di soldi, anche parziale o insieme ad altro.
 - pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "disconoscimento" se per quell'ordine c'è già una "pratica_non_ricevuto" in fase "verifica" e il cliente dice di aver controllato (vicini, portineria, cassetta, punto di ritiro) senza trovarlo; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
+- ordine_exchange: se il cliente scrive di aver già fatto il nuovo ordine per un cambio (quello che spediamo con servizio exchange ritirando il vecchio prodotto), il numero del NUOVO ordine se lo scrive, altrimenti "fatto" (per esempio "ho rifatto l'ordine"). Mai il numero del vecchio ordine da cambiare. "" se il nuovo ordine non l'ha ancora fatto, se è un acquisto che non c'entra col cambio, e in tutti gli altri casi. Il gestionale scrive da solo EXCHANGE sul DDT del nuovo ordine: non metterlo tra i dubbi.
 - memoria: i dati utili per le prossime mail che il CLIENTE scrive (mai i nostri: le firme del negozio con telefono e indirizzo sono nostre) in questa mail o nelle sue mail precedenti citate sotto (non quelli scritti da noi, non quelli già presenti in "Cosa sappiamo già del cliente" se uguali): telefono (solo cifre e +), campanello (nome sul campanello o presso chi consegnare), via/cap/citta/provincia (indirizzo di consegna che il cliente indica come giusto, copiato senza completarlo), note (al massimo 3 frasi brevi in italiano su fatti utili in futuro: orari in cui è a casa, interno, preferenze, cosa ha già chiesto o ricevuto). Campi "" e note [] se non ci sono.
 - note: in italiano, consigli per l'operatore che non bloccano l'invio (cosa fare dopo, cosa tenere d'occhio); "" se non servono.
 - svincolo: compilalo solo se un ordine verificato ha la spedizione con problema "Giacenza in deposito GLS" o "Indirizzo errato" e il cliente dice come vuole riceverlo; altrimenti scelta "nessuna" e tutti gli altri campi "".
@@ -972,6 +974,12 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
     } else if (a.anticipo) {
       a.dubbi = `Il cliente chiede di anticipare la spedizione ma non c'è un solo ordine suo pagato e da spedire: controlla quale. ${a.dubbi || ''}`.trim();
     }
+    // Cambio con exchange: il nuovo ordine si segna e sul suo DDT esce scritto EXCHANGE (sql/ordini-exchange.sql)
+    if ((a.ordine_exchange || '').trim()) {
+      const { data: ex, error } = await db.rpc('tc_exchange_da_mail', { p_mail: mail.id, p_numero: /\d/.test(a.ordine_exchange) ? a.ordine_exchange : null });
+      if (error) console.error('Exchange', mail.id, error.message);
+      if (ex) a.note = `${ex.numero} è il nuovo ordine del cambio: sul DDT esce scritto EXCHANGE${ex.stampato ? ', ma era già stampato: ristampalo' : ''}. ${a.note || ''}`.trim();
+    }
     const articolo = a.modifica === 'articolo' ? articoloDaMail(a, mail, mittente, ordini, await conferme(db, mittente)) : null;
     const riferimenti = ordini.map(o => ({ negozio: o.store_id, numero: o.numero, verificato: delMittente(o, mittente), ...(o.trovato_con ? { trovato_con: o.trovato_con } : {}) }));
     const taskId = await creaTask(db, evento, mail, storeId, tipi, {
@@ -989,6 +997,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         ...(a.chiede_rimborso ? { rimborso: true } : {}),
         ...(ant?.numero ? { anticipo: ant } : {}),
         ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
+        ...((a.ordine_exchange || '').trim() ? { ordine_exchange: a.ordine_exchange.trim() } : {}),
         ...indirizzoDaMail(a, mail, mittente, ordini),
         ...gls,
         ...sv,
@@ -1012,7 +1021,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
     const tipoNome = TIPI[a.categoria] || TIPI.altro;
     if (taskId && casella && ((!(tracciate || []).some((t: Row) => t.problema) && await puòRispondereDaSolo(db, tipi.get(tipoNome), a, ordini, mittente))
         || await praticaDaSola(db, a, ordini, tracciate || [], mittente))) {
-      const analisi = { categoria: a.categoria, argomento: a.argomento, modifica: a.modifica, lingua: a.lingua, dubbi: '', note: a.note, ordini: riferimenti };
+      const analisi = { categoria: a.categoria, argomento: a.argomento, modifica: a.modifica, lingua: a.lingua, dubbi: '', note: a.note, ordini: riferimenti, ...((a.ordine_exchange || '').trim() ? { ordine_exchange: a.ordine_exchange.trim() } : {}) };
       try {
         await inviaRisposta(db, casella, mail, a.bozza.trim());
         if (['non_ricevuto', 'disconoscimento'].includes(a.pratica)) {
