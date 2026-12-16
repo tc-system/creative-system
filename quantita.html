@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#e9f4fb">
+<title>Quantità</title>
+<link rel="stylesheet" href="/css/quantita.css?v=1">
+</head>
+<body>
+<header>
+  <h1 id="nome">Quantità</h1>
+  <div id="tot"></div>
+  <div id="stato" role="status">Carico le quantità…</div>
+  <div class="az">
+    <button id="svuota" disabled>Svuota</button>
+    <button id="importa" disabled>Importa CSV</button>
+    <button id="esporta" class="p">Esporta CSV</button>
+    <input type="file" id="file" accept=".csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,text/plain" hidden>
+  </div>
+</header>
+<main></main>
+<div id="msg" role="status" hidden><span></span><button>Annulla</button></div>
+<script src="/js/quantita.js?v=1"></script>
+</body>
+</html>

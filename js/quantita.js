@@ -1,0 +1,211 @@
+/**
+ * Foglio quantità per taglia, aperto con un link personale (/quantita#codice), senza account.
+ * Grafiche e quantità arrivano solo da tc_quantita_leggi / tc_quantita_salva (sql/fogli-quantita.sql).
+ * Si mandano solo le caselle cambiate; ogni 15 secondi si rileggono i numeri scritti dagli altri.
+ */
+const API='https://gdtlpyowpbwetnovxget.supabase.co/rest/v1/rpc/';
+const CHIAVE_API='sb_publishable_bKoXOKF4Pe6yLe1dDHEsRA_U4HUnfTW';   // pubblica, come in supabase-config.js
+const CODICE=location.hash.slice(1).trim();
+let G=[];
+const T=['S','M','L','XL'];
+const $=s=>document.querySelector(s);
+let per=new Map(),perNome=new Map();
+const leggi=k=>{try{return JSON.parse(localStorage.getItem(k))||{}}catch(e){return{}}};
+const scrivi=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+// q = quantità a schermo; attesa = modifiche non ancora salvate; invio = quelle in viaggio
+const ATTESA='quantita-attesa-'+CODICE.slice(0,12);
+let q={},attesa={},invio=null,pronto=false,tSalva,prove=0,salvataggi=0;
+
+async function chiama(f,dati,uscita){
+  const r=await fetch(API+f,{method:'POST',keepalive:!!uscita,signal:AbortSignal.timeout(15000),
+    headers:{apikey:CHIAVE_API,'Content-Type':'application/json'},body:JSON.stringify({p_codice:CODICE,...dati})});
+  if(!r.ok)throw new Error('Errore '+r.status);
+  return r.json();
+}
+const caselle={};
+function disegna(){
+$('main').replaceChildren();
+for(const[i,g]of G.entries()){
+  const c=document.createElement('div');c.className='c';
+  const im=new Image();im.alt='';if(i>11)im.loading='lazy';im.src=g.i;
+  const d=document.createElement('div');d.className='d';
+  const n=document.createElement('div');n.className='n';
+  const num=document.createElement('i');num.textContent=i+1;
+  const nome=document.createElement('span');nome.textContent=g.n;n.append(num,nome);
+  const t=document.createElement('div');t.className='t';
+  caselle[g.h]={};
+  for(const k of T){
+    const l=document.createElement('label'),s=document.createElement('span'),x=document.createElement('input');
+    s.textContent=k;x.type='text';x.inputMode='numeric';x.maxLength=5;x.autocomplete='off';
+    x.setAttribute('aria-label',g.n+', taglia '+k);
+    x.oninput=()=>{const v=x.value.replace(/\D/g,'');if(v!==x.value)x.value=v;metti(g.h,k,v);segna(g.h,k);salva()};
+    x.onfocus=()=>x.select();
+    x.onblur=()=>{x.value=q[g.h]?.[k]||''};
+    x.onkeydown=e=>{if(e.key==='Enter'){const a=[...document.querySelectorAll('.t input')];a[a.indexOf(x)+1]?.focus()}};
+    l.append(s,x);t.append(l);caselle[g.h][k]=x;
+  }
+  d.append(n,t);c.append(im,d);$('main').append(c);
+}
+}
+function metti(h,k,v){
+  const n=parseInt(v,10)||0;
+  q[h]=q[h]||{};
+  if(n)q[h][k]=n;else delete q[h][k];
+  if(!Object.keys(q[h]).length)delete q[h];
+  caselle[h][k].parentNode.classList.toggle('on',n>0);
+}
+function salva(){
+  const s={S:0,M:0,L:0,XL:0};
+  for(const g of G)for(const k of T)s[k]+=q[g.h]?.[k]||0;
+  const tot=T.reduce((a,k)=>a+s[k],0),b=document.createElement('b');
+  b.textContent='Totale '+tot.toLocaleString('it-IT');
+  $('#tot').replaceChildren(b,' · '+T.map(k=>k+' '+s[k].toLocaleString('it-IT')).join(' · '));
+}
+function mostra(nuovo){
+  for(const g of G)for(const k of T){
+    const v=nuovo[g.h]?.[k]||0;
+    if(v===(q[g.h]?.[k]||0))continue;
+    caselle[g.h][k].value=v||'';metti(g.h,k,v);segna(g.h,k);
+  }
+  salva();
+}
+function stato(t,ko){$('#stato').textContent=t;$('#stato').classList.toggle('ko',!!ko)}
+function segna(h,k){
+  (attesa[h]=attesa[h]||{})[k]=q[h]?.[k]||0;
+  scrivi(ATTESA,unisci(invio,attesa));
+  if(pronto)stato('Salvo…');
+  clearTimeout(tSalva);tSalva=setTimeout(()=>manda(),600);
+}
+function unisci(...m){
+  const o={};
+  for(const x of m)for(const h in x||{})if(per.has(h))o[h]={...o[h],...x[h]};
+  return o;
+}
+async function manda(uscita){
+  if(!pronto||invio||!Object.keys(attesa).length)return;
+  clearTimeout(tSalva);
+  invio=attesa;attesa={};
+  try{
+    const r=await chiama('tc_quantita_salva',{p_modifiche:invio},uscita);
+    if(!r.ok){attesa=unisci(invio,attesa);invio=null;return chiuso()}
+    invio=null;prove=0;salvataggi++;scrivi(ATTESA,attesa);ricevi(r.quantita);
+    if(Object.keys(attesa).length)manda();else stato('Salvato');
+  }catch(e){
+    attesa=unisci(invio,attesa);invio=null;prove++;
+    stato('Non ancora salvato, riprovo…',true);
+    clearTimeout(tSalva);tSalva=setTimeout(()=>manda(),Math.min(30000,2000*2**prove));
+  }
+}
+function chiuso(){
+  pronto=false;$('header').hidden=true;
+  const p=document.createElement('p');p.className='vuoto';
+  p.textContent='Link non valido. Usa il link completo che ti è stato inviato.';
+  $('main').replaceChildren(p);
+}
+function ricevi(dati){
+  const n=unisci(dati,invio,attesa);
+  for(const g of G)for(const k of T){
+    const v=Number(n[g.h]?.[k])||0;
+    if(v===(q[g.h]?.[k]||0))continue;
+    metti(g.h,k,v);
+    const x=caselle[g.h][k];if(x!==document.activeElement)x.value=v||'';
+  }
+  salva();
+}
+function sblocca(){$('#svuota').disabled=$('#importa').disabled=false}
+async function avvia(){
+  if(!CODICE)return chiuso();
+  let r;
+  try{r=await chiama('tc_quantita_leggi',{})}
+  catch(e){stato('Non riesco a caricare, riprovo…',true);setTimeout(avvia,4000);return}
+  if(!r.ok)return chiuso();
+  G=r.grafiche;per=new Map(G.map(g=>[g.h,g]));perNome=new Map(G.map(g=>[norma(g.n),g]));
+  $('#nome').textContent=document.title=r.nome;
+  disegna();attesa=unisci(leggi(ATTESA));ricevi(r.quantita);
+  pronto=true;sblocca();stato('Salvato');manda();
+}
+async function aggiorna(){
+  if(!pronto||document.hidden||invio)return;
+  const n=salvataggi;
+  try{
+    const r=await chiama('tc_quantita_leggi',{p_solo_quantita:true});
+    if(!r.ok)return chiuso();
+    // una lettura partita prima di un salvataggio porta numeri vecchi: si scarta
+    if(n===salvataggi&&!invio)ricevi(r.quantita);
+  }catch(e){}
+}
+setInterval(aggiorna,15000);
+addEventListener('pagehide',()=>manda(true));
+document.addEventListener('visibilitychange',()=>document.hidden?manda(true):aggiorna());
+addEventListener('hashchange',()=>location.reload());
+let timer;
+function avviso(testo,prima){
+  $('#msg span').textContent=testo;
+  const b=$('#msg button');b.textContent=prima?'Annulla':'Chiudi';
+  b.onclick=()=>{if(prima)mostra(prima);$('#msg').hidden=true};
+  $('#msg').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('#msg').hidden=true,12000);
+}
+const copia=()=>JSON.parse(JSON.stringify(q));
+
+$('#svuota').onclick=()=>{const p=copia();mostra({});avviso('Quantità svuotate.',p)};
+
+$('#esporta').onclick=()=>{
+  const cella=v=>/[;"\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;
+  const r=[['Codice','Grafica',...T]];
+  for(const g of G)r.push([g.h,g.n,...T.map(k=>q[g.h]?.[k]||'')]);
+  const csv='\ufeff'+r.map(x=>x.map(cella).join(';')).join('\r\n')+'\r\n';
+  const o=new Date(),z=n=>String(n).padStart(2,'0');
+  const nome=`ciucciami-quantita-${o.getFullYear()}-${z(o.getMonth()+1)}-${z(o.getDate())}.csv`;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download=nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+
+function leggiCsv(t){
+  t=t.replace(/^﻿/,'');
+  const prima=t.split(/\r?\n/,1)[0];
+  const sep=[';','\t',','].sort((a,b)=>prima.split(b).length-prima.split(a).length)[0];
+  const righe=[];let r=[],c='',v=false;
+  for(let i=0;i<t.length;i++){
+    const x=t[i];
+    if(v){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else v=false}else c+=x}
+    else if(x==='"'&&c==='')v=true;
+    else if(x===sep){r.push(c);c=''}
+    else if(x==='\n'||x==='\r'){if(x==='\r'&&t[i+1]==='\n')i++;r.push(c);righe.push(r);r=[];c=''}
+    else c+=x;
+  }
+  if(c!==''||r.length){r.push(c);righe.push(r)}
+  return righe.filter(r=>r.some(c=>c.trim()));
+}
+const norma=s=>(s||'').toLowerCase().replace(/[’`]/g,"'").replace(/^calzin[io]\s*-\s*/,'').replace(/\s+/g,' ').trim();
+
+function importa(testo){
+  const righe=leggiCsv(testo),testa=(righe.shift()||[]).map(norma);
+  const iC=testa.indexOf('codice'),iN=testa.indexOf('grafica'),col=T.map(k=>testa.indexOf(k.toLowerCase()));
+  if((iC<0&&iN<0)||col.every(i=>i<0)){avviso('File non importato: servono la colonna Codice o Grafica e le colonne S, M, L, XL.');return}
+  const prima=copia(),nuovo=copia(),ignote=[];let ok=0,errati=0;
+  for(const r of righe){
+    const g=per.get((r[iC]||'').trim())||perNome.get(norma(r[iN]));
+    if(!g){ignote.push((r[iN]||r[iC]||'senza nome').trim());continue}
+    ok++;
+    T.forEach((k,j)=>{
+      if(col[j]<0)return;
+      const v=(r[col[j]]||'').trim();
+      if(v&&!/^\d{1,5}([.,]0+)?$/.test(v)){errati++;return}
+      (nuovo[g.h]=nuovo[g.h]||{})[k]=parseInt(v,10)||0;
+    });
+  }
+  mostra(nuovo);
+  let m=ok===1?'1 grafica importata.':ok+' grafiche importate.';
+  if(ignote.length)m+=` Non trovate: ${ignote.slice(0,3).join(', ')}${ignote.length>3?` e altre ${ignote.length-3}`:''}.`;
+  if(errati)m+=` Quantità non valide, lasciate com'erano: ${errati}.`;
+  avviso(m,prima);
+}
+$('#importa').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const b=await f.arrayBuffer();e.target.value='';
+  let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(_){t=new TextDecoder('windows-1252').decode(b)}
+  importa(t);
+};
+avvia();
