@@ -782,6 +782,14 @@ function renderMailReader() {
     </div>`;
 }
 
+// La risposta dice che abbiamo sollecitato GLS: mail-send manda prima il sollecito a GLS
+// (stessa regola di diceSollecito in supabase/functions/_shared/sollecito-testo.ts)
+function diceSollecitoGls(testo) {
+  return String(testo || '').split(/[.!?\n]+/).some(f => /\b(gls|corriere)\b/i.test(f)
+    && /\b(abbiamo|ho|stiamo|sto)\b.*\bsollecit|\bsollecit(iamo|eremo|erò)(?![a-zà-ù])/i.test(f)
+    && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+sollecito/i.test(f));
+}
+
 // Cosa succede ai task della conversazione inviando la risposta: si completano tutti,
 // tranne i tipi in cui rispondere non basta (task_tipi.chiude_con_risposta), che restano aperti
 function mailNotaTaskInvio(taskAperti) {
@@ -1252,7 +1260,7 @@ async function sendMailReply() {
   if (!testo || testo === MailFirme.di(MailBox.aperto.casella_id)) { showToast('Scrivi la risposta', 'error'); document.getElementById('mail-bozza')?.focus(); return; }
   const casella = mailCasella(MailBox.aperto.casella_id);
   const nAll = MailAllegati.risposta.length;
-  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?`, { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${diceSollecitoGls(testo) ? ' Prima parte il sollecito a GLS.' : ''}`, { ok: 'Invia' }))) return;
 
   const k = MailBox.chiave(MailBox.aperto);
   MailBox.invio = true;
@@ -1265,7 +1273,7 @@ async function sendMailReply() {
       throw new Error(dett?.error || error.message || 'Invio non riuscito');
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
-    showToast(data.copia_in_inviata !== false ? 'Risposta inviata' : 'Risposta inviata (copia in Inviata non riuscita)');
+    showToast(`Risposta inviata${data.sollecito_gls?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
     if (MailBox.bozzaId) {
       await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
       MailBox.bozzaId = null;
