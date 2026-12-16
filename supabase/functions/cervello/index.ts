@@ -25,6 +25,7 @@ import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 import { gqlNegozio } from '../_shared/shopify-gql.ts';
+import { bozzaConZona, proteggiZona } from '../_shared/zona.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
 import { correzioneGls, mandaCorrezioneGls, GLS_MAIL } from './gls-correzione.ts';
@@ -145,7 +146,7 @@ Campi:
 - modifica: "indirizzo" se la categoria è modifica_ordine e l'unica cosa chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme ad altro; "nessuna" in tutti gli altri casi.
 - ordine_modifica: se modifica è "indirizzo" o "articolo", il numero dell'ordine da modificare; "" se non è chiaro quale.
 - cambio_articolo: se modifica è "articolo": articolo (il nome del prodotto come è scritto nell'ordine), taglia_attuale e taglia_nuova, colore_attuale e colore_nuovo (i valori come li scrive l'ordine; "" per quello che non cambia). Se modifica non è "articolo", tutti i campi "". La bozza scrivila come se il cambio fosse fatto: parte solo dopo che il gestionale l'ha fatto su Shopify.
-- nuovo_indirizzo: se modifica è "indirizzo", i dati copiati dalla mail senza correggerli né completarli: presso (azienda o "presso …", e anche scala, interno, piano, palazzina, citofono: mai il civico), via con numero civico (senza scala, interno o piano: quelli vanno in presso) (il civico va sempre qui, anche se il cliente lo scrive a parte; se il cliente dice che è senza numero civico o scrive SNC, al posto del numero scrivi "SNC", per esempio "Via Roma SNC" o solo "SNC" se manda solo quello), cap, citta, provincia (sigla di 2 lettere: se il cliente non la scrive e la città italiana è certa, mettila tu, es. Tivoli → RM), paese (codice ISO di 2 lettere: se non lo scrive e l'indirizzo è in Italia, IT). Gli altri dati che la mail non dà restano "" (il CAP non inventarlo: se la città è quella dell'ordine lo prende il gestionale dall'ordine). Se modifica non è "indirizzo", tutti i campi "". Se la grafia dell'indirizzo o del nome è dubbia, scrivilo in "dubbi".
+- nuovo_indirizzo: se modifica è "indirizzo", i dati copiati dalla mail senza correggerli né completarli: presso (azienda o "presso …", e anche scala, interno, piano, palazzina, citofono: mai il civico), via con numero civico (senza scala, interno o piano: quelli vanno in presso) (il civico va sempre qui, anche se il cliente lo scrive a parte; se il cliente dice che è senza numero civico o scrive SNC, al posto del numero scrivi "SNC", per esempio "Via Roma SNC" o solo "SNC" se manda solo quello), cap, citta, provincia (sigla di 2 lettere: se il cliente non la scrive e la città italiana è certa, mettila tu, es. Tivoli → RM), paese (codice ISO di 2 lettere: se non lo scrive e l'indirizzo è in Italia, IT). Gli altri dati che la mail non dà restano "" (il CAP non inventarlo e non dedurlo mai dalla città: se la città è quella dell'ordine lo prende il gestionale dall'ordine; CAP e provincia dell'ordine cambiano solo se lo chiede il cliente). Se modifica non è "indirizzo", tutti i campi "". Se la grafia dell'indirizzo o del nome è dubbia, scrivilo in "dubbi".
 - priorita: urgente per reclami gravi o scadenze imminenti, alta per clienti in attesa di un ordine in ritardo, normale negli altri casi, bassa per richieste generiche.
 - lingua: codice della lingua del cliente (it, es, en…).
 - titolo: cosa deve fare l'operatore, massimo 90 caratteri, in italiano, con il nome del cliente e il numero dell'ordine con # se c'è.
@@ -170,7 +171,7 @@ Campi:
 - note: in italiano, consigli per l'operatore che non bloccano l'invio (cosa fare dopo, cosa tenere d'occhio); "" se non servono.
 - svincolo: compilalo solo se un ordine verificato ha la spedizione con problema "Giacenza in deposito GLS" o "Indirizzo errato" e il cliente dice come vuole riceverlo; altrimenti scelta "nessuna" e tutti gli altri campi "".
   scelta: "riconsegna_preavviso" per una nuova consegna allo stesso indirizzo con telefonata del corriere (l'opzione 1 della nostra mail), "riconsegna" se chiede la riconsegna e dice esplicitamente che non serve la telefonata, "altro_indirizzo" se dà un indirizzo diverso o corretto (opzione 2), "ritiro_sede" se passa a ritirarlo alla sede GLS (opzione 3), "reso_mittente" se vuole che il pacco torni indietro.
-  telefono: il numero che scrive il cliente, solo cifre e +; "" se non lo scrive. nome: per "altro_indirizzo" il nome sul campanello o del destinatario, se lo scrive. via, cap, citta: per "altro_indirizzo" l'indirizzo copiato dalla mail, senza completarlo. provincia: la sigla di 2 lettere; GLS la vuole sempre, quindi se il cliente non la scrive mettila tu dalla città italiana (es. Tivoli → RM), "" solo se la città non è certa. note_corriere: interno, scala, campanello, orari o altre indicazioni utili al corriere, massimo 65 caratteri, senza dati inventati.
+  telefono: il numero che scrive il cliente, solo cifre e +; "" se non lo scrive. nome: per "altro_indirizzo" il nome sul campanello o del destinatario, se lo scrive. via, cap, citta: per "altro_indirizzo" l'indirizzo copiato dalla mail, senza completarlo (il CAP solo se lo scrive il cliente, mai dedotto: CAP e provincia dell'ordine cambiano solo se lo chiede lui). provincia: la sigla di 2 lettere; GLS la vuole sempre, quindi se il cliente non la scrive mettila tu dalla città italiana (es. Tivoli → RM), "" solo se la città non è certa. note_corriere: interno, scala, campanello, orari o altre indicazioni utili al corriere, massimo 65 caratteri, senza dati inventati.
 
 Tono della bozza:
 - Scrivi come una persona del negozio che risponde a un cliente: frasi normali, dirette, come in una mail tra persone. Rispondi subito alla domanda, nella prima frase dopo il saluto.
@@ -758,6 +759,18 @@ async function ricorda(db: SupabaseClient, email: string, mail: Row, prima: Row 
   return riga;
 }
 
+// CAP e provincia restano quelli dell'ordine se il cliente non ne ha scritti altri (_shared/zona.ts).
+// Corregge anche la bozza; se serve una persona, lo scrive nei dubbi.
+async function zonaProtetta(db: SupabaseClient, a: Row, n: Row, ordine: Row | undefined, testi: unknown[]) {
+  const ind = ordine?.indirizzo;
+  if (!ind?.cap) return n;
+  const { data: sigla } = await db.rpc('tc_sigla_provincia', { p: ind.provincia || '' });
+  const { indirizzo, dubbio } = proteggiZona(n, ind, sigla || '', testi);
+  if (dubbio) a.dubbi = `${dubbio} ${a.dubbi || ''}`.trim();
+  else a.bozza = bozzaConZona(a.bozza, n, indirizzo);
+  return indirizzo;
+}
+
 function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string, dalleMail = '', memoria: Row | null = null) {
   const s = a.svincolo;
   if (!s || s.scelta === 'nessuna' || !SCELTE_SVINCOLO.includes(s.scelta)) return {};
@@ -944,11 +957,18 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       a.priorita = 'urgente';
       a.dubbi = `Pacco già svincolato ${d.svincoli === 1 ? 'una volta' : `${d.svincoli} volte`} e di nuovo fermo: non mandare un altro svincolo, chiama il cliente con lo storico e capisci cosa non va. ${a.dubbi || ''}`.trim();
     }
+    const scritti = [mail.testo, ...(precedenti || []).filter(p => p.direzione !== 'out').map(p => p.testo)];
+    if (a.modifica === 'indirizzo' && a.nuovo_indirizzo) {
+      const num = (x: unknown) => String(x ?? '').replace(/^#/, '').trim();
+      const suoi = ordini.filter(o => num(o.numero) === num(a.ordine_modifica));
+      if (suoi.length === 1) a.nuovo_indirizzo = await zonaProtetta(db, a, a.nuovo_indirizzo, suoi[0], scritti);
+    }
     // Il cliente ha detto come vuole il pacco fermo: è il passaggio da non far aspettare, GLS lo rende in pochi giorni
     const sv = svincoloDaMail(a, ordini, fermate, mittente, primoCellulare([mail.testo, mail.testo_citato, ...(precedenti || []).map(p => p.testo)], nostri), ricordo);
     if ('svincolo' in sv) {
       // GLS vuole sempre la provincia: se il cliente non l'ha scritta si ricava dal CAP o dalla città
       const s = (sv as Row).svincolo;
+      if (s.scelta === 'altro_indirizzo') Object.assign(s, await zonaProtetta(db, a, s, ordini.find(o => o.numero === s.ordine && o.store_id === s.negozio), scritti));
       if (!s.provincia && s.scelta === 'altro_indirizzo') s.provincia = (await db.rpc('tc_provincia', { p_cap: s.cap, p_citta: s.citta })).data || '';
       a.priorita = 'urgente';
       a.titolo = `SVINCOLO DA MANDARE · ${a.titolo}`;

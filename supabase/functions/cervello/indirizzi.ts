@@ -138,7 +138,8 @@ async function applica(db: SupabaseClient, t: Row) {
       ...(n.dal_ordine
         ? { city: ora.city, zip: ora.zip, provinceCode: ora.provinceCode, countryCode: ora.countryCodeV2 }
         : { city: n.citta.trim(), zip: n.cap.trim(),
-            provinceCode: (n.provincia || '').trim().toUpperCase() || (n.provincia_ordine ? ora.provinceCode : null), countryCode: n.paese.toUpperCase() }),
+            // Stesso CAP o stessa città: la provincia resta quella che c'è su Shopify (_shared/zona.ts)
+            provinceCode: ((n.provincia_ordine || n.cap.trim() === String(ora.zip || '').trim()) && ora.provinceCode) || (n.provincia || '').trim().toUpperCase() || null, countryCode: n.paese.toUpperCase() }),
     },
   } });
   if (orderUpdate.userErrors?.length) throw new Error(`Shopify: ${orderUpdate.userErrors.map((e: Row) => e.message).join('; ').slice(0, 300)}`);
@@ -196,6 +197,12 @@ export async function confermeIndirizzo(db: SupabaseClient) {
     if (visti.has(chiave) || gia?.length) { await chiudi(t.id, 'Chiuso da solo: stessa conferma già mandata al cliente'); continue; }
     visti.add(chiave);
     if (!(t.bozza_risposta || '').trim() || t.analisi?.conferma_ferma || inviate >= 8) continue;
+    // Il cliente ha chiesto un'altra città e un altro CAP ma nell'ordine è cambiata solo la via (CIC-8478): niente conferma
+    const chiesto = origine?.analisi?.indirizzo_proposto || {};
+    if (chiesto.cap && chiesto.citta && normVia(chiesto.cap) !== normVia(o.indirizzo?.cap) && normCitta(chiesto.citta) !== normCitta(o.indirizzo?.citta)) {
+      await db.from('tasks').update({ analisi: { ...t.analisi, conferma_ferma: true, dubbi: `Conferma NON mandata: il cliente ha chiesto ${chiesto.cap} ${chiesto.citta}, nell'ordine c'è ${o.indirizzo?.cap || ''} ${o.indirizzo?.citta || ''}. Correggi l'ordine e rispondi tu.` } }).eq('id', t.id);
+      continue;
+    }
     const testo = normVia(t.bozza_risposta), via = normVia(String(o.indirizzo?.via || '').split(',')[0]);
     if (!via || !testo.includes(via) || !testo.includes(normVia(o.indirizzo?.cap))) {
       await db.from('tasks').update({ analisi: { ...t.analisi, conferma_ferma: true, dubbi: 'Conferma NON mandata: l\'indirizzo scritto nella bozza non è quello che c\'è ora nell\'ordine. Controlla e rispondi tu.' } }).eq('id', t.id);
