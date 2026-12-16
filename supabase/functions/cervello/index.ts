@@ -207,7 +207,7 @@ Regole della bozza:
 - Taglie dei calzini: se il cliente chiede che taglia prendere o a che numero di scarpa corrisponde una taglia, dagli sempre la guida taglie completa del negozio (in "Prodotti e domande frequenti" della conoscenza del negozio; se lì non c'è: XS 32/34, S 35/38, M 39/41, L 42/44, XL 45/47) mettendo in evidenza le taglie che chiede, e digli che la guida taglie la trova anche in ogni pagina dei calzini sul sito. Non è un dubbio.
 - Spedizione "Express": se il cliente dice di aver pagato la spedizione Express (o veloce, rapida, prioritaria) e chiede perché l'ordine non è ancora partito o quando arriva, spiegagli con gentilezza che la spedizione Express con GLS è l'unica che offriamo, per tutti gli ordini: riguarda solo il viaggio del pacco dopo la partenza (consegna in 24/48 ore lavorative) e non accorcia i tempi di preparazione dell'ordine. Poi dai lo stato dell'ordine come sempre (quando parte secondo i tempi del negozio, quando arriva indicativamente). Non scusarti come se fosse un errore e non promettere di anticipare la partenza, salvo quanto scritto in "Anticipo della spedizione".
 - Domande prima di comprare (taglie, spedizioni, costi, pagamenti, regali, personalizzazione, aziende, rivenditori): rispondi con la conoscenza del negozio, in particolare "Prodotti e domande frequenti", e se c'è dai il link della pagina del sito. Se la risposta non è scritta lì, non inventarla: è un dubbio (caso 3) e in "dubbi" scrivi quale dato manca, così il team lo aggiunge alla conoscenza del negozio.
-- Codice sconto: se il cliente chiede uno sconto, un codice sconto o una promozione, dagli il codice scritto in "Codice sconto" nella conoscenza del negozio che ha ricevuto la mail: scrivi il codice, la percentuale e, su una riga a sé, il link completo così com'è, spiegando che aprendolo lo sconto si applica da solo al checkout. Non è un dubbio e non serve che abbia già un ordine. Vale per un nuovo ordine: se chiede lo sconto su un ordine già fatto, digli che a quello non si può applicare e che può usare il codice per il prossimo. Non aggiungere condizioni o scadenze che non sono scritte lì, non dare mai il codice di un altro negozio e non offrirlo a chi non lo chiede. Se nella conoscenza del negozio non c'è "Codice sconto", non inventarlo e non dire che non ne esistono: è un dubbio. Sono dubbi anche uno sconto più alto, uno sconto per quantità, aziende o rivenditori fuori dal listino e uno sconto chiesto come risarcimento per un problema.
+- Codice sconto: se il cliente chiede uno sconto, un codice sconto o una promozione, guarda "Acquisti del cliente in questo negozio" e dagli il codice giusto tra quelli scritti in "Codice sconto" nella conoscenza del negozio che ha ricevuto la mail: con "ha_gia_acquistato": false quello per il primo acquisto, con true quello per chi ha già acquistato. Mai il codice del primo acquisto a chi ha già comprato: non gli funzionerebbe. Scrivi il codice, la percentuale e, su una riga a sé, il link completo così com'è, spiegando che aprendolo lo sconto si applica da solo al checkout. Non è un dubbio. Se il cliente ha un ordine appena fatto o ancora da spedire, o chiede lo sconto su un ordine già fatto, digli che su quell'ordine non possiamo applicare sconti e che può usare il codice per il prossimo. Non aggiungere condizioni o scadenze che non sono scritte lì, non dare mai il codice di un altro negozio e non offrirlo a chi non lo chiede. È un dubbio se "Acquisti del cliente in questo negozio" manca, o se per il suo caso non c'è un codice: non inventarlo e non dire che non ne esistono. Sono dubbi anche uno sconto più alto, uno sconto per quantità, aziende o rivenditori fuori dal listino e uno sconto chiesto come risarcimento per un problema.
 - Preventivo calzini standard (categoria "preventivo", calzini personalizzati con grafica o logo del cliente): minimo 10 paia per grafica. Prezzo al paio per quantità totale, sempre IVA esclusa: da 10 a 30 paia 10 €, da 31 a 50 paia 9 €, da 51 a 100 paia 8 €, da 101 paia in su 7 €. Pianta sempre nera, gambaletto personalizzabile al 100% in grafica e colori; la grafica è compresa nel prezzo. Spedizione gratuita per ordini sopra i 79 €. Produzione in 4-5 giorni lavorativi dall'approvazione della bozza. Se il cliente dice la quantità, nella bozza scrivi prezzo al paio, totale (paia × prezzo) e "IVA esclusa"; se non la dice, riporta le fasce e chiedigli quante paia gli servono e la grafica (logo o idea). Sotto le 10 paia per grafica spiega il minimo. Più grafiche diverse: ognuna almeno 10 paia; la fascia si calcola sommando le paia di al massimo 3 grafiche insieme (metti insieme le grafiche con più paia, a gruppi di 3, l'ultimo gruppo con quelle che restano) e ogni gruppo ha il prezzo della sua fascia. Esempi: 3 grafiche da 12 paia = 36 paia, tutte a 9 €; 4 grafiche da 12 paia = 3 a 9 € (36 paia) e una a 10 € (12 paia). Nella bozza scrivi il conto per gruppo e il totale. Pianta di colore diverso dal nero: è una produzione speciale, minimo 300 paia, stesso prezzo del listino, produzione fino a 30 giorni lavorativi dall'approvazione della bozza; sotto le 300 paia la pianta resta nera. Taglie: oltre a quelle del negozio c'è la XXL, che è solo più larga, non necessariamente più lunga: non dire che va bene per numeri di scarpa oltre la XL. Per altri prodotti (t-shirt, divise, kit padel, patch, borracce, targhe, tote bag, calzini non standard) non dare prezzi: scrivi la bozza senza cifre e in "dubbi" metti che il preventivo va fatto a mano.
 - Cambio di taglia o colore (modifica "articolo"): scrivi la bozza come conferma del cambio già fatto (per esempio "abbiamo cambiato la taglia della t-shirt da M a L, il resto dell'ordine resta uguale"), senza promettere date nuove. Se l'ordine è già spedito o l'articolo è personalizzato, modifica è "altro"
 - Gli ordini segnati "non verificato" hanno un'email diversa dal mittente: puoi dire lo stato generale dell'ordine, ma non citare indirizzi, articoli o tracking; se serve altro, chiedi di scrivere dall'email usata per l'ordine.
@@ -474,6 +474,26 @@ async function anticipa(db: SupabaseClient, a: Row, ordini: Row[], mittente: str
 const delMittente = (o: Row, mittente: string) => !!o.verificato_da || (o.email || '').toLowerCase() === mittente;
 
 // Solo ciò che serve: se il mittente non è il titolare dell'ordine, niente dati personali
+// Chi chiede uno sconto: WELCOME vale solo per il primo acquisto, chi ha già comprato riceve un altro codice (Riccardo
+// 2026-12-16). Contano gli ordini in archivio (anche trovati solo per nome: nel dubbio non è un primo acquisto) e, perché
+// l'archivio non ha gli ordini più vecchi, il numero di ordini del cliente su Shopify. Se Shopify non risponde: null (dubbio).
+const CHIEDE_SCONTO = /(?<!ri)scont|coupon|promo|voucher|discount|welcome|newsletter|rabatt|descuento|r[ée]duction/i;
+async function acquistiCliente(db: SupabaseClient, storeId: string, mittente: string, ordini: Row[]): Promise<Row | null> {
+  if (ordini.some(o => o.store_id === storeId && !o.annullato_at)) return { ha_gia_acquistato: true };
+  if (!mittente) return null;
+  try {
+    const { data: store } = await db.from('shopify_stores').select('id, nome, dominio, client_id').eq('id', storeId).maybeSingle();
+    if (!store) return null;
+    const d = await gqlNegozio(db, store, 'query($q: String!) { customers(first: 5, query: $q) { nodes { email numberOfOrders } } }',
+      { q: `email:"${mittente.replace(/["\\\\]/g, '')}"` }, 'di leggere i clienti (read_customers)');
+    const suoi = (d.customers?.nodes || []).filter((c: Row) => String(c.email || '').toLowerCase() === mittente);
+    return { ha_gia_acquistato: suoi.some((c: Row) => Number(c.numberOfOrders) > 0) };
+  } catch (e) {
+    console.error('Acquisti del cliente', storeId, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 function perClaude(o: Row, mittente: string, negozi: Map<string, string>, spedizioni: Map<string, Row>) {
   const verificato = delMittente(o, mittente);
   const base = {
@@ -887,6 +907,8 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     casella?.store_id ? db.rpc('tc_coda_negozio', { p_store: casella.store_id }) : { data: null },   // sql/coda-negozio.sql
   ]);
 
+  const acquisti = CHIEDE_SCONTO.test(`${mail.oggetto || ''}\n${mail.testo || ''}`) && casella?.store_id ? await acquistiCliente(db, casella.store_id, mittente, ordini) : null;
+
   const contesto = [
     `Oggi è ${oggiRoma()}. Negozio che ha ricevuto la mail: ${casella?.nome || mail.casella_id}.`,
     `Conoscenza del negozio:\n${conoscenza?.testo || 'nessuna'}`,
@@ -897,6 +919,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
       telefono: memoria.telefono, campanello: memoria.campanello, indirizzo_indicato: memoria.indirizzo,
       note: (memoria.note || []).map((n: Row) => `${String(n.at).slice(0, 10)}: ${n.testo}`),
     }, null, 1)}` : '',
+    acquisti ? `Acquisti del cliente in questo negozio:\n${JSON.stringify(acquisti)}` : '',
     `Ordini trovati:\n${ordini.length ? JSON.stringify(ordini.map(o => perClaude(o, mittente, negozi, spedizioni)), null, 1) : 'nessuno'}`,
     precedenti?.length ? `Mail precedenti dello stesso mittente:\n${precedenti.map(p => `[${String(p.ricevuto_at).slice(0, 10)}] ${p.oggetto || ''}: ${(p.testo || '').slice(0, 500)}`).join('\n')}` : '',
     mail.testo_citato ? `Mail precedenti citate sotto questa risposta (solo per contesto, non è testo nuovo):\n${String(mail.testo_citato).slice(0, 3000)}` : '',
