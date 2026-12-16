@@ -661,7 +661,7 @@ function renderMailList() {
   list.innerHTML = nota + MailBox.fili.map((f, i) => {
     const k = MailBox.chiave(f);
     return `
-    <button type="button" class="mail-row ${f.non_lette && ['arrivo', 'risolvere'].includes(MailBox.vista) ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}"
+    <button type="button" class="mail-row ${f.non_lette && !['inviate', 'archivio', 'cestino'].includes(MailBox.vista) ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}"
       onclick="openMailThread(${i})" ${k === aperto ? 'aria-current="true"' : ''}>
       <span class="mail-row-top">
         ${tutte ? `<i class="ctrl-dot" style="--m:${mailColore(f.casella_id)};" title="${escapeHtml(mailNomeCasella(f.casella_id))}" aria-label="${escapeHtml(mailNomeCasella(f.casella_id))}"></i>` : ''}
@@ -874,7 +874,7 @@ function mailIndNuovo(att, pro, tel) {
   if ((pro.presso || '').trim()) n.presso = pro.presso.trim();
   const altraCitta = (pro.cap && pro.cap !== att.cap) || (pro.citta && pro.citta.toLowerCase() !== String(att.citta || '').toLowerCase());
   if (altraCitta) { n.cap = pro.cap || ''; n.citta = pro.citta || ''; n.provincia = String(pro.provincia || '').toUpperCase(); }
-  else if (pro.provincia) n.provincia = pro.provincia.toUpperCase();
+  else if (pro.provincia && !att.provincia) n.provincia = pro.provincia.toUpperCase();   // stesso CAP e città: la provincia non cambia
   if (tel && String(tel).replace(/\D/g, '') !== String(att.telefono || '').replace(/\D/g, '')) n.telefono = tel;
   return n;
 }

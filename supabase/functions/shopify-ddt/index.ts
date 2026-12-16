@@ -66,9 +66,10 @@ Deno.serve(async (req) => {
       if (j.errors?.length) throw new Error(j.errors[0].message || 'Errore Shopify');
       return j.data;
     };
-    const [o, n] = await Promise.all([chiama(ORDINE, { id: riga.shopify_id }), chiama(NEGOZIO)]);
+    const [o, n, { data: exchange }] = await Promise.all([chiama(ORDINE, { id: riga.shopify_id }), chiama(NEGOZIO),
+      db.from('ordini_exchange').select('ordine_id').eq('ordine_id', body.ordine_id).maybeSingle()]);   // sql/ordini-exchange.sql
     if (!o?.order) return fail('Ordine non trovato su Shopify', 404);
-    return reply({ success: true, ordine: o.order, negozio: n.shop });
+    return reply({ success: true, ordine: o.order, negozio: n.shop, exchange: !!exchange });
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e), 502);
   }

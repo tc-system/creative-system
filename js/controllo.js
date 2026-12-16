@@ -4000,7 +4000,7 @@ const DDT_CAMPI_NASCOSTI = ['stampa nome', 'stampe', 'cosa vuoi personalizzare?'
 const DDT_INIZI_NASCOSTI = ['stampa nome (', 'stampa nome alto (', 'stampa nome basso (', 'stampa logo ', 'stampa bandiera (', 'scegli il font', 'image-swatches'];
 const DDT_MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 
-function ddtHtml(o, shop) {
+function ddtHtml(o, shop, exchange = false) {
   const e = escapeHtml;
   const indirizzo = (a) => !a ? [] : [a.name, a.company, a.address1, a.address2,
     [a.zip, a.city, a.provinceCode].filter(Boolean).join(' '), a.countryCodeV2 === 'IT' ? 'Italia' : a.country].filter(Boolean);
@@ -4041,6 +4041,8 @@ function ddtHtml(o, shop) {
   header { display: flex; justify-content: space-between; align-items: flex-start; }
   header h1 { margin: 0; font-size: 23px; font-weight: 400; letter-spacing: 0.01em; }
   header div { text-align: right; }
+  header .neg { text-align: left; }
+  .exchange { display: inline-block; margin-top: 4px; padding: 2px 10px; background: #000; color: #fff; font-size: 16.6px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .ind { display: grid; grid-template-columns: 65mm 1fr; margin-top: 9mm; padding-bottom: 3mm; border-bottom: 1.6px solid #000; }
   h2 { margin: 0 0 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; }
   .ind p { margin: 0; }
@@ -4064,7 +4066,7 @@ function ddtHtml(o, shop) {
 <div class="bar"><button onclick="print()">Stampa</button><button onclick="close()">Chiudi</button></div>
 <div class="page">
   ${pagato ? '' : `<div class="fascia">ORDINE NON PAGATO (${e(String(o.displayFinancialStatus || '').toLowerCase().replace(/_/g, ' '))}): NON SPEDIRE</div>`}
-  <header><h1>${e((shop.name || '').toUpperCase())}</h1><div>Ordine ${e(o.name)}<br>${giorno} ${DDT_MESI[mese - 1]} ${anno}</div></header>
+  <header><div class="neg"><h1>${e((shop.name || '').toUpperCase())}</h1>${exchange ? '<strong class="exchange">EXCHANGE</strong>' : ''}</div><div>Ordine ${e(o.name)}<br>${giorno} ${DDT_MESI[mese - 1]} ${anno}</div></header>
   <section class="ind">
     <div><h2>SPEDISCI A</h2>${indirizzo(o.shippingAddress).map(x => `<p>${e(x)}</p>`).join('')}</div>
     <div><h2>DESTINATARIO FATTURA</h2>${indirizzo(o.billingAddress).map(x => `<p>${e(x)}</p>`).join('')}</div>
@@ -4100,7 +4102,7 @@ async function apriDdt(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'DDT non disponibile');
     w.document.open();
-    w.document.write(ddtHtml(data.ordine, data.negozio));
+    w.document.write(ddtHtml(data.ordine, data.negozio, data.exchange));
     w.document.close();
   } catch (e) {
     w.document.body.textContent = `DDT non disponibile: ${e.message}`;
