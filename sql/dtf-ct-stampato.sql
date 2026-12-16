@@ -33,7 +33,8 @@ begin
     select * into v_old from dtf_ct_files where drive_id = x->>'drive_id';
     continue when found and (v_old.copiato_at is not null or v_old.stampato_giorno is not null)
                  and v_old.size is not distinct from (x->>'size')::bigint
-                 and v_old.modificato is not distinct from (x->>'modificato')::timestamptz;
+                 and v_old.modificato is not distinct from (x->>'modificato')::timestamptz
+                 and v_old.nome is not distinct from x->>'nome' and v_old.percorso is not distinct from x->>'percorso';
     insert into dtf_ct_files (client_id, drive_id, nome, percorso, size, modificato, item, metri, stampato_giorno, copiato_at)
     values (p_client, x->>'drive_id', x->>'nome', x->>'percorso', (x->>'size')::bigint, (x->>'modificato')::timestamptz,
             coalesce(x->'item', '{}'::jsonb), nullif(x->'item'->>'metri', '')::numeric, null, now())
@@ -79,3 +80,18 @@ end;
 $$;
 revoke execute on function tc_dtf_ct_stampati(text, uuid, jsonb) from public;
 grant execute on function tc_dtf_ct_stampati(text, uuid, jsonb) to anon, authenticated;
+
+-- File eliminati su Drive prima della stampa: si dimenticano (se tornano, si ricopiano). Gli stampati restano
+create or replace function tc_dtf_ct_eliminati(p_chiave text, p_client uuid, p_drive_ids jsonb)
+returns jsonb security definer set search_path = public language plpgsql as $$
+declare n int;
+begin
+  if not _tc_chiave_automazione_ok(p_chiave) then return jsonb_build_object('success', false, 'error', 'Chiave non valida'); end if;
+  delete from dtf_ct_files where client_id = p_client and stampato_giorno is null
+    and drive_id in (select jsonb_array_elements_text(coalesce(p_drive_ids, '[]'::jsonb)));
+  get diagnostics n = row_count;
+  return jsonb_build_object('success', true, 'eliminati', n);
+end;
+$$;
+revoke execute on function tc_dtf_ct_eliminati(text, uuid, jsonb) from public;
+grant execute on function tc_dtf_ct_eliminati(text, uuid, jsonb) to anon, authenticated;

@@ -24,6 +24,7 @@ import argparse
 import base64
 import fcntl
 import filecmp
+import hashlib
 import json
 import math
 import os
@@ -812,7 +813,7 @@ def drive_figli(tok, cartella):
     out, pagina = [], None
     while True:
         q = urllib.parse.urlencode({'q': f"'{cartella}' in parents and trashed=false", 'pageSize': 1000,
-                                    'fields': 'nextPageToken,files(id,name,mimeType,size,modifiedTime)',
+                                    'fields': 'nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum)',
                                     'supportsAllDrives': 'true', 'includeItemsFromAllDrives': 'true',
                                     **({'pageToken': pagina} if pagina else {})})
         r = json.loads(drive_get(tok, f'{DRIVE}/files?{q}'))
@@ -851,7 +852,7 @@ def drive_files(tok, cartella, percorso='', mese=None):
     out, pagina = [], None
     while True:
         q = urllib.parse.urlencode({'q': f"'{cartella}' in parents and trashed=false", 'pageSize': 1000,
-                                    'fields': 'nextPageToken,files(id,name,mimeType,size,modifiedTime)',
+                                    'fields': 'nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum)',
                                     'supportsAllDrives': 'true', 'includeItemsFromAllDrives': 'true',
                                     **({'pageToken': pagina} if pagina else {})})
         r = json.loads(drive_get(tok, f'{DRIVE}/files?{q}'))
@@ -903,7 +904,9 @@ class DriveFile:
 
 def stessa_ora(a, b):
     try:
-        p = lambda x: datetime.fromisoformat(str(x).replace('Z', '+00:00')).timestamp()
+        # Python 3.9 legge solo 3 o 6 decimali e il database toglie gli zeri in fondo ("59.39")
+        dec = lambda x: re.sub(r'\.(\d+)', lambda m: '.' + m.group(1)[:6].ljust(6, '0'), str(x))
+        p = lambda x: datetime.fromisoformat(dec(x).replace('Z', '+00:00')).timestamp()
         return abs(p(a) - p(b)) < 1
     except Exception:
         return False
@@ -1067,38 +1070,170 @@ def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
             n = noti.get(f['id'])
             return bool(n and (n.get('copiato') or n.get('contato')) and int(n.get('size') or -1) == int(f.get('size') or 0)
                         and stessa_ora(n.get('modificato'), f['modifiedTime']))
-        nuovi = [f for f in files if not contato(f)]
-        copiati = []
-        if nuovi:
-            dest = None if prova else cartella_cliente(cartella_nas, c['nome'])
-            for f in nuovi:
-                if prova:
-                    print(f"  conto terzi {c['nome']}: copierei {f['percorso']} in 1. Stampare/{c['nome']}")
-                    continue
-                p = nome_libero(dest, f['name'], int(f.get('size') or 0))
-                try:
-                    if not (os.path.exists(p) and os.path.getsize(p) == int(f.get('size') or 0)):
-                        drive_scarica(tok, f['id'], p)
-                except Exception as e:
-                    print(f"  conto terzi {c['nome']}: {f['percorso']} non copiato: {e}", file=sys.stderr)
-                    continue
-                item = descrivi(p, f['name'], roll, gap)
-                copiati.append({'drive_id': f['id'], 'nome': f['name'], 'percorso': f['percorso'],
-                                'size': int(f.get('size') or 0), 'modificato': f['modifiedTime'], 'item': item, '_f': f, '_p': p})
-                print(f"  conto terzi {c['nome']}: copiato {f['percorso']} ({item.get('metri')} m)")
-            if copiati:
-                r = rpc(cfg, 'tc_dtf_ct_copiati', {'p_chiave': cfg['chiave'], 'p_client': c['id'],
-                                                   'p_files': [{k: v for k, v in x.items() if k not in ('_f', '_p')} for x in copiati]})
-                if not r.get('success'):
-                    print(f"  conto terzi {c['nome']}: copia non registrata: {r.get('error')}", file=sys.stderr)
-                    continue   # al prossimo giro si riprova
-                print(f"  conto terzi {c['nome']}: {r.get('copiati')} file copiati, {r.get('metri')} m (si contano da stampati)")
-                # Quale file di Drive è ogni copia: quando in sede va in <cliente>/stampato, su Drive va in STAMPATO
-                copie = leggi_copie()
-                for x in copiati:
-                    copie[copia_chiave(c['id'], os.path.basename(x['_p']))] = {
-                        'id': x['_f']['id'], 'mese': x['_f']['mese'], 'percorso': x['_f']['percorso']}
+        ct_allinea(cfg, c, files, contato, tok, cartella, cartella_nas, roll, gap, prova)
+
+
+def ct_urgente(percorso):
+    """Il file sta in una cartella URGENZE di Drive (nel mese o in radice)?"""
+    return any(URGENZE.search(p) for p in percorso.split('/')[:-1])
+
+
+def ct_file_nas(dest):
+    """File nella cartella del cliente: (da stampare {nome: percorso}, in stampato {nomi}), nomi in minuscolo."""
+    vivi, stampati = {}, set()
+    for d, _, nomi in os.walk(dest):
+        rel = os.path.relpath(d, dest)
+        stampato = rel != '.' and any(SALTA_DIR.search(x) for x in rel.split(os.sep))
+        for n in nomi:
+            if salta(n):
+                continue
+            if stampato:
+                stampati.add(n.lower())
+            else:
+                vivi.setdefault(n.lower(), os.path.join(d, n))
+    return vivi, stampati
+
+
+def md5_di(path):
+    h = hashlib.md5()
+    with open(path, 'rb') as f:
+        for pezzo in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(pezzo)
+    return h.hexdigest()
+
+
+def drive_eliminato(tok, fid):
+    """Il file non c'è più: nel cestino, o non più raggiungibile. Se è solo stato spostato (STAMPATO, altri mesi) no."""
+    try:
+        return bool(json.loads(drive_get(tok, f'{DRIVE}/files/{fid}?fields=trashed&supportsAllDrives=true')).get('trashed'))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return True
+        raise
+
+
+def ct_allinea(cfg, c, files, contato, tok, radice, cartella_nas, roll, gap, prova):
+    """1. Stampare/1 - <cliente> uguale al Drive del cliente (Riccardo, 2026-12-16): file nuovi copiati (quelli di
+    URGENZE in <cliente>/URGENZE), eliminati e rinominati su Drive anche qui. I file già in "stampato" non si toccano.
+    I nomi sono unici in tutta la cartella del cliente: dal nome si risale al file di Drive (ct_copie.json)."""
+    chi = f"  conto terzi {c['nome']}:"
+    if prova:
+        dest = next((os.path.join(cartella_nas, n) for n in os.listdir(cartella_nas)
+                     if base(n).strip().lower() == c['nome'].strip().lower()), os.path.join(cartella_nas, f"1 - {c['nome']}"))
+    else:
+        dest = cartella_cliente(cartella_nas, c['nome'])
+    copie = leggi_copie()
+    prefisso = copia_chiave(c['id'], '')
+    mie = lambda: [k for k in copie if k.startswith(prefisso)]
+    vivi, stampati = ct_file_nas(dest)
+
+    # 1. Eliminati su Drive
+    visti = {f['id'] for f in files}
+    mancano = [k for k in mie() if copie[k]['id'] not in visti and k[len(prefisso):].lower() not in stampati]
+    if mancano and drive_eliminato(tok, radice):   # non si vede più la cartella intera: non si cancella niente
+        print(f'{chi} cartella di Drive non raggiungibile, nessun file eliminato', file=sys.stderr)
+        mancano = []
+    for k in mancano:
+        nome = k[len(prefisso):]
+        try:
+            if not drive_eliminato(tok, copie[k]['id']):
+                continue
+            if prova:
+                print(f'{chi} eliminerei {nome} (eliminato su Drive)')
+                continue
+            if nome.lower() in vivi:
+                os.remove(vivi[nome.lower()])
+                del vivi[nome.lower()]
+                print(f'{chi} eliminato {nome} (eliminato su Drive)')
+            r = rpc(cfg, 'tc_dtf_ct_eliminati', {'p_chiave': cfg['chiave'], 'p_client': c['id'], 'p_drive_ids': [copie[k]['id']]})
+            if not r.get('success'):
+                raise RuntimeError(r.get('error'))
+            del copie[k]
+            salva_copie(copie)
+        except Exception as e:
+            print(f'{chi} {nome} non eliminato: {e}', file=sys.stderr)
+
+    def libero(nome, mio=None):
+        """Nome non usato da nessun altro file del cliente, stampati compresi: se serve (2), (3)…"""
+        usati = (set(vivi) | stampati | {k[len(prefisso):].lower() for k in mie()}) - {(mio or '').lower()}
+        stem, ext = os.path.splitext(nome)
+        n, i = nome, 2
+        while n.lower() in usati:
+            n, i = f'{stem} ({i}){ext}', i + 1
+        return n
+
+    # 2. Rinominati, spostati dentro/fuori da URGENZE o cambiati su Drive; 3. nuovi
+    per_id = {copie[k]['id']: k for k in mie()}
+    copiati = []
+    for f in files:
+        k = per_id.get(f['id'])
+        info = copie.get(k) or {}
+        nome_drive = f['name'].replace('/', '-')
+        vecchio = k[len(prefisso):] if k else None
+        if vecchio and vecchio.lower() in stampati:
+            continue   # già stampato: ci pensa ct_stampato
+        urgente = ct_urgente(f['percorso'])
+        rinominato = bool(k) and os.path.basename(info['percorso']) != f['name'] and os.path.basename(info['percorso']) != nome_drive
+        spostato = bool(k) and ct_urgente(info['percorso']) != urgente
+        if contato(f) and not rinominato and not spostato:
+            continue
+        p = vivi.get(vecchio.lower()) if vecchio else None
+        if k and not p and (contato(f) or (info.get('md5') and info['md5'] == f.get('md5Checksum'))):
+            continue   # in sede l'hanno tolto: non si rimette
+        sub = os.path.join(dest, 'URGENZE') if urgente else dest
+        try:
+            if p:
+                nome = libero(nome_drive, vecchio) if rinominato else os.path.basename(p)
+                nuovo = os.path.join(sub if spostato else os.path.dirname(p), nome)
+                uguale = contato(f) or md5_di(p) == f.get('md5Checksum')
+            else:
+                # Messo a mano in sede, identico: si tiene quello
+                c_e = vivi.get(nome_drive.lower())
+                if c_e and copia_chiave(c['id'], os.path.basename(c_e)) not in copie and md5_di(c_e) == f.get('md5Checksum'):
+                    nome, nuovo, uguale = os.path.basename(c_e), c_e, True
+                else:
+                    nome = libero(nome_drive)
+                    nuovo, uguale = os.path.join(sub, nome), False
+            rel = os.path.relpath(nuovo, dest)
+            if prova:
+                print(f"{chi} {'sistemerei' if p else 'copierei'} {f['percorso']} in {os.path.basename(dest)}/{rel}")
+                continue
+            os.makedirs(os.path.dirname(nuovo), exist_ok=True)
+            if p and p != nuovo:
+                os.rename(p, nuovo)
+                print(f'{chi} {os.path.relpath(p, dest)} → {rel} (come su Drive)')
+            if p:
+                vivi.pop(vecchio.lower(), None)
+                vivi[nome.lower()] = nuovo
+            if k and copia_chiave(c['id'], nome) != k:
+                copie.pop(k, None)
+            # Quale file di Drive è ogni copia: quando in sede va in <cliente>/stampato, su Drive va in STAMPATO
+            info = {'id': f['id'], 'mese': f['mese'], 'percorso': f['percorso'], 'md5': f.get('md5Checksum')}
+            if uguale:
+                copie[copia_chiave(c['id'], nome)] = info
                 salva_copie(copie)
+            elif p:   # il nome nuovo si segna subito, così non si perde se lo scarico non riesce
+                copie[copia_chiave(c['id'], nome)] = {**info, 'md5': None}
+                salva_copie(copie)
+            if not uguale:
+                drive_scarica(tok, f['id'], nuovo)
+                copie[copia_chiave(c['id'], nome)] = info
+                salva_copie(copie)
+            vivi[nome.lower()] = nuovo
+        except Exception as e:
+            print(f"{chi} {f['percorso']} non copiato: {e}", file=sys.stderr)
+            continue
+        item = descrivi(nuovo, nome, roll, gap)
+        copiati.append({'drive_id': f['id'], 'nome': f['name'], 'percorso': f['percorso'],
+                        'size': int(f.get('size') or 0), 'modificato': f['modifiedTime'], 'item': item})
+        if not uguale:
+            print(f"{chi} copiato {f['percorso']} in {rel} ({item.get('metri')} m)")
+    if copiati:
+        r = rpc(cfg, 'tc_dtf_ct_copiati', {'p_chiave': cfg['chiave'], 'p_client': c['id'], 'p_files': copiati})
+        if not r.get('success'):
+            print(f"{chi} copia non registrata: {r.get('error')}", file=sys.stderr)   # al prossimo giro si riprova
+        else:
+            print(f"{chi} {r.get('copiati')} file registrati, {r.get('metri')} m (si contano da stampati)")
 
 
 # ── "Fatto" dalla coda DTF-STAMPA: i file stampati escono da 1. Stampare ──
@@ -1165,11 +1300,14 @@ def sposta_stampati(richieste, cartella, ct_clienti, stato, prova):
                             if os.path.isdir(os.path.join(dest, n)) and n.strip().lower() == STAMPATO_NAS), os.path.join(dest, STAMPATO_NAS))
                 os.makedirs(sub, exist_ok=True)
                 k = 0
-                for n in sorted(os.listdir(dest)):   # conto terzi: i file sciolti nella cartella del cliente, come li copia lo script
-                    p = os.path.join(dest, n)
-                    if not salta(n) and os.path.isfile(p) and EXT.search(n):
-                        os.rename(p, nome_libero(sub, n, os.path.getsize(p)))
-                        k += 1
+                urg = [os.path.join(dest, n) for n in sorted(os.listdir(dest))
+                       if URGENZE.fullmatch(n.strip()) and os.path.isdir(os.path.join(dest, n))]
+                for d in [dest] + urg:   # conto terzi: i file sciolti e quelli di URGENZE, come li copia lo script
+                    for n in sorted(os.listdir(d)):
+                        p = os.path.join(d, n)
+                        if not salta(n) and os.path.isfile(p) and EXT.search(n):
+                            os.rename(p, nome_libero(sub, n, os.path.getsize(p)))
+                            k += 1
                 righe.append(f"conto terzi {nome}: {k} file in {cart}/{os.path.basename(sub)}")
             else:
                 if not st_dir:
@@ -1316,7 +1454,12 @@ def salva_copie(copie):
 def drive_in_stampato(tok, info, cache):
     """Sposta il file di Drive nella STAMPATO del suo mese, da dovunque sia adesso."""
     stampato = drive_stampato(tok, info['mese'], cache)
-    f = json.loads(drive_get(tok, f"{DRIVE}/files/{info['id']}?fields=parents,trashed&supportsAllDrives=true"))
+    try:
+        f = json.loads(drive_get(tok, f"{DRIVE}/files/{info['id']}?fields=parents,trashed&supportsAllDrives=true"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:   # eliminato su Drive dopo la stampa: niente da spostare
+            return
+        raise
     if f.get('trashed') or stampato in (f.get('parents') or []):
         return
     req = urllib.request.Request(
@@ -1351,6 +1494,14 @@ def ct_stampato(cfg, cartella_nas, ct_clienti, prova, stato):
                 righe.append(f"conto terzi {c['nome']}: creerei la cartella {STAMPATO_NAS}")
                 continue
             os.makedirs(st_dir, exist_ok=True)
+        if not prova:   # cartella URGENZE trascinata intera in stampato: i suoi file si portano al primo livello
+            for d in [n for n in os.listdir(st_dir) if URGENZE.fullmatch(n.strip()) and os.path.isdir(os.path.join(st_dir, n))]:
+                try:
+                    sposta_dentro(os.path.join(st_dir, d), st_dir, d, righe)
+                    if not [x for x in os.listdir(os.path.join(st_dir, d)) if not salta(x)]:
+                        shutil.rmtree(os.path.join(st_dir, d))
+                except OSError as e:
+                    righe.append(f"ERRORE conto terzi {c['nome']}: {STAMPATO_NAS}/{d}: {e.strerror or e}")
         nomi = [n for n in sorted(os.listdir(st_dir)) if not salta(n) and os.path.isfile(os.path.join(st_dir, n))]
         in_attesa = set()
         pronti = [(n, copia_chiave(c['id'], n)) for n in nomi if copia_chiave(c['id'], n) in copie]
