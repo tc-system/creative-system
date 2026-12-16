@@ -168,7 +168,7 @@ Campi:
   8. la grafia di un nome o di un indirizzo è dubbia;
   9. il cliente chiede un rimborso, anche parziale: i rimborsi li gestisce sempre una persona.
   Scrivi il caso in una frase concreta. Tutto il resto va in "note".
-- anticipo: true solo se il cliente chiede esplicitamente di far partire prima (anticipare, dare la precedenza, spedire subito) un suo ordine pagato e non ancora spedito per un motivo preciso (regalo, compleanno, evento, viaggio, una data entro cui gli serve), o risponde sì alla nostra offerta di anticiparlo; categoria stato_ordine (modifica_ordine se nella stessa mail ci manda anche l'indirizzo). false negli altri casi: chi chiede solo quando arriva o se arriva in tempo, anche dicendo che è un regalo, riceve la partenza precisa e l'offerta di anticipo.
+- anticipo: true solo se il cliente chiede esplicitamente di far partire prima (anticipare, dare la precedenza, spedire subito) un suo ordine pagato e non ancora spedito per un motivo preciso (regalo, compleanno, evento, viaggio, una data entro cui gli serve), o risponde sì alla nostra offerta di anticiparlo; categoria stato_ordine (modifica_ordine se nella stessa mail ci manda anche l'indirizzo). false negli altri casi: chi chiede solo quando arriva o se arriva in tempo, anche dicendo che è un regalo, riceve la partenza precisa e l'offerta di anticipo. Sempre false se l'ordine ha "dopo_scadenza_natale": true.
 - chiede_rimborso: true se il cliente chiede un rimborso o la restituzione di soldi, anche parziale o insieme ad altro.
 - pratica: "non_ricevuto" se il cliente dice di non aver ricevuto un pacco che per il tracking risulta consegnato; "disconoscimento" se per quell'ordine c'è già una "pratica_non_ricevuto" in fase "verifica" e il cliente dice di aver controllato (vicini, portineria, cassetta, punto di ritiro) senza trovarlo; "reso" se chiede un reso o un cambio; "rimborso" se chiede soldi indietro (anche parziali) senza reso; "nessuna" negli altri casi.
 - ordine_exchange: se il cliente scrive di aver già fatto il nuovo ordine per un cambio (quello che spediamo con servizio exchange ritirando il vecchio prodotto), il numero del NUOVO ordine se lo scrive, altrimenti "fatto" (per esempio "ho rifatto l'ordine"). Mai il numero del vecchio ordine da cambiare. "" se il nuovo ordine non l'ha ancora fatto, se è un acquisto che non c'entra col cambio, e in tutti gli altri casi. Il gestionale scrive da solo EXCHANGE sul DDT del nuovo ordine: non metterlo tra i dubbi.
@@ -209,6 +209,7 @@ Regole della bozza:
 - Partenza precisa: PARTENZA è "coda_evasione.partenza_quando" seguito da "partenza_testo" ("domani, martedì 15 dicembre"; "oggi, lunedì 14 dicembre"); se "partenza_quando" è vuoto solo "partenza_testo" ("venerdì 18 dicembre"). È calcolata sugli ordini che spediamo davvero ogni giorno: scrivila come un fatto ("partirà domani"), senza "indicativamente", "entro", "contiamo di" o "speriamo". Le spedizioni partono verso le 14:30. Non promettere il giorno di consegna: per l'arrivo usa i tempi di consegna come sempre.
 - Anticipo della spedizione: quando dai la partenza di un ordine pagato e non spedito con "coda_evasione", se "prioritario" è false e "partenza_prioritaria" viene prima di "partenza_stimata", aggiungi una frase breve: se l'ordine gli serve per un'occasione con una data precisa (un compleanno, un regalo, un evento) può rispondere a questa mail e proviamo a farlo partire prima. Se invece il cliente chiede esplicitamente di anticipare la spedizione per un motivo così (regalo, compleanno, evento, viaggio, una data entro cui gli serve) o accetta la nostra offerta, "anticipo" è true: rispondi che abbiamo dato la priorità al suo ordine e che partirà PARTENZA_PRIORITARIA ("partenza_prioritaria_quando" seguito da "partenza_prioritaria_testo", per esempio "entro domani, martedì 15 dicembre"; se "partenza_stimata" è già uguale o prima, la sua partenza precisa), senza scuse in più. Non è un dubbio. Se l'ordine è già spedito, annullato o non pagato, "anticipo" è false e rispondi con lo stato vero.
 - Tempi per chi deve ancora ordinare: se il cliente chiede quando parte o quando arriva un ordine che non ha ancora fatto ("se ordino ora arriva per Natale?", "in quanto tempo spedite?"), non usare i tempi di preparazione della conoscenza del negozio: usa "Se ordina adesso", calcolato sugli ordini che abbiamo davvero da spedire. Scrivi che ordinando oggi l'ordine parte "partenza_testo" e che di solito arriva entro "arrivo_tipico_entro_testo" (la consegna GLS richiede 24/48 ore lavorative dalla partenza). Se "piu_lenti_del_solito" è true aggiungi in una frase il motivo: stiamo ricevendo molti più ordini del solito (nomina il periodo, se c'è in "periodo"). Se gli serve entro una data (Natale, un compleanno, un evento) confronta la data con "arrivo_tipico_entro_testo": se l'arrivo tipico è dopo, dì con chiarezza che non arriverebbe in tempo; se è prima, dì che di solito ci arriva ma che non possiamo garantirlo; se "arrivo_incerto" è true o mancano meno di 3 giorni lavorativi tra l'arrivo tipico e la data, dì che i tempi sono molto stretti e che c'è il rischio che arrivi dopo. Mai un "sì, arriva in tempo". Non citare i numeri della coda. Se invece ha già un ordine pagato, valgono le regole degli ordini. Senza "Se ordina adesso" usa i tempi del negozio. Non è un dubbio.
+- Scadenza di Natale: la consegna entro Natale è garantita solo per gli ordini fatti entro le 11:30 di lunedì 14 dicembre. Se un ordine (o "Se ordina adesso") ha "dopo_scadenza_natale": true, questa regola vale al posto di tutte le altre su partenza, ritardo e anticipo: scrivi che l'ordine partirà il prima possibile ma che non possiamo garantire la consegna entro giovedì 24 dicembre, perché la consegna entro Natale era garantita per gli ordini fatti entro le 11:30 di lunedì 14 dicembre. Non dare date di partenza o di arrivo, nemmeno stimate o "di solito", non offrire di farlo partire prima e non dire che gli diamo la priorità; "anticipo" è false. Se gli serve entro una data (Natale, un compleanno, un regalo), digli subito e con chiarezza che non possiamo garantirgli che arrivi per quel giorno, così può organizzarsi, e che ci dispiace. Non è un dubbio. Se l'ordine ha "prioritario": true la priorità gliel'abbiamo già data: confermala con la partenza che trovi nei dati, sempre senza garantire la consegna.
 - Tempi di consegna per provincia: se l'ordine ha "consegna_tipica" (misurata sulle nostre spedizioni GLS degli ultimi 90 giorni verso quella provincia; se le consegne lì sono poche anche verso le province vicine, in "misurata_anche_su": al cliente scrivi comunque la sua provincia) e non è ancora consegnato, quando parli di quando arriva usala al posto dei tempi generici: "di solito a PROVINCIA arriva in DA-A giorni lavorativi dalla partenza" (se DA e A sono uguali: "in DA giorni lavorativi"; 1 giorno: "il giorno lavorativo dopo la partenza"). È una stima, mai una data precisa e mai una promessa. Nella risposta breve per un ordine in viaggio aggiungi questa frase su una riga a sé, dopo il link del tracking. Senza "consegna_tipica" usa i tempi del negozio come sempre. Se la spedizione ha un problema (giacenza, indirizzo errato, consegna non riuscita, LU86 senza scansioni) non dare la stima.
 - Ogni volta che dai i tempi di preparazione o di consegna (anche in generale, senza un ordine), aggiungi subito dopo una frase breve: in periodi particolari, come le festività, i tempi di evasione e di consegna potrebbero allungarsi leggermente (col "tu" o col "lei" come il resto della mail).
 - Taglie dei calzini: se il cliente chiede che taglia prendere o a che numero di scarpa corrisponde una taglia, dagli sempre la guida taglie completa del negozio (in "Prodotti e domande frequenti" della conoscenza del negozio; se lì non c'è: XS 32/34, S 35/38, M 39/41, L 42/44, XL 45/47) mettendo in evidenza le taglie che chiede, e digli che la guida taglie la trova anche in ogni pagina dei calzini sul sito. Non è un dubbio.
@@ -243,6 +244,7 @@ export const ISTRUZIONI: Record<string, string> = {
   'risposta-partenza-precisa': 'Partenza precisa:',
   'risposta-anticipo': 'Anticipo della spedizione:',
   'risposta-prima-di-ordinare': 'Tempi per chi deve ancora ordinare:',
+  'risposta-scadenza-natale': 'Scadenza di Natale:',
   'risposta-tempi-consegna': 'Tempi di consegna per provincia:',
   'frase-festivita': 'Ogni volta che dai i tempi di preparazione',
   'risposta-taglie': 'Taglie dei calzini:',
@@ -410,6 +412,16 @@ export function periodoDellAnno(giorno: string): string[] {
   return out;
 }
 
+// Consegna entro Natale garantita solo per gli ordini fatti entro le 11:30 del 14/12 (Riccardo 2026-12-14, la stessa frase
+// è nella conferma d'ordine di Shopify dei 4 negozi). Per quelli dopo niente date, niente anticipo, niente «Priorità».
+const SCADENZA_NATALE = { da: Date.parse('2026-12-14T11:30:00+01:00'), fino: '2026-12-24' };
+export const dopoScadenzaNatale = (quando: string | number, oggi = oggiRoma()) =>
+  oggi <= SCADENZA_NATALE.fino && new Date(quando).getTime() > SCADENZA_NATALE.da;
+// Toglie dai dati per Claude le date che non possiamo promettere
+export const senzaPartenza = (coda: Row): Row =>
+  Object.fromEntries(Object.entries(coda).filter(([k]) => !/^(partenza|arrivo|giorni_lavorativi_alla_partenza)/.test(k)));
+export const PROMETTE_ANTICIPO = /prov(?:iamo|eremo) a (?:far\S*|anticipar\S*)|(?:abbiamo|avete) dato (?:la )?(?:priorità|precedenza)|(?:diamo|daremo) (?:la )?(?:priorità|precedenza)/i;
+
 // Tempi di evasione dichiarati ai clienti, in giorni lavorativi: Ciucciami è più veloce degli altri negozi (Riccardo)
 const TEMPI_STANDARD: Record<string, { testo: string; giorni: number }> = { ciucciamilcalzino: { testo: '1/2 giorni', giorni: 2 } };
 const tempiStandard = (storeId: string) => TEMPI_STANDARD[storeId] || { testo: '4/5 giorni', giorni: 5 };
@@ -445,8 +457,12 @@ async function aggiungiTempi(db: SupabaseClient, ordini: Row[]) {
         o.tempi.in_ritardo = !!o.tempi.oltre_i_tempi || (alla ?? 0) > tempiStandard(o.store_id).giorni;
       }
     }
+    if (daSpedire && dopoScadenzaNatale(o.creato_at, oggi)) {
+      o.tempi.dopo_scadenza_natale = true;
+      if (o.coda && !o.coda.prioritario) o.coda = senzaPartenza(o.coda);
+    }
     // Solo per gli ordini del mittente (la provincia è un dato dell'indirizzo): la aggiunge perClaude
-    o.consegna_tipica = stima && !o.annullato_at ? {
+    o.consegna_tipica = stima && !o.annullato_at && !o.tempi.dopo_scadenza_natale ? {
       provincia: o.indirizzo.provincia, da_giorni_lavorativi: stima.meta_entro_gg, a_giorni_lavorativi: Math.max(stima.meta_entro_gg, stima.nove_su_dieci_entro_gg),
       consegne_misurate: stima.consegne,
       ...(stima.fonte === 'vicine' ? { misurata_anche_su: stima.vicine } : {}),
@@ -460,7 +476,7 @@ const TAG_PRIORITA = `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, t
 async function anticipa(db: SupabaseClient, a: Row, ordini: Row[], mittente: string) {
   const suoi = ordini.filter(o => delMittente(o, mittente) && o.stato_pagamento === 'PAID' && !o.annullato_at && DA_EVADERE.includes(o.stato_evasione));
   const scelto = suoi.length === 1 ? suoi[0] : suoi.find(o => a.ordine_modifica && String(o.numero).replace('#', '') === String(a.ordine_modifica).replace('#', ''));
-  if (!scelto) return null;
+  if (!scelto || scelto.tempi?.dopo_scadenza_natale) return null;   // dopo la scadenza di Natale niente anticipo
   const entro = scelto.coda?.partenza_prioritaria_testo ? `entro ${scelto.coda.partenza_prioritaria_quando ? `${scelto.coda.partenza_prioritaria_quando}, ` : ''}${scelto.coda.partenza_prioritaria_testo}` : 'il prima possibile';
   const out: Row = { numero: scelto.numero, entro, taggato: false };
   try {
@@ -935,7 +951,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
   const contesto = [
     `Oggi è ${oggiRoma()}. Negozio che ha ricevuto la mail: ${casella?.nome || mail.casella_id}.`,
     `Conoscenza del negozio:\n${conoscenza?.testo || 'nessuna'}`,
-    nuovo ? `Se ordina adesso (tempi reali di oggi, per chi non ha ancora ordinato):\n${JSON.stringify({ ...nuovo, periodo: periodoDellAnno(oggiRoma()) })}` : '',
+    nuovo ? `Se ordina adesso (tempi reali di oggi, per chi non ha ancora ordinato):\n${JSON.stringify({ ...(dopoScadenzaNatale(Date.now()) ? { ...senzaPartenza(nuovo), dopo_scadenza_natale: true } : nuovo), periodo: periodoDellAnno(oggiRoma()) })}` : '',
     correzioni?.length ? `Correzioni del team:\n${correzioni.map(c => `- ${c.azione === 'scarta' ? 'SPAM' : 'VERA'}: ${c.esempio}`).join('\n')}` : '',
     regola?.azione === 'task' ? 'Il team ha indicato che questo mittente è reale: non scartare la mail.' : '',
     memoria ? `Cosa sappiamo già del cliente (da mail precedenti):\n${JSON.stringify({
@@ -1043,8 +1059,15 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       a.titolo = `ANTICIPARE · ${ant.numero} partenza ${ant.entro} · ${a.titolo}`;
       a.note = `Il cliente ha chiesto di anticipare: ${ant.taggato ? 'tag «Priorità» messo su Shopify' : 'tag «Priorità» NON messo su Shopify, mettilo tu'}. Fallo partire ${ant.entro}, poi chiudi il task. ${a.note || ''}`.trim();
       if (!ant.taggato) a.dubbi = `Tag «Priorità» non messo su Shopify (${ant.errore}): mettilo e controlla la data prima di rispondere. ${a.dubbi || ''}`.trim();
+    } else if (a.anticipo && ordini.some(o => o.tempi?.dopo_scadenza_natale)) {
+      a.anticipo = false;
     } else if (a.anticipo) {
       a.dubbi = `Il cliente chiede di anticipare la spedizione ma non c'è un solo ordine suo pagato e da spedire: controlla quale. ${a.dubbi || ''}`.trim();
+    }
+    // Dopo la scadenza di Natale nessuna promessa di anticipo: se la bozza la fa lo stesso, non parte da sola
+    if (!ant?.numero && PROMETTE_ANTICIPO.test(a.bozza || '')
+      && (ordini.some(o => o.tempi?.dopo_scadenza_natale && !o.coda?.prioritario) || (!ordini.length && dopoScadenzaNatale(Date.now())))) {
+      a.dubbi = `La bozza promette di anticipare un ordine fatto dopo le 11:30 del 14/12: la consegna entro Natale non è garantita, toglilo prima di inviare. ${a.dubbi || ''}`.trim();
     }
     // Cambio con exchange: il nuovo ordine si segna e sul suo DDT esce scritto EXCHANGE (sql/ordini-exchange.sql)
     if ((a.ordine_exchange || '').trim()) {
