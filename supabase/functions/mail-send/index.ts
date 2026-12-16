@@ -16,6 +16,7 @@
 // Allegati (sezione Mail, risposte e mail nuove): body.allegati = [{ nome, tipo, base64 }], al massimo
 // 10 file e 10 MB in tutto.
 // Se la risposta dice che abbiamo sollecitato GLS, il sollecito parte davvero, subito prima (_shared/sollecito-gls.ts).
+// Il secondo sollecito no: si prepara in Bozze e lo manda una persona.
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -105,7 +106,7 @@ Deno.serve(async (req) => {
   if (!prenotato?.length) return fail('La risposta è già stata inviata');
 
   try {
-    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, [mail.id]);
+    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, [mail.id], me.nickname);
     const { copia_in_inviata } = await inviaRisposta(db, casella, mail, testo, { persona: me.nickname });
     await db.from('tasks').update({ bozza_risposta: testo }).eq('id', task.id);
 
@@ -144,7 +145,7 @@ async function rispondiAMail(db: any, utente: any, nickname: string, mailId: str
     .select('id, task_tipi(chiude_con_risposta)');
 
   try {
-    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, mailIds);
+    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, mailIds, nickname);
     const { copia_in_inviata } = await inviaRisposta(db, casella, mail, testo, { persona: nickname }, allegati);
     let completati = 0;
     for (const t of prenotati || []) {

@@ -25,7 +25,8 @@ import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
 import { gqlNegozio } from '../_shared/shopify-gql.ts';
-import { diceSollecito } from '../_shared/sollecito-testo.ts';
+import { contattiGls } from '../_shared/sollecito-gls.ts';
+import { diceSecondo, diceSollecito } from '../_shared/sollecito-testo.ts';
 import { bozzaConZona, proteggiZona } from '../_shared/zona.ts';
 import { fermaDopoSvincolo, inAttesaDopoSvincolo, storicoGiacenza } from '../_shared/svincolo.ts';
 import { testoTelefonata } from '../_shared/telefonata.ts';
@@ -207,13 +208,13 @@ Regole della bozza:
 - Taglie dei calzini: se il cliente chiede che taglia prendere o a che numero di scarpa corrisponde una taglia, dagli sempre la guida taglie completa del negozio (in "Prodotti e domande frequenti" della conoscenza del negozio; se lì non c'è: XS 32/34, S 35/38, M 39/41, L 42/44, XL 45/47) mettendo in evidenza le taglie che chiede, e digli che la guida taglie la trova anche in ogni pagina dei calzini sul sito. Non è un dubbio.
 - Spedizione "Express": se il cliente dice di aver pagato la spedizione Express (o veloce, rapida, prioritaria) e chiede perché l'ordine non è ancora partito o quando arriva, spiegagli con gentilezza che la spedizione Express con GLS è l'unica che offriamo, per tutti gli ordini: riguarda solo il viaggio del pacco dopo la partenza (consegna in 24/48 ore lavorative) e non accorcia i tempi di preparazione dell'ordine. Poi dai lo stato dell'ordine come sempre (quando parte secondo i tempi del negozio, quando arriva indicativamente). Non scusarti come se fosse un errore e non promettere di anticipare la partenza, salvo quanto scritto in "Anticipo della spedizione".
 - Domande prima di comprare (taglie, spedizioni, costi, pagamenti, regali, personalizzazione, aziende, rivenditori): rispondi con la conoscenza del negozio, in particolare "Prodotti e domande frequenti", e se c'è dai il link della pagina del sito. Se la risposta non è scritta lì, non inventarla: è un dubbio (caso 3) e in "dubbi" scrivi quale dato manca, così il team lo aggiunge alla conoscenza del negozio.
-- Codice sconto: se il cliente chiede uno sconto, un codice sconto o una promozione, dagli il codice scritto in "Codice sconto" nella conoscenza del negozio che ha ricevuto la mail: scrivi il codice, la percentuale e, su una riga a sé, il link completo così com'è, spiegando che aprendolo lo sconto si applica da solo al checkout. Non è un dubbio e non serve che abbia già un ordine. Vale per un nuovo ordine: se chiede lo sconto su un ordine già fatto, digli che a quello non si può applicare e che può usare il codice per il prossimo. Non aggiungere condizioni o scadenze che non sono scritte lì, non dare mai il codice di un altro negozio e non offrirlo a chi non lo chiede. Se nella conoscenza del negozio non c'è "Codice sconto", non inventarlo e non dire che non ne esistono: è un dubbio. Sono dubbi anche uno sconto più alto, uno sconto per quantità, aziende o rivenditori fuori dal listino e uno sconto chiesto come risarcimento per un problema.
+- Codice sconto: se il cliente chiede uno sconto, un codice sconto o una promozione, guarda "Acquisti del cliente in questo negozio" e dagli il codice giusto tra quelli scritti in "Codice sconto" nella conoscenza del negozio che ha ricevuto la mail: con "ha_gia_acquistato": false quello per il primo acquisto, con true quello per chi ha già acquistato. Mai il codice del primo acquisto a chi ha già comprato: non gli funzionerebbe. Scrivi il codice, la percentuale e, su una riga a sé, il link completo così com'è, spiegando che aprendolo lo sconto si applica da solo al checkout. Non è un dubbio. Se il cliente ha un ordine appena fatto o ancora da spedire, o chiede lo sconto su un ordine già fatto, digli che su quell'ordine non possiamo applicare sconti e che può usare il codice per il prossimo. Non aggiungere condizioni o scadenze che non sono scritte lì, non dare mai il codice di un altro negozio e non offrirlo a chi non lo chiede. È un dubbio se "Acquisti del cliente in questo negozio" manca, o se per il suo caso non c'è un codice: non inventarlo e non dire che non ne esistono. Sono dubbi anche uno sconto più alto, uno sconto per quantità, aziende o rivenditori fuori dal listino e uno sconto chiesto come risarcimento per un problema.
 - Preventivo calzini standard (categoria "preventivo", calzini personalizzati con grafica o logo del cliente): minimo 10 paia per grafica. Prezzo al paio per quantità totale, sempre IVA esclusa: da 10 a 30 paia 10 €, da 31 a 50 paia 9 €, da 51 a 100 paia 8 €, da 101 paia in su 7 €. Pianta sempre nera, gambaletto personalizzabile al 100% in grafica e colori; la grafica è compresa nel prezzo. Spedizione gratuita per ordini sopra i 79 €. Produzione in 4-5 giorni lavorativi dall'approvazione della bozza. Se il cliente dice la quantità, nella bozza scrivi prezzo al paio, totale (paia × prezzo) e "IVA esclusa"; se non la dice, riporta le fasce e chiedigli quante paia gli servono e la grafica (logo o idea). Sotto le 10 paia per grafica spiega il minimo. Più grafiche diverse: ognuna almeno 10 paia; la fascia si calcola sommando le paia di al massimo 3 grafiche insieme (metti insieme le grafiche con più paia, a gruppi di 3, l'ultimo gruppo con quelle che restano) e ogni gruppo ha il prezzo della sua fascia. Esempi: 3 grafiche da 12 paia = 36 paia, tutte a 9 €; 4 grafiche da 12 paia = 3 a 9 € (36 paia) e una a 10 € (12 paia). Nella bozza scrivi il conto per gruppo e il totale. Pianta di colore diverso dal nero: è una produzione speciale, minimo 300 paia, stesso prezzo del listino, produzione fino a 30 giorni lavorativi dall'approvazione della bozza; sotto le 300 paia la pianta resta nera. Taglie: oltre a quelle del negozio c'è la XXL, che è solo più larga, non necessariamente più lunga: non dire che va bene per numeri di scarpa oltre la XL. Per altri prodotti (t-shirt, divise, kit padel, patch, borracce, targhe, tote bag, calzini non standard) non dare prezzi: scrivi la bozza senza cifre e in "dubbi" metti che il preventivo va fatto a mano.
 - Cambio di taglia o colore (modifica "articolo"): scrivi la bozza come conferma del cambio già fatto (per esempio "abbiamo cambiato la taglia della t-shirt da M a L, il resto dell'ordine resta uguale"), senza promettere date nuove. Se l'ordine è già spedito o l'articolo è personalizzato, modifica è "altro"
 - Gli ordini segnati "non verificato" hanno un'email diversa dal mittente: puoi dire lo stato generale dell'ordine, ma non citare indirizzi, articoli o tracking; se serve altro, chiedi di scrivere dall'email usata per l'ordine.
 - Non promettere rimborsi, sconti (tranne il codice della regola "Codice sconto") o cambi: quelli li decide l'operatore. Scrivi che la richiesta è stata presa in carico.
 - Se il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (stato "in_viaggio", senza problema), compila comunque modifica "indirizzo", ordine_modifica e nuovo_indirizzo: la correzione a GLS la manda il gestionale da solo, subito, alla sede di partenza. Nella bozza scrivi che abbiamo segnalato a GLS l'indirizzo corretto e che la correzione la fa il corriere durante il viaggio, col tracking; non mettere in "dubbi" il contatto con GLS.
-- Pacco in ritardo o fermo da giorni senza giacenza, e serve un sollecito al corriere: nella bozza scrivi "Abbiamo sollecitato GLS" con queste parole. Il sollecito a GLS lo manda il gestionale da solo quando l'operatore preme «Invia risposta», quindi è vero e non va messo in "dubbi" né chiesto all'operatore. Se c'è "gls_sollecitato_il", l'abbiamo già sollecitato quel giorno: dillo. Vale solo per il sollecito: non scrivere mai che abbiamo fatto altro con GLS (aperto una verifica, chiesto informazioni, cambiato la consegna, telefonato) se non risulta dai dati o da un'altra di queste regole.
+- Pacco in ritardo o fermo da giorni senza giacenza, e serve un sollecito al corriere. Se la spedizione NON ha "gls_gia_contattato_il": nella bozza scrivi "Abbiamo sollecitato GLS" con queste parole; il sollecito lo manda il gestionale da solo quando l'operatore preme «Invia risposta», quindi è vero e non va messo in "dubbi" né chiesto all'operatore. Se ha "gls_gia_contattato_il", a GLS abbiamo già scritto quel giorno ("risposta_gls" è quello che ci ha risposto, se c'è): NON scrivere "abbiamo sollecitato GLS", scrivi che avevamo già scritto a GLS quel giorno e "Mandiamo un secondo sollecito a GLS" con queste parole; il secondo lo manda sempre l'operatore a mano e il gestionale glielo prepara: non metterlo in "dubbi". Vale solo per il sollecito: non scrivere mai che abbiamo fatto altro con GLS (aperto una verifica, cambiato la consegna, telefonato) se non risulta dai dati o da un'altra di queste regole.
 - Se la spedizione ha stato "svincolata", le istruzioni a GLS le abbiamo già date (il giorno in "svincolata_il"): NON scrivere che il pacco è in giacenza o in attesa di istruzioni, NON scrivere che le mandiamo ora o di nuovo, non compilare "svincolo" e non proporre il ritiro in sede. Scrivi che abbiamo già dato a GLS le istruzioni per la consegna e che il deposito rimetterà in consegna il pacco nei prossimi giorni lavorativi, senza date precise; se il cliente indica un telefono o un indirizzo nuovo, mettilo in "dubbi" per l'operatore.
 - Se la spedizione ha stato "ferma_dopo_svincolo", le istruzioni a GLS le abbiamo già date (vedi "svincoli_gia_fatti" e "storico") e il corriere non è riuscito di nuovo a consegnare: NON compilare "svincolo" e non scrivere che mandiamo nuove istruzioni. Scrivi con chiarezza cosa è successo (date dei tentativi falliti, con la causa se GLS la indica) e che lo chiameremo noi al telefono per capire insieme come fargli arrivare il pacco; se non abbiamo il suo numero, chiediglielo. Non scrivere che il pacco è "in giacenza in attesa di istruzioni" come fosse la prima volta.
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
@@ -474,6 +475,26 @@ async function anticipa(db: SupabaseClient, a: Row, ordini: Row[], mittente: str
 const delMittente = (o: Row, mittente: string) => !!o.verificato_da || (o.email || '').toLowerCase() === mittente;
 
 // Solo ciò che serve: se il mittente non è il titolare dell'ordine, niente dati personali
+// Chi chiede uno sconto: WELCOME vale solo per il primo acquisto, chi ha già comprato riceve un altro codice (Riccardo
+// 2026-12-16). Contano gli ordini in archivio (anche trovati solo per nome: nel dubbio non è un primo acquisto) e, perché
+// l'archivio non ha gli ordini più vecchi, il numero di ordini del cliente su Shopify. Se Shopify non risponde: null (dubbio).
+const CHIEDE_SCONTO = /(?<!ri)scont|coupon|promo|voucher|discount|welcome|newsletter|rabatt|descuento|r[ée]duction/i;
+async function acquistiCliente(db: SupabaseClient, storeId: string, mittente: string, ordini: Row[]): Promise<Row | null> {
+  if (ordini.some(o => o.store_id === storeId && !o.annullato_at)) return { ha_gia_acquistato: true };
+  if (!mittente) return null;
+  try {
+    const { data: store } = await db.from('shopify_stores').select('id, nome, dominio, client_id').eq('id', storeId).maybeSingle();
+    if (!store) return null;
+    const d = await gqlNegozio(db, store, 'query($q: String!) { customers(first: 5, query: $q) { nodes { email numberOfOrders } } }',
+      { q: `email:"${mittente.replace(/["\\\\]/g, '')}"` }, 'di leggere i clienti (read_customers)');
+    const suoi = (d.customers?.nodes || []).filter((c: Row) => String(c.email || '').toLowerCase() === mittente);
+    return { ha_gia_acquistato: suoi.some((c: Row) => Number(c.numberOfOrders) > 0) };
+  } catch (e) {
+    console.error('Acquisti del cliente', storeId, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 function perClaude(o: Row, mittente: string, negozi: Map<string, string>, spedizioni: Map<string, Row>) {
   const verificato = delMittente(o, mittente);
   const base = {
@@ -623,7 +644,7 @@ const soloRichiesta = (a: Row) => a.chiede_dati === true && a.categoria === 'mod
 async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a: Row, ordini: Row[], mittente: string) {
   if ((tipo?.autonomia !== 'automatico' && !soloRichiesta(a)) || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
   if (a.chiede_rimborso) return false;   // rimborsi: sempre una persona
-  if (diceSollecito(a.bozza)) return false;   // il sollecito a GLS parte col clic su «Invia risposta» (mail-send)
+  if (diceSollecito(a.bozza) || diceSecondo(a.bozza)) return false;   // il sollecito a GLS parte col clic su «Invia risposta» (mail-send)
   if (a.modifica === 'articolo') return false;   // cambio taglia/colore: la bozza parte solo dopo il cambio (articoli.ts)
   // Ordine in ritardo: risponde da solo con scuse e stima, tranne quando è stato saltato nella coda (problema vero)
   // o la coda non si conosce (Riccardo 2026-12-12)
@@ -834,6 +855,12 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     const o = ordini.find(x => x.id === t.ordine_id);
     t.richiesta_gls_at = await chiediNuovoNumero(db, { ordine_id: t.ordine_id, numero: t.numero, numero_ordine: o?.numero, cliente: o?.cliente, spedito_at: t.spedito_at });
   }
+  // Mail già scritte a GLS per i pacchi in ritardo: il secondo sollecito è sempre manuale e al cliente si dice che è il secondo
+  for (const t of (tracciate || []) as Row[]) {
+    if (!['senza_dati', 'ritardo', 'problema'].includes(t.stato)) continue;
+    t.gls = await contattiGls(db, t.numero).catch(e => { console.error('Contatti GLS', t.numero, e); return null; });
+    if (t.gls && !t.gls.scritto_at) t.gls.scritto_at = t.sollecito_gls_at || null;
+  }
   // Pacchi "consegnati ma non ricevuti" già in lavorazione: fase e link del modulo di disconoscimento firma
   const { data: aperte } = ordini.length
     ? await db.from('pratiche').select('ordine_id, negozio, numero, fase, token, rispedito_tracking, created_at').eq('tipo', 'non_ricevuto').neq('stato', 'chiusa').in('ordine_id', ordini.map(o => o.id))
@@ -875,7 +902,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     stato: t.stato, problema: t.problema, ultimo_stato_gls: t.ultimo_evento, quando: t.ultimo_at, consegnata_il: t.consegnata_at,
     ...(t.problema && GIACENZE.has(t.problema) && t.deposito?.sede ? { deposito_gls: t.deposito } : {}),
     ...firmaConsegna(t),
-    ...(t.sollecito_gls_at ? { gls_sollecitato_il: String(t.sollecito_gls_at).slice(0, 10) } : {}),
+    ...(t.gls?.scritto_at ? { gls_gia_contattato_il: String(t.gls.scritto_at).slice(0, 10), ...(t.gls.risposta_at > t.gls.scritto_at ? { risposta_gls: t.gls.risposta } : {}) } : {}),
     ...(t.qapla ? { qapla: { ...t.qapla, ...(t.qapla.nuovo_tracking ? { nuovo_tracking_url: linkTracking({ numero: t.qapla.nuovo_tracking }) } : {}) } } : {}),
     ...(forseRietichettata(t.numero, t.eventi) && !t.qapla?.nuovo_tracking ? { forse_rietichettata: true, ...(t.richiesta_gls_at ? { nuovo_numero_chiesto_a_gls_il: String(t.richiesta_gls_at).slice(0, 10) } : {}) } : {}),
     ...(pratiche.has(t.ordine_id) ? { pratica_non_ricevuto: pratiche.get(t.ordine_id) } : {}),
@@ -887,6 +914,8 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     casella?.store_id ? db.rpc('tc_coda_negozio', { p_store: casella.store_id }) : { data: null },   // sql/coda-negozio.sql
   ]);
 
+  const acquisti = CHIEDE_SCONTO.test(`${mail.oggetto || ''}\n${mail.testo || ''}`) && casella?.store_id ? await acquistiCliente(db, casella.store_id, mittente, ordini) : null;
+
   const contesto = [
     `Oggi è ${oggiRoma()}. Negozio che ha ricevuto la mail: ${casella?.nome || mail.casella_id}.`,
     `Conoscenza del negozio:\n${conoscenza?.testo || 'nessuna'}`,
@@ -897,6 +926,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
       telefono: memoria.telefono, campanello: memoria.campanello, indirizzo_indicato: memoria.indirizzo,
       note: (memoria.note || []).map((n: Row) => `${String(n.at).slice(0, 10)}: ${n.testo}`),
     }, null, 1)}` : '',
+    acquisti ? `Acquisti del cliente in questo negozio:\n${JSON.stringify(acquisti)}` : '',
     `Ordini trovati:\n${ordini.length ? JSON.stringify(ordini.map(o => perClaude(o, mittente, negozi, spedizioni)), null, 1) : 'nessuno'}`,
     precedenti?.length ? `Mail precedenti dello stesso mittente:\n${precedenti.map(p => `[${String(p.ricevuto_at).slice(0, 10)}] ${p.oggetto || ''}: ${(p.testo || '').slice(0, 500)}`).join('\n')}` : '',
     mail.testo_citato ? `Mail precedenti citate sotto questa risposta (solo per contesto, non è testo nuovo):\n${String(mail.testo_citato).slice(0, 3000)}` : '',
