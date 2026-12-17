@@ -65,3 +65,8 @@ html.dark .fm-giorno { box-shadow: 0 2px 6px rgba(0, 0, 0, .3), 0 18px 40px -16p
   background: var(--bg-card); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border);
 }
 .fm-file-nome { font-weight: 800; }
+/* Annullati dopo la stampa (sql/annullati-stampati.sql) */
+.fm-annullati { padding-top: 20px; background: color-mix(in srgb, var(--priority-urgent) 12%, var(--surface, #fff)); }
+.fm-giorno.fm-annullati h2 { margin-bottom: 14px; }
+.fm-annullati .fm-file { grid-template-columns: minmax(0, 1fr) auto; }
+.fm-foglio { display: block; margin-top: 2px; font-size: .85rem; font-weight: 500; color: var(--text-secondary); }

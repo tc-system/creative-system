@@ -9,9 +9,9 @@
 // Si usa il conto che trova la spedizione (spedizioni_tracking.cliente_gls); se non si sa, si
 // prova prima quello del negozio e poi l'altro ("Spedizione non trovata" non tocca nessun pacco).
 //
-// GLS accetta lo svincolo solo con la giacenza aperta (di solito il giorno lavorativo dopo «indirizzo
-// errato» o la consegna fallita): prima lo svincolo va in coda (svincolo.stato "in_coda") e lo manda
-// tracking-check appena GLS apre la giacenza. Se il pacco è già ripartito o consegnato non si manda.
+// Lo svincolo si manda sempre subito. Se GLS risponde che il pacco non è ancora in giacenza (si apre anche
+// il giorno lavorativo dopo «indirizzo errato» o la consegna fallita) va in coda (svincolo.stato "in_coda")
+// e lo rimanda tracking-check appena la giacenza compare nel tracking. Se il pacco è già ripartito o consegnato non si manda.
 // Mandato uno svincolo (o messo in coda), gli altri task di svincolo dello stesso pacco si chiudono.
 //
 // Fase di prova fino a venerdì 13/11/2026: parte con il clic di una persona, oppure come
@@ -256,7 +256,8 @@ Deno.serve(async (req) => {
     .eq('id', task.id).neq('analisi->svincolo->>stato', 'inviato').select('id');
   if (!prenotato?.length) return fail('Le istruzioni sono già state mandate');
 
-  // In coda finché GLS non apre la giacenza; niente svincolo se il pacco è già ripartito o consegnato
+  // Si prova sempre subito: il tracking resta indietro rispetto a GLS, che spesso ha già aperto la giacenza.
+  // In coda solo se GLS risponde che non è in giacenza; niente svincolo se il pacco è già ripartito o consegnato
   const metti = async (stato: string, extra: Row) => { await db.from('tasks').update({ analisi: { ...task.analisi, svincolo: { ...sv, stato, ...extra } } }).eq('id', task.id); };
   const inCoda = async (motivo: string) => {
     await metti('in_coda', { in_coda: { ...body, testo, dalla_coda: undefined }, in_coda_at: new Date().toISOString(), in_coda_da: me!.nickname, errore: null, motivo_coda: motivo });
@@ -264,7 +265,6 @@ Deno.serve(async (req) => {
     return reply({ success: true, in_coda: true, messaggio: `GLS non ha ancora aperto la giacenza: lo svincolo parte da solo appena la apre (di solito il giorno lavorativo dopo), con la risposta al cliente.` });
   };
   const pacco = await statoPacco(db, sv.tracking);
-  if (pacco === 'attesa' && !body.dalla_coda) return await inCoda('giacenza non ancora aperta');
   const inutile: Record<string, string> = {
     consegnata: 'Il pacco risulta già consegnato: lo svincolo non serve.',
     ripartita: 'GLS ha già rimesso in consegna il pacco: lo svincolo non serve. Se il cliente aveva chiesto altro, scrivigli.',

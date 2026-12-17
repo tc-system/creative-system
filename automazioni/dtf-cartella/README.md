@@ -99,7 +99,10 @@ Iter (deciso 2026-11-19):
    - **Ogni venerdì dalle 23:30** si cancellano i file in `1 - K1/stampato` (non quelli non ancora spostati su
      Drive per un errore: restano finché lo spostamento riesce). La cartella `stampato` non conta nei metri.
 4. Quello che arriva dopo le 17 si copia alle 6 del mattino dopo. Le cartelle `URGENZE` (nel mese o nella
-   radice) seguono lo stesso giro.
+   radice) seguono lo stesso giro, ma i loro file vanno in `1 - K1/URGENZE`.
+5. Un file **eliminato, rinominato, sostituito o spostato dentro/fuori da URGENZE su Drive** cambia allo stesso modo
+   in `1 - K1` (dal 2026-12-16, stesso orario). Non si toccano i file già in `stampato`, né quelli che su Drive
+   sono solo stati spostati in STAMPATO o in un altro mese. Nomi unici in tutta `1 - K1`: un doppione prende (2).
 
 - Cartelle Drive divise per anni/mesi (`2026/11 - Novembre`): si leggono solo mese corrente e precedente,
   esclusa STAMPATO.

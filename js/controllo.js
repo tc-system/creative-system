@@ -4016,6 +4016,7 @@ function ddtHtml(o, shop, exchange = false) {
   const mese = Number(d.toLocaleDateString('it-IT', { month: 'numeric', timeZone: 'Europe/Rome' }));
   const anno = d.toLocaleDateString('it-IT', { year: 'numeric', timeZone: 'Europe/Rome' });
   const pagato = ['PAID', 'PARTIALLY_REFUNDED'].includes(o.displayFinancialStatus);
+  const annullo = o.cancelledAt || o.displayFinancialStatus === 'VOIDED' ? 'ANNULLATO' : o.displayFinancialStatus === 'REFUNDED' ? 'RIMBORSATO' : '';
   const sa = shop.billingAddress || {};
   const sede = [sa.address1, [sa.zip, sa.city, sa.provinceCode].filter(Boolean).join(' '), sa.countryCodeV2 === 'IT' ? 'Italia' : sa.country].filter(Boolean).join(', ');
   const riga = (l) => {
@@ -4066,7 +4067,7 @@ function ddtHtml(o, shop, exchange = false) {
 </style></head><body>
 <div class="bar"><button onclick="print()">Stampa</button><button onclick="close()">Chiudi</button></div>
 <div class="page">
-  ${pagato ? '' : `<div class="fascia">ORDINE NON PAGATO (${e(String(o.displayFinancialStatus || '').toLowerCase().replace(/_/g, ' '))}): NON SPEDIRE</div>`}
+  ${annullo ? `<div class="fascia">ORDINE ${annullo}: NON SPEDIRE</div>` : pagato ? '' : `<div class="fascia">ORDINE NON PAGATO (${e(String(o.displayFinancialStatus || '').toLowerCase().replace(/_/g, ' '))}): NON SPEDIRE</div>`}
   <header><div class="neg"><h1>${e((shop.name || '').toUpperCase())}</h1>${exchange ? '<strong class="exchange">EXCHANGE</strong>' : ''}</div><div>Ordine ${e(o.name)}<br>${giorno} ${DDT_MESI[mese - 1]} ${anno}</div></header>
   <section class="ind">
     <div><h2>SPEDISCI A</h2>${indirizzo(o.shippingAddress).map(x => `<p>${e(x)}</p>`).join('')}</div>

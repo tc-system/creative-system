@@ -40,7 +40,10 @@ begin
     join competenze_responsabili r on r.voce = coalesce(p.area, t.macroarea, 'produzione') || ':' || p.competenza
    where p.id = t.tipo_id;
 
-  if t.analisi->>'lingua' = 'it' then
+  if t.analisi->>'risposta_completa' = 'true' and nullif(trim(t.bozza_risposta), '') is not null then
+    -- Con l'indirizzo il cliente ha chiesto anche altro (tempi, anticipo): la bozza del cervello risponde a tutto
+    v_bozza := t.bozza_risposta;
+  elsif t.analisi->>'lingua' = 'it' then
     -- Testo in Centro di controllo → Mail (mail_testi 'conferma-indirizzo', sql/mail-testi.sql)
     v_bozza := tc_mail_componi(
       coalesce(nullif((select testo from mail_testi where id = 'conferma-indirizzo'), ''),
@@ -82,7 +85,8 @@ create or replace function _tc_indirizzo_cambiato() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   update tasks t
-     set stato = 'completato', motivo = 'Indirizzo dell''ordine cambiato su Shopify',
+     -- Con un anticipo chiesto il task resta aperto finché l'ordine non parte
+     set stato = case when t.analisi ? 'anticipo' then t.stato else 'completato' end, motivo = 'Indirizzo dell''ordine cambiato su Shopify',
          analisi = t.analisi || jsonb_build_object(
            'indirizzo_stato', 'applicato',
            'indirizzo_ordine', jsonb_build_object('negozio', new.store_id, 'numero', new.numero),
@@ -90,6 +94,7 @@ begin
                                                  'citta', new.indirizzo->>'citta', 'provincia', new.indirizzo->>'provincia'))
    where t.stato not in ('completato', 'non_completato')
      and t.analisi->>'modifica' = 'indirizzo'
+     and t.analisi->>'indirizzo_stato' is distinct from 'applicato'
      and t.analisi->'ordini' @> jsonb_build_array(jsonb_build_object('negozio', new.store_id, 'numero', new.numero))
      and position(new.numero in t.titolo) > 0;
   return null;
