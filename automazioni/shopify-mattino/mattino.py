@@ -563,26 +563,21 @@ def righe_articolo(l):
     return righe, {a['key'] for a in nomi + dove}
 
 
-BOLLINO_FLASH = (126, 25)   # larghezza e altezza
-
-
-def disegna_flash_sale(c, x, y):
-    """Bollino FLASH SALE con la saetta (richiesta utente 2026-12-17); x, y = angolo in basso a sinistra."""
-    largo, alto = BOLLINO_FLASH
+def disegna_flash_sale(c, sotto, sopra):
+    """Prodotto Flash Sale: riquadro rosso attorno alla riga e saetta prima della foto (richiesta utente 2026-12-17)."""
     c.saveState()
-    c.setFillColorRGB(1, 0.15, 0.08)
-    c.roundRect(x, y, largo, alto, 4, stroke=0, fill=1)
-    c.setFillColorRGB(1, 0.78, 0)
+    c.setStrokeColorRGB(0.9, 0.1, 0.05)
+    c.setLineWidth(1.8)
+    c.roundRect(58, sotto, 463, sopra - sotto, 5, stroke=1, fill=0)
+    c.setFillColorRGB(0.9, 0.1, 0.05)
+    x, y = 64, (sopra + sotto) / 2 - 15
+    punti = [(3, 30), (18, 30), (13, 18.5), (21, 18.5), (4, 0), (8.5, 13), (0, 13)]
     saetta = c.beginPath()
-    punti = [(8, 22.5), (19, 23), (16, 14.5), (21.5, 14.5), (9.5, 2), (12.5, 10.5), (6.5, 10.5)]
     saetta.moveTo(x + punti[0][0], y + punti[0][1])
     for a, b in punti[1:]:
         saetta.lineTo(x + a, y + b)
     saetta.close()
     c.drawPath(saetta, stroke=0, fill=1)
-    c.setFillColorRGB(1, 1, 1)
-    c.setFont('Helvetica-BoldOblique', 14.5)
-    c.drawString(x + 25, y + 7.4, 'FLASH SALE')
     c.restoreState()
 
 
@@ -708,21 +703,22 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
             else:
                 testi += [semplice(x) for x in simpleSplit(f"{a['key']}: {a['value']}", 'Noto', CORPO, 300)]
         flash = libreria_calzini.e_flash_sale(l)
-        alto = max(len(testi) * 14 + (BOLLINO_FLASH[1] + 6 if flash else 0), 36, 64 if loghi else 0)
-        if y - alto < 60:
+        alto = max(len(testi) * 14, 36, 64 if loghi else 0)
+        if y - alto - (12 if flash else 0) < 60:
             c.showPage()
             testata()
             y = H - 120
             intestazione_articoli(y)
             y -= 12
+        if flash:
+            y -= 6
+            disegna_flash_sale(c, y - alto - 5, y + 5)
         img = miniatura((l.get('image') or {}).get('url'), cache)
         if img:
             c.drawImage(img, 91, y - 18 - alto / 2, 36, 36, preserveAspectRatio=True, anchor='c')
         c.setFont('Noto', CORPO)
         for i, (pezzi, sfondo) in enumerate(testi):
             disegna_riga(c, 139, y - 11 - i * 14, pezzi, sfondo)
-        if flash:
-            disegna_flash_sale(c, 139, y - len(testi) * 14 - BOLLINO_FLASH[1] - 3)
         da_fare, totale = l['unfulfilledQuantity'], l['quantity']
         q_dx = 513
         if ordinati:
@@ -748,7 +744,7 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
             c.drawImage(logo, x, y - 52, 52, 44, preserveAspectRatio=True, anchor='c')
             c.drawCentredString(x + 26, y - 62, nome[:14])
         c.setFont('Noto', CORPO)
-        y -= alto + 6
+        y -= alto + (12 if flash else 6)
 
     c.setLineWidth(1.2)
     c.line(91, y, 513, y)
