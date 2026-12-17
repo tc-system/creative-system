@@ -73,3 +73,46 @@ returns text security definer set search_path = public language sql stable as $$
 $$;
 revoke all on function tc_quantita_codice() from public, anon;
 grant execute on function tc_quantita_codice() to authenticated;
+
+-- ── Calzini nuovi del sito (2026-12-17) ──────────────────
+-- Un foglio con «negozio» riceve da solo i calzini nuovi: dopo ogni lettura del catalogo Shopify
+-- (shopify-sync, una volta al giorno) quelli attivi e pubblicati che mancano vanno in fondo.
+-- Non si toglie mai niente: un calzino levato dal sito resta nel foglio con le sue quantità.
+alter table fogli_quantita add column if not exists negozio text references shopify_stores(id);
+
+create or replace function _tc_quantita_nuovi(p_store text) returns int
+language plpgsql security definer set search_path = public as $$
+declare v_n int;
+begin
+  with nuovi as (
+    select f.id, count(*) n,
+           jsonb_agg(jsonb_build_object(
+             'h', p.handle,
+             'n', trim(regexp_replace(p.titolo, '^\s*calzin[io]\s*-\s*', '', 'i')),
+             'i', p.immagine || case when p.immagine like '%?%' then '&' else '?' end || 'width=240')
+             order by p.pubblicato_at, p.handle) g
+      from fogli_quantita f join shopify_prodotti p on p.store_id = f.negozio
+     where f.negozio = p_store and f.attivo
+       and p.stato = 'ACTIVE' and p.pubblicato_at <= now() and p.titolo ~* '^\s*calzin[io]\M'
+       and p.handle is not null and p.immagine is not null
+       and not exists (select 1 from jsonb_array_elements(f.grafiche) x where x->>'h' = p.handle)
+     group by f.id),
+  fatti as (update fogli_quantita f set grafiche = f.grafiche || n.g from nuovi n where n.id = f.id returning n.n)
+  select coalesce(sum(n), 0) into v_n from fatti;
+  return v_n;
+end; $$;
+
+create or replace function _tc_quantita_catalogo_letto() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _tc_quantita_nuovi(new.id);
+  return null;
+exception when others then
+  raise warning 'Fogli quantità, calzini nuovi: %', sqlerrm;   -- mai fermare la lettura degli ordini
+  return null;
+end; $$;
+drop trigger if exists shopify_stores_quantita on shopify_stores;
+create trigger shopify_stores_quantita after update of prodotti_letti_at on shopify_stores
+  for each row when (new.prodotti_letti_at is distinct from old.prodotti_letti_at) execute function _tc_quantita_catalogo_letto();
+
+revoke all on function _tc_quantita_nuovi(text), _tc_quantita_catalogo_letto() from public, anon, authenticated;
