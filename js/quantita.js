@@ -50,18 +50,55 @@ for(const[i,g]of G.entries()){
 }
 // Ricerca: tutte le parole scritte, senza badare ad accenti, maiuscole e apostrofi
 const semplice=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’`]/g,'');
+let trovati=null;   // codici riconosciuti dalla foto, dal più probabile; null = si vedono tutti
 function filtra(){
   const parole=semplice($('#cerca').value).split(/\s+/).filter(Boolean);let n=0;
-  for(const[c,nome]of schede){c.hidden=!parole.every(p=>nome.includes(p));if(!c.hidden)n++}
+  for(const[i,[c,nome]]of schede.entries()){
+    const posto=trovati?trovati.indexOf(G[i].h):0;
+    c.hidden=trovati?posto<0:!parole.every(p=>nome.includes(p));
+    c.style.order=trovati?posto:'';
+    if(!c.hidden)n++;
+  }
+  $('#foto').textContent=trovati?'Mostra tutti':'Foto';
   $('#nessuno').hidden=n>0||!schede.length;
 }
-$('#cerca').oninput=()=>{
-  filtra();
+function cima(){
   const y=$('main').getBoundingClientRect().top+scrollY-$('header').getBoundingClientRect().bottom;
   if(scrollY>y)scrollTo(0,Math.max(0,y));
+}
+$('#cerca').oninput=()=>{trovati=null;filtra();cima()};
+// Foto: la funzione calzino-foto la confronta con tutte le grafiche e risponde con i calzini più probabili
+$('#foto').onclick=()=>{
+  if(!trovati)return $('#scatto').click();
+  trovati=null;filtra();cima();
+};
+async function rimpicciolisci(file){
+  const url=URL.createObjectURL(file),im=new Image();
+  try{
+    im.src=url;await im.decode();
+    const k=Math.min(1,1280/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    return c.toDataURL('image/jpeg',.82).split(',')[1];
+  }finally{URL.revokeObjectURL(url)}
+}
+$('#scatto').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const b=$('#foto');b.disabled=true;b.textContent='Cerco…';
+  try{
+    let foto;try{foto=await rimpicciolisci(f)}catch(_){return avviso('Foto non leggibile, riprova.')}
+    const r=await fetch(API.replace('/rest/v1/rpc/','/functions/v1/calzino-foto'),{method:'POST',signal:AbortSignal.timeout(60000),
+      headers:{apikey:CHIAVE_API,'Content-Type':'application/json'},body:JSON.stringify({codice:CODICE,foto})});
+    const j=await r.json();
+    if(!j.ok)return avviso(j.error||'Riconoscimento non riuscito, riprova.');
+    const noti=j.trovati.filter(h=>per.has(h));
+    if(!noti.length)return avviso('Calzino non riconosciuto: inquadra la grafica da vicino e riprova.');
+    trovati=noti;$('#cerca').value='';$('#msg').hidden=true;
+  }catch(_){avviso('Riconoscimento non riuscito, riprova.')}
+  finally{b.disabled=false;filtra();if(trovati)cima()}
 };
 $('#cerca').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
-new ResizeObserver(()=>$('header').style.setProperty('--su',$('#cerca').offsetTop+'px')).observe($('header'));
+new ResizeObserver(()=>$('header').style.setProperty('--su',$('.ce').offsetTop+'px')).observe($('header'));
 function metti(h,k,v){
   const n=parseInt(v,10)||0;
   q[h]=q[h]||{};
@@ -127,7 +164,7 @@ function ricevi(dati){
   }
   salva();
 }
-function sblocca(){$('#svuota').disabled=$('#importa').disabled=false}
+function sblocca(){$('#svuota').disabled=$('#importa').disabled=$('#foto').disabled=false}
 async function avvia(){
   if(!CODICE)return chiuso();
   let r;
