@@ -331,14 +331,33 @@ async function fmTestiAPezzi(url, peso, saltaGrafiche) {
   return Promise.race([fmTestiPdf({ range, disableAutoFetch: true, disableStream: true }), guasto]);
 }
 
-// Gli ordini del PDF dei calzini sono quelli del suo DDT: { ordini, segnati, avviso } con le pagine da saltare
-async function fmControllaCalzini(percorso, url) {
-  const f = (FileMattino.giorni || []).flatMap(g => g.file).find(x => x.percorso === percorso);
-  if (!f?.ddt) return { ordini: null, segnati: null };
+// Ordini misti (Flash Sale e calzini da stampare) del PDF dei calzini: il loro DDT sta in «Ciucciami - DDT Flash Sale.pdf»,
+// che li elenca nelle Keywords («CSMisti CIC-9170 CIC-9175», mattino.py)
+async function fmOrdiniMisti(f, fileGiorno) {
+  const ddt = fileGiorno.find(x => x.nome.includes('DDT Flash Sale') && fmNegozioDi(x.nome) === fmNegozioDi(f.nome));
+  const [, da, a] = f.nome.match(/ - (\d+)(?:-(\d+))?/) || [];
+  if (!ddt || !da) return [];
+  const { data, error } = await fmBucket().download(ddt.percorso);
+  if (error) throw error;
+  const lavoro = (await DtfMisure._loadPdfJs()).getDocument({ data: new Uint8Array(await data.arrayBuffer()) });
   try {
-    const [annullati, ddt] = await Promise.all([fmLeggiAnnullati(), fmBucket().download(f.ddt.percorso)]);
-    if (ddt.error) throw ddt.error;
-    const ordini = [...new Set((await fmOrdiniDdt(await ddt.data.arrayBuffer())).filter(Boolean))];
+    const { info } = await (await lavoro.promise).getMetadata();
+    const [segno, ...numeri] = String(info?.Keywords || '').split(/\s+/);
+    return segno !== 'CSMisti' ? [] : numeri.filter(n => { const x = Number(n.replace(/\D/g, '')); return x >= Number(da) && x <= Number(a || da); });
+  } finally { lavoro.destroy(); }
+}
+
+// Gli ordini del PDF dei calzini sono quelli del suo DDT, più i misti della Flash Sale: { ordini, segnati, avviso } con le
+// pagine da saltare
+async function fmControllaCalzini(percorso, url) {
+  const fileGiorno = (FileMattino.giorni || []).map(g => g.file).find(l => l.some(x => x.percorso === percorso)) || [];
+  const f = fileGiorno.find(x => x.percorso === percorso);
+  if (!f) return { ordini: null, segnati: null };
+  try {
+    const [annullati, ddt, misti] = await Promise.all([fmLeggiAnnullati(), f.ddt && fmBucket().download(f.ddt.percorso), fmOrdiniMisti(f, fileGiorno)]);
+    if (ddt?.error) throw ddt.error;
+    if (!ddt && !misti.length) return { ordini: null, segnati: null };
+    const ordini = [...new Set([...(ddt ? await fmOrdiniDdt(await ddt.data.arrayBuffer()) : []), ...misti].filter(Boolean))];
     const tipi = fmAnnullatiDi(percorso, annullati);
     const segnati = ordini.filter(n => tipi.has(n));
     if (!segnati.length) return { ordini, segnati };
