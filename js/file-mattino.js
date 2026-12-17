@@ -11,7 +11,8 @@
  * stampa da qualsiasi Mac con la finestra di stampa del sistema (driver Epson). Dal 27/11 i PDF hanno una pagina
  * per pezzo, in ordine di arrivo, al massimo 20 pagine. Nei giorni prima le stampe identiche erano su una pagina
  * sola: le copie di ogni pagina arrivano dallo script del mattino in "<nome>.copie.json" e si leggono qui.
- * Ogni giorno è un box che si apre e si chiude (all'inizio è aperto solo il più recente) e conta i file già stampati sul totale.
+ * Ogni giorno è un box che si apre e si chiude (all'inizio sono tutti chiusi) e conta i file già stampati sul totale.
+ * Un giorno tutto stampato e vecchio di almeno 3 giorni ha il cestino: si elimina a mano (sql/file-mattino-elimina.sql).
  * Ogni DDT ha una casella: i DDT scelti di un giorno si stampano insieme in un PDF solo, in ordine di numerazione.
  */
 
@@ -221,7 +222,7 @@ function fmConta(file) {
   return { fatti: fatti(righe), tot: righe.length, ddtFatti: fatti(ddt), ddtTot: ddt.length };
 }
 
-const fmAperto = (giorno) => FileMattino.aperti[giorno] ?? giorno === FileMattino.giorni?.[0]?.giorno;
+const fmAperto = (giorno) => !!FileMattino.aperti[giorno];
 
 function fmApriGiorno(giorno) {
   FileMattino.aperti[giorno] = !fmAperto(giorno);
@@ -229,10 +230,38 @@ function fmApriGiorno(giorno) {
   document.querySelector(`#fm-${giorno} button`)?.focus({ preventScroll: true });
 }
 
+const fmGiorniFa = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv-SE'); };
+
 // "Oggi" o "Ieri" accanto alla data
-function fmQuandoGiorno(g) {
-  const iso = (indietro) => { const d = new Date(); d.setDate(d.getDate() - indietro); return d.toLocaleDateString('sv-SE'); };
-  return g === iso(0) ? 'Oggi' : g === iso(1) ? 'Ieri' : '';
+const fmQuandoGiorno = (g) => g === fmGiorniFa(0) ? 'Oggi' : g === fmGiorniFa(1) ? 'Ieri' : '';
+
+const fmTuttoFatto = (c) => c.tot > 0 && c.fatti === c.tot && c.ddtFatti === c.ddtTot;
+
+// Elimina i file di un giorno finito; il database ricontrolla da sé che sia tutto stampato e di almeno 3 giorni fa
+async function fmEliminaGiorno(giorno, btn) {
+  if (!(await uiConfirm(`Eliminare ${fmGiorno(giorno)}?\n\nI DDT e i file di stampa di questo giorno non si potranno più scaricare da qui.`,
+    { title: 'Elimina giorno', ok: 'Elimina', danger: true }))) return;
+  btn.disabled = true;
+  try {
+    const { file, sotto } = await fmElenca(giorno);
+    for (const s of sotto) file.push(...(await fmElenca(`${giorno}/${s}`)).file);
+    // Anteprime e copie per prime: se qualcosa si ferma a metà restano i file veri
+    const percorsi = file.map(f => f.percorso).sort((a, b) => /\.pdf$/.test(a) - /\.pdf$/.test(b));
+    for (let i = 0; i < percorsi.length; i += 100) {
+      const gruppo = percorsi.slice(i, i + 100);
+      const { data, error } = await fmBucket().remove(gruppo);
+      if (error) throw error;
+      if ((data || []).length < gruppo.length) throw new Error('non tutti i file sono stati eliminati');
+    }
+    const { error } = await supabaseClient.rpc('tc_file_mattino_giorno_tolto', { p_giorno: giorno });
+    if (error) throw error;
+    fmSceltiDi(giorno).forEach(p => FileMattino.scelti.delete(p));
+    delete FileMattino.aperti[giorno];
+    showToast('Giorno eliminato');
+  } catch (e) {
+    uiAlert(`Giorno non eliminato: ${e.message || e}`);
+  }
+  openFileMattinoPage();
 }
 
 // In cima i file di tutti i negozi (DDT ordini con problemi), sotto una scheda per negozio
@@ -248,12 +277,14 @@ function fmRenderGiorno(g) {
   const aperto = fmAperto(g.giorno);
   const tutti = fmConta([...g.file, ...g.gruppi.flatMap(s => s.file)]);
   const quando = fmQuandoGiorno(g.giorno);
+  const elimina = fmTuttoFatto(tutti) && g.giorno <= fmGiorniFa(3) ? `
+        <button type="button" class="btn-icon fm-elimina" onclick="fmEliminaGiorno('${g.giorno}', this)" aria-label="Elimina ${fmGiorno(g.giorno)}" title="Elimina giorno">${Icons.trash(18)}</button>` : '';
   const testa = `
-      <h2 id="fm-${g.giorno}"><button type="button" class="fm-testa" aria-expanded="${aperto}" onclick="fmApriGiorno('${g.giorno}')">
+      <div class="fm-testata"><h2 id="fm-${g.giorno}"><button type="button" class="fm-testa" aria-expanded="${aperto}" onclick="fmApriGiorno('${g.giorno}')">
         <i class="fm-freccia" aria-hidden="true">${Icons.chevronRight(18)}</i>
         <span class="fm-data">${fmGiorno(g.giorno)}${quando ? `<span class="fm-quando">${quando}</span>` : ''}</span>
-        <span class="fm-conta ${tutti.tot && tutti.fatti === tutti.tot && tutti.ddtFatti === tutti.ddtTot ? 'is-fatto' : ''}"><b>${tutti.fatti}/${tutti.tot}</b> stampati</span>
-      </button></h2>`;
+        <span class="fm-conta ${fmTuttoFatto(tutti) ? 'is-fatto' : ''}"><b>${tutti.fatti}/${tutti.tot}</b> stampati</span>
+      </button></h2>${elimina}</div>`;
   if (!aperto) return `<section class="fm-giorno" aria-labelledby="fm-${g.giorno}">${testa}</section>`;
   const box = (n) => {
     const c = fmConta([...n.file, ...n.gruppi.flatMap(s => s.file)]);
