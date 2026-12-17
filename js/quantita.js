@@ -22,9 +22,9 @@ async function chiama(f,dati,uscita){
   if(!r.ok)throw new Error('Errore '+r.status);
   return r.json();
 }
-const caselle={};
+const caselle={},schede=[];
 function disegna(){
-$('main').replaceChildren();
+$('main').replaceChildren();schede.length=0;
 for(const[i,g]of G.entries()){
   const c=document.createElement('div');c.className='c';
   const im=new Image();im.alt='';if(i>11)im.loading='lazy';im.src=g.i;
@@ -41,12 +41,27 @@ for(const[i,g]of G.entries()){
     x.oninput=()=>{const v=x.value.replace(/\D/g,'');if(v!==x.value)x.value=v;metti(g.h,k,v);segna(g.h,k);salva()};
     x.onfocus=()=>x.select();
     x.onblur=()=>{x.value=q[g.h]?.[k]||''};
-    x.onkeydown=e=>{if(e.key==='Enter'){const a=[...document.querySelectorAll('.t input')];a[a.indexOf(x)+1]?.focus()}};
+    x.onkeydown=e=>{if(e.key==='Enter'){const a=[...document.querySelectorAll('.c:not([hidden]) .t input')];a[a.indexOf(x)+1]?.focus()}};
     l.append(s,x);t.append(l);caselle[g.h][k]=x;
   }
   d.append(n,t);c.append(im,d);$('main').append(c);
+  schede.push([c,semplice(g.n)]);
 }
 }
+// Ricerca: tutte le parole scritte, senza badare ad accenti, maiuscole e apostrofi
+const semplice=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’`]/g,'');
+function filtra(){
+  const parole=semplice($('#cerca').value).split(/\s+/).filter(Boolean);let n=0;
+  for(const[c,nome]of schede){c.hidden=!parole.every(p=>nome.includes(p));if(!c.hidden)n++}
+  $('#nessuno').hidden=n>0||!schede.length;
+}
+$('#cerca').oninput=()=>{
+  filtra();
+  const y=$('main').getBoundingClientRect().top+scrollY-$('header').getBoundingClientRect().bottom;
+  if(scrollY>y)scrollTo(0,Math.max(0,y));
+};
+$('#cerca').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+new ResizeObserver(()=>$('header').style.setProperty('--su',$('#cerca').offsetTop+'px')).observe($('header'));
 function metti(h,k,v){
   const n=parseInt(v,10)||0;
   q[h]=q[h]||{};
@@ -119,9 +134,9 @@ async function avvia(){
   try{r=await chiama('tc_quantita_leggi',{})}
   catch(e){stato('Non riesco a caricare, riprovo…',true);setTimeout(avvia,4000);return}
   if(!r.ok)return chiuso();
-  G=r.grafiche;per=new Map(G.map(g=>[g.h,g]));perNome=new Map(G.map(g=>[norma(g.n),g]));
+  G=r.grafiche;per=new Map(G.map(g=>[g.h,g]));perNome=new Map([...G].reverse().map(g=>[norma(g.n),g]));
   $('#nome').textContent=document.title=r.nome;
-  disegna();attesa=unisci(leggi(ATTESA));ricevi(r.quantita);
+  disegna();filtra();attesa=unisci(leggi(ATTESA));ricevi(r.quantita);
   pronto=true;sblocca();stato('Salvato');manda();
 }
 async function aggiorna(){

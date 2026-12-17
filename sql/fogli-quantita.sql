@@ -66,7 +66,7 @@ end; $$;
 revoke all on function tc_quantita_leggi(text, boolean), tc_quantita_salva(text, jsonb) from public;
 grant execute on function tc_quantita_leggi(text, boolean), tc_quantita_salva(text, jsonb) to anon, authenticated;
 
--- Gestionale (Scorte → Top 60 calzini): il codice del foglio, solo a chi ha un account
+-- Gestionale (Scorte → Tutti i calzini): il codice del foglio, solo a chi ha un account
 create or replace function tc_quantita_codice()
 returns text security definer set search_path = public language sql stable as $$
   select codice from fogli_quantita where attivo and app_is_staff() order by creato_at limit 1;
