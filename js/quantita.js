@@ -7,7 +7,7 @@ const API='https://gdtlpyowpbwetnovxget.supabase.co/rest/v1/rpc/';
 const CHIAVE_API='sb_publishable_bKoXOKF4Pe6yLe1dDHEsRA_U4HUnfTW';   // pubblica, come in supabase-config.js
 const CODICE=location.hash.slice(1).trim();
 let G=[];
-const T=['S','M','L','XL'];
+const T=['XS','S','M','L','XL'];
 const $=s=>document.querySelector(s);
 let per=new Map(),perNome=new Map();
 const leggi=k=>{try{return JSON.parse(localStorage.getItem(k))||{}}catch(e){return{}}};
@@ -70,7 +70,7 @@ function metti(h,k,v){
   caselle[h][k].parentNode.classList.toggle('on',n>0);
 }
 function salva(){
-  const s={S:0,M:0,L:0,XL:0};
+  const s=Object.fromEntries(T.map(k=>[k,0]));
   for(const g of G)for(const k of T)s[k]+=q[g.h]?.[k]||0;
   const tot=T.reduce((a,k)=>a+s[k],0),b=document.createElement('b');
   b.textContent='Totale '+tot.toLocaleString('it-IT');
@@ -202,7 +202,7 @@ const norma=s=>(s||'').toLowerCase().replace(/[’`]/g,"'").replace(/^calzin[io]
 function importa(testo){
   const righe=leggiCsv(testo),testa=(righe.shift()||[]).map(norma);
   const iC=testa.indexOf('codice'),iN=testa.indexOf('grafica'),col=T.map(k=>testa.indexOf(k.toLowerCase()));
-  if((iC<0&&iN<0)||col.every(i=>i<0)){avviso('File non importato: servono la colonna Codice o Grafica e le colonne S, M, L, XL.');return}
+  if((iC<0&&iN<0)||col.every(i=>i<0)){avviso('File non importato: servono la colonna Codice o Grafica e le colonne XS, S, M, L, XL.');return}
   const prima=copia(),nuovo=copia(),ignote=[];let ok=0,errati=0;
   for(const r of righe){
     const g=per.get((r[iC]||'').trim())||perNome.get(norma(r[iN]));

@@ -1,5 +1,5 @@
 -- ════════════════════════════════════════════════════════
--- Fogli quantità: elenco di grafiche con le quantità per taglia (S, M, L, XL),
+-- Fogli quantità: elenco di grafiche con le quantità per taglia (XS, S, M, L, XL),
 -- da compilare anche da chi non ha un account, con un link personale:
 --   https://cs.pngs.it/quantita#<codice>
 --
@@ -53,7 +53,7 @@ begin
     select m.key as h, t.key as taglia, t.value as v
       from jsonb_each(p_modifiche) m
       cross join lateral jsonb_each(case when jsonb_typeof(m.value) = 'object' then m.value else '{}'::jsonb end) t
-     where t.key in ('S', 'M', 'L', 'XL')
+     where t.key in ('XS', 'S', 'M', 'L', 'XL')
        and t.value::text ~ '^[0-9]{1,5}$'
        and exists (select 1 from jsonb_array_elements(f.grafiche) g where g->>'h' = m.key)
   loop
