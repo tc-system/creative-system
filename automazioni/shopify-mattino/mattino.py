@@ -563,6 +563,35 @@ def righe_articolo(l):
     return righe, {a['key'] for a in nomi + dove}
 
 
+BOLLINO_FLASH = (126, 25)   # larghezza e altezza
+
+
+def disegna_flash_sale(c, x, y):
+    """Bollino FLASH SALE con la saetta (richiesta utente 2026-12-17); x, y = angolo in basso a sinistra."""
+    largo, alto = BOLLINO_FLASH
+    c.saveState()
+    c.setFillColorRGB(1, 0.15, 0.08)
+    c.roundRect(x, y, largo, alto, 4, stroke=0, fill=1)
+    c.setFillColorRGB(1, 0.78, 0)
+    saetta = c.beginPath()
+    punti = [(8, 22.5), (19, 23), (16, 14.5), (21.5, 14.5), (9.5, 2), (12.5, 10.5), (6.5, 10.5)]
+    saetta.moveTo(x + punti[0][0], y + punti[0][1])
+    for a, b in punti[1:]:
+        saetta.lineTo(x + a, y + b)
+    saetta.close()
+    c.drawPath(saetta, stroke=0, fill=1)
+    c.setFillColorRGB(1, 1, 1)
+    c.setFont('Helvetica-BoldOblique', 14.5)
+    c.drawString(x + 25, y + 7.4, 'FLASH SALE')
+    c.restoreState()
+
+
+def ordine_flash_sale(o):
+    """None se non ha prodotti Flash Sale, 0 se ha solo quelli, 1 se ne ha anche altri (evasione standard)."""
+    flash = [libreria_calzini.e_flash_sale(l) for l in righe_ddt(o)]
+    return (0 if all(flash) else 1) if any(flash) else None
+
+
 def disegna_riga(c, x, y, pezzi, sfondo):
     if sfondo:
         c.setFillColorRGB(*sfondo)
@@ -678,7 +707,8 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
                     testi.append(semplice(f"{a['key']}: da vedere sull'ordine"))
             else:
                 testi += [semplice(x) for x in simpleSplit(f"{a['key']}: {a['value']}", 'Noto', CORPO, 300)]
-        alto = max(len(testi) * 14, 36, 64 if loghi else 0)
+        flash = libreria_calzini.e_flash_sale(l)
+        alto = max(len(testi) * 14 + (BOLLINO_FLASH[1] + 6 if flash else 0), 36, 64 if loghi else 0)
         if y - alto < 60:
             c.showPage()
             testata()
@@ -691,6 +721,8 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         c.setFont('Noto', CORPO)
         for i, (pezzi, sfondo) in enumerate(testi):
             disegna_riga(c, 139, y - 11 - i * 14, pezzi, sfondo)
+        if flash:
+            disegna_flash_sale(c, 139, y - len(testi) * 14 - BOLLINO_FLASH[1] - 3)
         da_fare, totale = l['unfulfilledQuantity'], l['quantity']
         q_dx = 513
         if ordinati:
@@ -1588,6 +1620,8 @@ def giro(args, applica, reg):
     # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con qualcosa da guardare (Calzini - Custom, non pagati,
     # file mancanti, da modificare) stanno tutti in un unico "DDT ordini con problemi.pdf", col riepilogo in prima pagina.
     # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini.pdf"
+    # Ogni ordine con prodotti Flash Sale sta a parte in "Ciucciami - DDT Flash Sale.pdf" (richiesta utente 2026-12-17): prima
+    # quelli di sola Flash Sale, poi i misti, che hanno anche pagine nei PDF di stampa e sono elencati nelle Keywords (js/file-mattino.js)
     cache = {}
     def file_mancanti(i, o):
         inizio = (f"{o['name']},", f"{o['name']}:")
@@ -1602,11 +1636,13 @@ def giro(args, applica, reg):
             return 1
         return 2 if file_mancanti(i, o) else 3
 
-    def scrivi_ddt(nome, voci, riepilogo=False):
+    def scrivi_ddt(nome, voci, riepilogo=False, parole=None):
         """voci = [(negozio, shop, ordine)]. Torna le pagine scritte."""
         finale = nome_libero(cartella, nome)
         tmp = finale.with_suffix('.part')
         c = canvas.Canvas(str(tmp), pagesize=A4)
+        if parole:
+            c.setKeywords(parole)
         if riepilogo:
             disegna_riepilogo(c, oggi, generale, blocchi)
         for n, shop, o in voci:
@@ -1627,6 +1663,13 @@ def giro(args, applica, reg):
         da_guardare = [o for o in tutti if precedenza(i, o) < 3]
         con_problemi += [(precedenza(i, o), k, o['createdAt'], n, shop, o) for o in da_guardare]
         resto = {o['name']: o for o in tutti if o not in da_guardare}
+        flash = sorted([o for o in resto.values() if ordine_flash_sale(o) is not None], key=lambda o: (ordine_flash_sale(o), o['createdAt']))
+        if flash:
+            misti = [resto.pop(o['name'])['name'] for o in flash if ordine_flash_sale(o) == 1]
+            for o in flash:
+                resto.pop(o['name'], None)
+            pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT Flash Sale.pdf", [(n, shop, o) for o in flash],
+                                     parole=' '.join(['CSMisti'] + misti))
         for finale, _, nomi_gruppo in pdf_stampa.get(i, []):
             voci = [(n, shop, resto.pop(x)) for x in nomi_gruppo if x in resto]   # un ordine diviso in due PDF: DDT nel primo
             if voci:
