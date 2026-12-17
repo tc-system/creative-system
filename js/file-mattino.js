@@ -14,9 +14,12 @@
  * Ogni giorno è un box che si apre e si chiude (all'inizio sono tutti chiusi) e conta i file già stampati sul totale.
  * Un giorno tutto stampato e vecchio di almeno 3 giorni ha il cestino: si elimina a mano (sql/file-mattino-elimina.sql).
  * Ogni DDT ha una casella: i DDT scelti di un giorno si stampano insieme in un PDF solo, in ordine di numerazione.
+ * Ordini annullati o rimborsati dopo il giro delle 5 (sql/annullati-stampati.sql): il DDT esce col segno ANNULLATO e
+ * senza codice a barre; per i calzini si dice quali pagine non stampare. Se il foglio era già stampato l'ordine sta
+ * nel riquadro in cima finché non si preme "Tolto".
  */
 
-const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {}, aperti: {}, scelti: new Set() };
+const FileMattino = { giorni: null, errore: null, carica: null, stampe: {}, negozio: {}, aperti: {}, scelti: new Set(), annullati: [] };
 // Una scheda per negozio, in quest'ordine; il negozio si riconosce dall'inizio del nome del file o della cartella
 const FM_NEGOZI = [['ciucciami', 'Ciucciami il Calzino', 'Ciucciami'], ['bienjugado', 'Bienjugado'], ['boxfactorylab', 'Box Factory Lab'], ['asteroidi', 'Asteroidi']];
 const fmNegozioDi = (nome) => (FM_NEGOZI.find(([, n, inizio]) => nome.startsWith(inizio || n)) || [null])[0];
@@ -62,12 +65,15 @@ async function fmElenca(cartella) {
 }
 
 async function fmCarica() {
-  const [{ data, error }, stampe] = await Promise.all([
+  const [{ data, error }, stampe, annullati] = await Promise.all([
     fmBucket().list('', { limit: 1000 }),
     supabaseClient.from('file_mattino_stampe').select('*'),
+    supabaseClient.from('annullati_stampati').select('*').is('tolto_at', null).order('created_at', { ascending: false }),
   ]);
   if (error) throw error;
   if (stampe.error) throw stampe.error;
+  if (annullati.error) throw annullati.error;
+  FileMattino.annullati = annullati.data || [];
   FileMattino.stampe = Object.fromEntries((stampe.data || []).map(x => [x.percorso, x]));
   const nomi = (data || []).filter(x => !x.id && /^\d{4}-\d{2}-\d{2}$/.test(x.name)).map(x => x.name).sort().reverse();
   return Promise.all(nomi.map(async g => {
@@ -176,8 +182,9 @@ async function fmConferma(percorso, stampa) {
     { title: 'Attenzione', ok: 'Sì', cancel: 'No' });
 }
 
-async function fmSegna(percorso) {
-  const { data, error } = await supabaseClient.rpc('tc_file_mattino_stampato', { p_percorso: percorso });
+// ordini = numeri degli ordini nel foglio, segnati = quelli annullati usciti col segno (null se non si sono potuti leggere)
+async function fmSegna(percorso, ordini = null, segnati = null) {
+  const { data, error } = await supabaseClient.rpc('tc_file_mattino_stampato', { p_percorso: percorso, p_ordini: ordini, p_segnati: segnati });
   if (error) throw error;
   FileMattino.stampe[percorso] = data;
   renderFileMattino();
@@ -185,18 +192,197 @@ async function fmSegna(percorso) {
 
 // Il PDF si apre in una scheda nuova (aperta subito, se no il browser la blocca) e si stampa da lì
 async function fmApri(btn) {
-  const w = window.open('', '_blank');
+  const percorso = btn.dataset.percorso;
+  let w = window.open('', '_blank');
   try {
-    const { data, error } = await fmBucket().createSignedUrl(btn.dataset.percorso, 3600);
+    const { data, error } = await fmBucket().createSignedUrl(percorso, 3600);
     if (error) throw error;
+    const c = await fmControllaCalzini(percorso, data.signedUrl);
+    if (c.avviso) {
+      w?.close();
+      if (!(await uiConfirm(c.avviso, { title: 'Ordini annullati', ok: 'Apri il PDF', cancel: 'Chiudi' }))) return;
+      w = window.open('', '_blank');
+    }
     if (w) { w.opener = null; w.location.href = data.signedUrl; }
     else window.location.assign(data.signedUrl);
     // Aperto per stamparlo: conta come stampa (la prima diventa un task fatto da chi stampa)
-    fmSegna(btn.dataset.percorso).catch(e => console.warn('Stampa non segnata', e));
+    fmSegna(percorso, c.ordini, c.segnati).catch(e => console.warn('Stampa non segnata', e));
   } catch (e) {
     w?.close();
     uiAlert(`Il PDF non si apre: ${e.message || e}`);
   }
+}
+
+// ── Ordini annullati o rimborsati dopo il giro del mattino ──
+const FM_STORE = { ciucciami: 'ciucciamilcalzino', bienjugado: 'bienjugado', boxfactorylab: 'boxfactorylab', asteroidi: 'asteroidi' };
+const fmNome = (percorso) => percorso.split('/').pop();
+const fmElencoTesto = (l) => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`;
+
+// Chiesti a ogni stampa, così vale anche un annullo di pochi minuti fa: [{ numero, store_id, tipo }]
+async function fmLeggiAnnullati() {
+  const { data, error } = await supabaseClient.rpc('tc_ordini_annullati');
+  if (error) throw error;
+  return data || [];
+}
+
+// numero → 'annullato' | 'rimborsato', solo del negozio del file («DDT ordini con problemi» li ha tutti)
+function fmAnnullatiDi(percorso, annullati) {
+  const store = FM_STORE[fmNegozioDi(fmNome(percorso))];
+  return new Map(annullati.filter(a => !store || a.store_id === store).map(a => [a.numero, a.tipo]));
+}
+
+// I testi di ogni pagina di un PDF. sorgente: quella di pdf.js ({ data } o { range })
+async function fmTestiPdf(sorgente) {
+  const lib = await DtfMisure._loadPdfJs();
+  const lavoro = lib.getDocument(sorgente);
+  try {
+    const doc = await lavoro.promise;
+    const pagine = [];
+    for (let i = 1; i <= doc.numPages; i++) pagine.push((await (await doc.getPage(i)).getTextContent()).items.map(x => x.str.trim()).filter(Boolean));
+    return pagine;
+  } finally { lavoro.destroy(); }
+}
+
+// L'ordine di ogni pagina di un DDT ("Ordine CIC-9137" in alto a destra); null per il riepilogo
+async function fmOrdiniDdt(byte) {
+  const pagine = await fmTestiPdf({ data: new Uint8Array(byte.slice(0)) });   // copia: pdf.js si prende il buffer
+  return pagine.map(testi => testi.map(t => t.match(/^Ordine (\S+)$/)?.[1]).find(Boolean) || null);
+}
+
+// Il DDT con gli ordini annullati segnati: { byte, ordini, segnati }
+async function fmSegnaDdt(percorso, byte, annullati) {
+  const pagine = await fmOrdiniDdt(byte);
+  const ordini = [...new Set(pagine.filter(Boolean))];
+  const tipi = fmAnnullatiDi(percorso, annullati);
+  const segnati = ordini.filter(n => tipi.has(n));
+  if (!segnati.length) return { byte, ordini, segnati };
+  const { PDFDocument, StandardFonts, rgb, degrees } = await fmCaricaPdfLib();
+  const pdf = await PDFDocument.load(byte);
+  const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const rosso = rgb(.8, .1, .1), bianco = rgb(1, 1, 1);
+  pagine.forEach((n, i) => {
+    if (!tipi.has(n)) return;
+    const pg = pdf.getPage(i), { width: W, height: H } = pg.getSize();
+    const testo = tipi.get(n).toUpperCase();
+    // Di traverso su tutta la pagina
+    const corpo = 84, a = Math.PI / 4, largo = font.widthOfTextAtSize(testo, corpo);
+    pg.drawText(testo, { x: W / 2 - largo / 2 * Math.cos(a) + corpo * .35 * Math.sin(a), y: H / 2 - largo / 2 * Math.sin(a) - corpo * .35 * Math.cos(a),
+      size: corpo, font, color: rosso, opacity: .45, rotate: degrees(45) });
+    // Sopra il codice a barre: sparandolo uscirebbe l'etichetta GLS
+    pg.drawRectangle({ x: 340, y: H - 101, width: 182, height: 24, color: rosso });
+    const sopra = 'NON SPEDIRE';
+    pg.drawText(sopra, { x: 340 + (182 - font.widthOfTextAtSize(sopra, 14)) / 2, y: H - 94, size: 14, font, color: bianco });
+  });
+  return { byte: await pdf.save(), ordini, segnati };
+}
+
+// Scarica i DDT e ci segna gli annullati: [{ percorso, byte, ordini, segnati }], o null se si rinuncia a stampare
+async function fmPreparaDdt(percorsi) {
+  const file = await Promise.all(percorsi.map(async p => {
+    const { data, error } = await fmBucket().download(p);
+    if (error) throw new Error(`${fmNome(p)}: ${error.message || error}`);
+    return { percorso: p, byte: await data.arrayBuffer(), ordini: null, segnati: null };
+  }));
+  try {
+    const annullati = await fmLeggiAnnullati();
+    return await Promise.all(file.map(async f => ({ percorso: f.percorso, ...await fmSegnaDdt(f.percorso, f.byte, annullati) })));
+  } catch (e) {
+    const ok = await uiConfirm(`Non riesco a controllare se ci sono ordini annullati (${e.message || e}). Stampare lo stesso, senza il controllo?`,
+      { title: 'Attenzione', ok: 'Stampa', cancel: 'No' });
+    return ok ? file : null;
+  }
+}
+
+function fmAvvisaSegnati(file) {
+  const n = [...new Set(file.flatMap(f => f.segnati || []))];
+  if (n.length) showToast(`${n.length === 1 ? 'Segnato come annullato' : 'Segnati come annullati'}: ${fmElencoTesto(n)}`);
+}
+
+// I PDF dei calzini pesano anche 200 MB: si leggono a pezzi, senza le grafiche. Per il testo pdf.js chiede anche quelle ma
+// non le guarda: dei pezzi lunghi si scaricano solo l'inizio e la fine. Se una pagina resta senza numero si rilegge tutto
+async function fmTestiCalzini(url, peso) {
+  const numerate = (pagine) => pagine.every(t => t.some(x => /^\d+$/.test(x)));
+  const veloce = await fmTestiAPezzi(url, peso, true).catch(() => null);
+  return veloce && numerate(veloce) ? veloce : fmTestiAPezzi(url, peso, false);
+}
+
+async function fmTestiAPezzi(url, peso, saltaGrafiche) {
+  const lib = await DtfMisure._loadPdfJs();
+  const range = new lib.PDFDataRangeTransport(peso, null);
+  const PEZZO = 65536;
+  const leggi = async (da, a) => {
+    const r = await fetch(url, { headers: { Range: `bytes=${da}-${a - 1}` } });
+    if (r.status !== 206) { r.body?.cancel(); throw new Error(`lettura a pezzi non riuscita (${r.status})`); }
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  let ko;
+  const guasto = new Promise((_, no) => { ko = no; });
+  range.requestDataRange = async (da, a) => {
+    try {
+      let byte;
+      if (saltaGrafiche && a - da > 4 * PEZZO) {
+        const [inizio, fine] = await Promise.all([leggi(da, da + PEZZO), leggi(a - PEZZO, a)]);
+        byte = new Uint8Array(a - da);
+        byte.set(inizio); byte.set(fine, a - da - PEZZO);
+      } else byte = await leggi(da, a);
+      range.onDataRange(da, byte);
+    } catch (e) { ko(e); }
+  };
+  return Promise.race([fmTestiPdf({ range, disableAutoFetch: true, disableStream: true }), guasto]);
+}
+
+// Gli ordini del PDF dei calzini sono quelli del suo DDT: { ordini, segnati, avviso } con le pagine da saltare
+async function fmControllaCalzini(percorso, url) {
+  const f = (FileMattino.giorni || []).flatMap(g => g.file).find(x => x.percorso === percorso);
+  if (!f?.ddt) return { ordini: null, segnati: null };
+  try {
+    const [annullati, ddt] = await Promise.all([fmLeggiAnnullati(), fmBucket().download(f.ddt.percorso)]);
+    if (ddt.error) throw ddt.error;
+    const ordini = [...new Set((await fmOrdiniDdt(await ddt.data.arrayBuffer())).filter(Boolean))];
+    const tipi = fmAnnullatiDi(percorso, annullati);
+    const segnati = ordini.filter(n => tipi.has(n));
+    if (!segnati.length) return { ordini, segnati };
+    const testi = await fmTestiCalzini(url, f.peso).catch(e => { console.warn('Pagine non lette', e); return []; });
+    const cifre = new Set(segnati.map(n => n.replace(/\D/g, '')));
+    const righe = segnati.map(n => {
+      const mio = n.replace(/\D/g, '');
+      const sue = testi.map((t, i) => ({ n: i + 1, t: t.filter(x => /^\d+$/.test(x)) })).filter(x => x.t.includes(mio));
+      // Due calzini corti nella stessa pagina: se l'altro è di un ordine buono la pagina si stampa
+      const via = sue.filter(x => x.t.every(y => cifre.has(y))).map(x => x.n), meta = sue.filter(x => x.t.some(y => !cifre.has(y))).map(x => x.n);
+      const pagine = (l) => `${l.length === 1 ? 'la pagina' : 'le pagine'} ${fmElencoTesto(l)}`;
+      return `${n} ${tipi.get(n)}: ` + ([via.length ? `non stampare ${pagine(via)}` : '',
+        meta.length ? `stampa ${pagine(meta)} ma scarta il suo calzino, l'altro è di un ordine buono` : ''].filter(Boolean).join('; ') || 'non stampare i suoi calzini');
+    });
+    return { ordini, segnati, avviso: `${righe.join('.\n')}.` };
+  } catch (e) {
+    console.warn('Annullati non controllati', e);
+    showToast('Non ho potuto controllare se ci sono ordini annullati', 'error');
+    return { ordini: null, segnati: null };
+  }
+}
+
+// In cima: annullati quando il foglio era già stampato, finché qualcuno non li toglie dalla lavorazione
+function fmRenderAnnullati() {
+  const l = FileMattino.annullati;
+  if (!l.length) return '';
+  const foglio = (x) => `${fmNome(x.percorso).replace(/\.pdf$/, '')}, ${fmDaStampare(fmNome(x.percorso)) ? 'stampato' : 'aperto'} ${fmQuando(x.at)}${x.da ? ` da ${x.da}` : ''}`;
+  return `
+    <section class="fm-giorno is-aperto fm-annullati" aria-labelledby="fm-annullati-titolo">
+      <h2 id="fm-annullati-titolo">Annullati dopo la stampa: da togliere dalla lavorazione</h2>
+      <ul class="fm-lista">${l.map(a => `
+        <li class="fm-file">
+          <span class="fm-file-nome">${escapeHtml(a.numero)} ${escapeHtml(a.tipo)}${(a.fogli || []).map(x => `<span class="fm-foglio">${escapeHtml(foglio(x))}</span>`).join('')}</span>
+          <span class="fm-azioni"><button type="button" class="btn btn-primary fm-scarica" onclick="fmTolto('${a.ordine_id}', this)" aria-label="Ordine ${escapeHtml(a.numero)} tolto dalla lavorazione">Tolto</button></span>
+        </li>`).join('')}</ul>
+    </section>`;
+}
+
+async function fmTolto(id, btn) {
+  btn.disabled = true;
+  const { error } = await supabaseClient.rpc('tc_annullato_tolto', { p_ordine: id });
+  if (error) { btn.disabled = false; uiAlert(`Non segnato: ${error.message}`); return; }
+  FileMattino.annullati = FileMattino.annullati.filter(a => a.ordine_id !== id);
+  renderFileMattino();
 }
 
 function renderFileMattino() {
@@ -208,10 +394,10 @@ function renderFileMattino() {
   }
   const giorni = FileMattino.giorni || [];
   if (!giorni.length) {
-    root.innerHTML = `<div class="glass-card empty-state"><h2>Nessun file</h2><p>I file compaiono qui dopo il giro del mattino.</p></div>`;
+    root.innerHTML = `${fmRenderAnnullati()}<div class="glass-card empty-state"><h2>Nessun file</h2><p>I file compaiono qui dopo il giro del mattino.</p></div>`;
     return;
   }
-  root.innerHTML = `<div class="fm-giorni">${giorni.map(fmRenderGiorno).join('')}</div>`;
+  root.innerHTML = `<div class="fm-giorni">${fmRenderAnnullati()}${giorni.map(fmRenderGiorno).join('')}</div>`;
 }
 
 // Quante righe sono già stampate o scaricate, sul totale; i DDT col loro bottone si contano a parte, le anteprime no
@@ -316,13 +502,15 @@ async function fmScarica(btn) {
   try {
     const { data, error } = await fmBucket().createSignedUrl(percorso, 3600, { download: percorso.split('/').pop() });
     if (error) throw error;
+    const c = fmCalzini({ percorso, nome: fmNome(percorso) }) ? await fmControllaCalzini(percorso, data.signedUrl) : {};
+    if (c.avviso && !(await uiConfirm(c.avviso, { title: 'Ordini annullati', ok: 'Scarica', cancel: 'Chiudi' }))) { btn.disabled = false; return; }
     const a = document.createElement('a');
     a.href = data.signedUrl;
     a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    await fmSegna(percorso);
+    await fmSegna(percorso, c.ordini, c.segnati);
   } catch (e) {
     uiAlert(`Download non riuscito: ${e.message || e}`);
     btn.disabled = false;
@@ -361,10 +549,11 @@ async function fmStampa(btn) {
   if (!(await fmConferma(percorso, true))) return;
   btn.disabled = true;
   try {
-    const { data, error } = await fmBucket().download(percorso);
-    if (error) throw error;
-    fmStampaBlob(new Blob([data], { type: 'application/pdf' }));
-    await fmSegna(percorso);
+    const file = await fmPreparaDdt([percorso]);
+    if (!file) { btn.disabled = false; return; }
+    fmStampaBlob(new Blob([file[0].byte], { type: 'application/pdf' }));
+    fmAvvisaSegnati(file);
+    await fmSegna(percorso, file[0].ordini, file[0].segnati);
   } catch (e) {
     uiAlert(`Stampa non riuscita: ${e.message || e}`);
     btn.disabled = false;
@@ -448,19 +637,17 @@ async function fmStampaScelti(giorno, btn) {
   }
   btn.disabled = true;
   try {
-    const [PDFLib, file] = await Promise.all([fmCaricaPdfLib(), Promise.all(percorsi.map(async p => {
-      const { data, error } = await fmBucket().download(p);
-      if (error) throw new Error(`${p.split('/').pop()}: ${error.message || error}`);
-      return data.arrayBuffer();
-    }))]);
+    const [PDFLib, file] = await Promise.all([fmCaricaPdfLib(), fmPreparaDdt(percorsi)]);
+    if (!file) { btn.disabled = false; return; }
     const unito = await PDFLib.PDFDocument.create();
-    for (const byte of file) {
+    for (const { byte } of file) {
       const pdf = await PDFLib.PDFDocument.load(byte);
       (await unito.copyPages(pdf, pdf.getPageIndices())).forEach(pg => unito.addPage(pg));
     }
     fmStampaBlob(new Blob([await unito.save()], { type: 'application/pdf' }));
-    for (const p of percorsi) {
-      const { data, error } = await supabaseClient.rpc('tc_file_mattino_stampato', { p_percorso: p });
+    fmAvvisaSegnati(file);
+    for (const { percorso: p, ordini, segnati } of file) {
+      const { data, error } = await supabaseClient.rpc('tc_file_mattino_stampato', { p_percorso: p, p_ordini: ordini, p_segnati: segnati });
       if (error) console.warn('Stampa non segnata', p, error); else FileMattino.stampe[p] = data;
     }
     percorsi.forEach(p => FileMattino.scelti.delete(p));
