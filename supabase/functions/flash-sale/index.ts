@@ -48,14 +48,14 @@ async function categoria(gql: Gql, handle: string, input: Row): Promise<string> 
   return controlla(d.collectionCreate, `Categoria ${handle}`).collection.id;
 }
 
-const regole = (conditions: Row[]) => [{ source: { inclusion: { matchType: 'ALL', conditions } } }];
+const regole = (title: string, conditions: Row[]) => [{ source: { title, inclusion: { matchType: 'ALL', conditions } } }];
 
 // ── Sconti ──
 
 async function sconti(db: SupabaseClient, store: Store, gql: Gql) {
   const tutto = await categoria(gql, 'tutto-tranne-flash-sale', {
     title: 'Tutto tranne Flash Sale (per gli sconti)',
-    sources: regole([
+    sources: regole('Tutto tranne Flash Sale', [
       { productType: { relation: 'NOT_EQUALS', values: [TIPO], matchType: 'ALL' } },
       { productTitle: { relation: 'DOES_NOT_CONTAIN', values: ['Gift Card', 'GiftCard'], matchType: 'ALL' } },
     ]),
@@ -217,7 +217,7 @@ async function giro(db: SupabaseClient, store: Store, n: Row, max: number) {
   let creati = 0;
   if (nuovi.length) {
     const vetrina = await categoria(gql, 'flash-sale', { title: 'Flash Sale', sortOrder: 'BEST_SELLING',
-      sources: regole([{ productType: { relation: 'EQUALS', values: [TIPO], matchType: 'ANY' } }]) });
+      sources: regole('Flash Sale', [{ productType: { relation: 'EQUALS', values: [TIPO], matchType: 'ANY' } }]) });
     for (const h of nuovi) {
       if (Date.now() > scadenza || creati >= max) break;
       try { await crea(db, store, gql, sede, Number(n.prezzo), vetrina, h, foglio!.quantita[h]); creati++; }
