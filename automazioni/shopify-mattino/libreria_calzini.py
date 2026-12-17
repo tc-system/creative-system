@@ -74,8 +74,15 @@ NOMI_NAS = {
 }
 
 
+def e_flash_sale(l):
+    """Calzino della Flash Sale di Ciucciami (funzione flash-sale): è già stampato, mai nei file di stampa."""
+    return (l.get('title') or '').startswith('Flash Sale - ')
+
+
 def e_calzino(negozio, l):
     titolo = l.get('title') or ''
+    if e_flash_sale(l):
+        return False
     if re.search(r'calz|sock', titolo, re.I):
         return True
     return negozio == 'ciucciamilcalzino' and not NON_CALZINI_CIUCCIAMI.search(titolo)
