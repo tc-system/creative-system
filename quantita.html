@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#e9f4fb">
 <title>Quantità</title>
-<link rel="stylesheet" href="/css/quantita.css?v=4">
+<link rel="stylesheet" href="/css/quantita.css?v=5">
 </head>
 <body>
 <header>
@@ -30,6 +30,12 @@
 <main></main>
 <p id="nessuno" class="vuoto" role="status" hidden>Nessun calzino trovato</p>
 <div id="msg" role="status" hidden><span></span><button>Annulla</button></div>
-<script src="/js/quantita.js?v=4"></script>
+<dialog id="conferma" aria-labelledby="quante">
+  <form method="dialog">
+    <p id="quante"></p>
+    <div class="az"><button value="no" autofocus>Annulla</button><button value="si" class="r">Svuota tutto</button></div>
+  </form>
+</dialog>
+<script src="/js/quantita.js?v=5"></script>
 </body>
 </html>

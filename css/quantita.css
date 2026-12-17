@@ -34,6 +34,11 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:
 #msg{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:18px;padding:12px 14px 12px 20px;display:flex;gap:14px;align-items:center;width:max-content;max-width:calc(100vw - 32px);z-index:3}
 #msg[hidden]{display:none}
 #msg button{padding:6px 14px;flex:none}
+dialog{border:0;border-radius:22px;padding:24px;width:min(400px,calc(100vw - 32px));background:#fff;color:var(--ink);box-shadow:0 20px 60px rgba(20,60,85,.28)}
+dialog::backdrop{background:rgba(20,35,46,.45)}
+dialog p{margin:0 0 20px;font-size:18px;font-weight:600;text-align:center}
+dialog .az button{flex:1}dialog .az button[value=no]{background:var(--bg)}
+button.r,button.r:hover{background:#a3261b;color:#fff}
 @media(max-width:600px){
 header{top:calc(8px - var(--su,0px));padding:14px 12px 12px;gap:8px}h1{flex-basis:100%;font-size:19px}#tot{flex-basis:100%}
 .az{width:100%;gap:6px}.az button{flex:1 1 auto;padding:9px 10px;white-space:nowrap}
