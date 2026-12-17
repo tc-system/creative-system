@@ -14,7 +14,8 @@ const leggi=k=>{try{return JSON.parse(localStorage.getItem(k))||{}}catch(e){retu
 const scrivi=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 // q = quantità a schermo; attesa = modifiche non ancora salvate; invio = quelle in viaggio
 const ATTESA='quantita-attesa-'+CODICE.slice(0,12);
-let q={},attesa={},invio=null,pronto=false,tSalva,prove=0,salvataggi=0;
+// srv = ultime quantità lette dal database; basi = quant'era nel database la casella quando è stata cambiata qui
+let q={},srv={},basi={},attesa={},invio=null,pronto=false,tSalva,prove=0,salvataggi=0;
 
 async function chiama(f,dati,uscita){
   const r=await fetch(API+f,{method:'POST',keepalive:!!uscita,signal:AbortSignal.timeout(15000),
@@ -123,10 +124,28 @@ function mostra(nuovo){
 }
 function stato(t,ko){$('#stato').textContent=t;$('#stato').classList.toggle('ko',!!ko)}
 function segna(h,k){
+  (basi[h]=basi[h]||{})[k]??=Number(srv[h]?.[k])||0;
   (attesa[h]=attesa[h]||{})[k]=q[h]?.[k]||0;
-  scrivi(ATTESA,unisci(invio,attesa));
+  tieni();
   if(pronto)stato('Salvo…');
   clearTimeout(tSalva);tSalva=setTimeout(()=>manda(),600);
+}
+// Le modifiche non ancora salvate restano nel browser come [valore, quant'era prima nel database].
+// Riaprendo la pagina si rimandano solo se la casella è ancora com'era: mai un numero vecchio (o uno «Svuota»
+// rimasto a metà) sopra quelli scritti dopo, il 17/12/2026 sono andati persi dei numeri.
+function tieni(){
+  const m=unisci(invio,attesa),o={};
+  for(const h in m)for(const k in m[h])(o[h]=o[h]||{})[k]=[m[h][k],basi[h]?.[k]||0];
+  scrivi(ATTESA,o);
+}
+function riprendi(dati){
+  const m=leggi(ATTESA),o={};
+  for(const h in m)if(per.has(h))for(const k of T){
+    const x=m[h]?.[k],ora=Number(dati[h]?.[k])||0;
+    if(!Array.isArray(x)||x[1]!==ora||x[0]===ora)continue;
+    (o[h]=o[h]||{})[k]=x[0];(basi[h]=basi[h]||{})[k]=ora;
+  }
+  return o;
 }
 function unisci(...m){
   const o={};
@@ -140,7 +159,9 @@ async function manda(uscita){
   try{
     const r=await chiama('tc_quantita_salva',{p_modifiche:invio},uscita);
     if(!r.ok){attesa=unisci(invio,attesa);invio=null;return chiuso()}
-    invio=null;prove=0;salvataggi++;scrivi(ATTESA,attesa);ricevi(r.quantita);
+    invio=null;prove=0;salvataggi++;ricevi(r.quantita);
+    basi={};for(const h in attesa)for(const k in attesa[h])(basi[h]=basi[h]||{})[k]=Number(srv[h]?.[k])||0;
+    tieni();
     if(Object.keys(attesa).length)manda();else stato('Salvato');
   }catch(e){
     attesa=unisci(invio,attesa);invio=null;prove++;
@@ -155,6 +176,7 @@ function chiuso(){
   $('main').replaceChildren(p);
 }
 function ricevi(dati){
+  srv=dati;
   const n=unisci(dati,invio,attesa);
   for(const g of G)for(const k of T){
     const v=Number(n[g.h]?.[k])||0;
@@ -173,7 +195,7 @@ async function avvia(){
   if(!r.ok)return chiuso();
   G=r.grafiche;per=new Map(G.map(g=>[g.h,g]));perNome=new Map([...G].reverse().map(g=>[norma(g.n),g]));
   $('#nome').textContent=document.title=r.nome;
-  disegna();filtra();attesa=unisci(leggi(ATTESA));ricevi(r.quantita);
+  disegna();filtra();attesa=riprendi(r.quantita);tieni();ricevi(r.quantita);
   pronto=true;sblocca();stato('Salvato');manda();
 }
 async function aggiorna(){
@@ -204,7 +226,16 @@ $('#link').hidden=window===top;
 $('#link').onclick=()=>navigator.clipboard.writeText(location.origin+'/quantita#'+CODICE)
   .then(()=>avviso('Link copiato: si apre dal telefono, senza account.'),()=>avviso('Copia non riuscita: riprova.'));
 
-$('#svuota').onclick=()=>{const p=copia();mostra({});avviso('Quantità svuotate.',p)};
+$('#svuota').onclick=()=>{
+  const n=Object.values(q).reduce((a,x)=>a+Object.values(x).reduce((b,v)=>b+v,0),0),c=Object.keys(q).length;
+  if(!n)return avviso('Il foglio è già vuoto.');
+  $('#quante').textContent=`Vuoi azzerare ${n===1?'1 paio':n.toLocaleString('it-IT')+' paia'} di ${c===1?'1 calzino':c+' calzini'}?`;
+  $('#conferma').returnValue='';$('#conferma').showModal();
+};
+$('#conferma').onclose=()=>{
+  if($('#conferma').returnValue!=='si')return;
+  const p=copia();mostra({});avviso('Quantità svuotate.',p);
+};
 
 $('#esporta').onclick=()=>{
   const cella=v=>/[;"\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;

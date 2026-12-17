@@ -1094,6 +1094,8 @@ def capo_dtf(l):
 
 
 def url_file_stampa(l):
+    if libreria_calzini.e_flash_sale(l):   # già stampato, si prende dallo scaffale
+        return None
     return next((a['value'] for a in l['customAttributes'] if a['key'] == ATTR_FILE_STAMPA), None)
 
 
@@ -1443,6 +1445,8 @@ def giro(args, applica, reg):
                 esclusi[n['id']].append(o['name'])
                 continue
             for l in righe_ddt(o):
+                if libreria_calzini.e_flash_sale(l):
+                    continue   # già stampato: solo sul DDT
                 if n['id'] in NEGOZI_DTF and capo_dtf(l):
                     continue   # le t-shirt vanno nei fogli DTF
                 url = url_file_stampa(l)

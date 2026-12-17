@@ -116,3 +116,29 @@ create trigger shopify_stores_quantita after update of prodotti_letti_at on shop
   for each row when (new.prodotti_letti_at is distinct from old.prodotti_letti_at) execute function _tc_quantita_catalogo_letto();
 
 revoke all on function _tc_quantita_nuovi(text), _tc_quantita_catalogo_letto() from public, anon, authenticated;
+
+-- ── Storico (2026-12-17) ─────────────────────────────────
+-- Com'erano le quantità prima di ogni modifica, per 30 giorni: il 17/12 un azzeramento del foglio ha perso dei numeri.
+-- prima = quantità prima, dopo = quantità dopo. Solo dal database.
+create table if not exists fogli_quantita_storico (
+  id        bigint generated always as identity primary key,
+  foglio_id uuid not null references fogli_quantita(id) on delete cascade,
+  at        timestamptz not null default now(),
+  prima     jsonb not null,
+  dopo      jsonb not null
+);
+create index if not exists fogli_quantita_storico_at on fogli_quantita_storico (foglio_id, at);
+alter table fogli_quantita_storico enable row level security;
+revoke all on fogli_quantita_storico from anon, authenticated;
+
+create or replace function _tc_quantita_storico() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into fogli_quantita_storico (foglio_id, prima, dopo) values (new.id, old.quantita, new.quantita);
+  delete from fogli_quantita_storico where at < now() - interval '30 days';
+  return null;
+end; $$;
+revoke all on function _tc_quantita_storico() from public, anon, authenticated;
+drop trigger if exists fogli_quantita_storico on fogli_quantita;
+create trigger fogli_quantita_storico after update of quantita on fogli_quantita
+  for each row when (new.quantita is distinct from old.quantita) execute function _tc_quantita_storico();
