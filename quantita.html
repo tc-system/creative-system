@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#e9f4fb">
 <title>Quantità</title>
-<link rel="stylesheet" href="/css/quantita.css?v=1">
+<link rel="stylesheet" href="/css/quantita.css?v=2">
 </head>
 <body>
 <header>
@@ -21,9 +21,11 @@
     <button id="esporta" class="p">Esporta CSV</button>
     <input type="file" id="file" accept=".csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,text/plain" hidden>
   </div>
+  <input type="search" id="cerca" placeholder="Cerca un calzino" aria-label="Cerca un calzino" autocomplete="off" enterkeyhint="search">
 </header>
 <main></main>
+<p id="nessuno" class="vuoto" role="status" hidden>Nessun calzino trovato</p>
 <div id="msg" role="status" hidden><span></span><button>Annulla</button></div>
-<script src="/js/quantita.js?v=1"></script>
+<script src="/js/quantita.js?v=2"></script>
 </body>
 </html>

@@ -121,7 +121,7 @@ function renderScortePage() {
     <div class="glass-card list-shell">
       <div class="scorte-testa">
       <div class="lav-boxes scorte-negozi ctrl-schede" role="group" aria-label="Scorte">
-        ${[['dtf', 'DTF'], ['sub', 'Sublimazione'], ['gf', 'Grande formato'], ['ciucciamilcalzino', 'Calzini'], ['bienjugado', 'Stampe'], ['quantita', 'Top 60 calzini']].map(([id, nome]) => {
+        ${[['dtf', 'DTF'], ['sub', 'Sublimazione'], ['gf', 'Grande formato'], ['ciucciamilcalzino', 'Calzini'], ['bienjugado', 'Stampe'], ['quantita', 'Tutti i calzini']].map(([id, nome]) => {
           const rep = ['dtf', 'sub', 'gf'].includes(id);
           if (rep && typeof DtfFile === 'undefined') return '';
           const on = id === neg;
@@ -136,10 +136,10 @@ function renderScortePage() {
       ${corpo}
     </div>`;
 }
-// Top 60 calzini: lo stesso foglio del link personale (quantita.html, sql/fogli-quantita.sql), che si compila anche senza account
+// Tutti i calzini: lo stesso foglio del link personale (quantita.html, sql/fogli-quantita.sql), che si compila anche senza account
 function scorteQuantitaHtml() {
   if (ScorteStampe.codiceQuantita) {
-    return `<iframe id="scorte-quantita" class="scorte-quantita" title="Quantità Top 60 calzini" src="/quantita.html#${encodeURIComponent(ScorteStampe.codiceQuantita)}"></iframe>`;
+    return `<iframe id="scorte-quantita" class="scorte-quantita" title="Quantità Tutti i calzini" src="/quantita.html#${encodeURIComponent(ScorteStampe.codiceQuantita)}"></iframe>`;
   }
   supabaseClient.rpc('tc_quantita_codice').then(({ data, error }) => {
     if (ScorteStampe.vista !== 'quantita') return;
