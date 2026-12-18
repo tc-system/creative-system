@@ -263,6 +263,61 @@ async function avvisaCliente(db: SupabaseClient, s: Row, esito: Row, dest: Row |
   }
 }
 
+// ── Sollecito al cliente che non ha risposto all'avviso (richiesta di Riccardo 2026-12-18) ──
+// Un giorno lavorativo dopo l'avviso senza risposta: una seconda mail, nella stessa conversazione,
+// con il giorno da cui GLS può rimandare indietro il pacco. Una volta per spedizione; mai se il pacco
+// è già stato svincolato o è di nuovo fermo dopo uno svincolo (lì si chiama).
+const GIORNI_SETTIMANA = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+async function sollecitaCliente(db: SupabaseClient, s: Row, esito: Row, eventi: Evento[] | null, avviso: Row | null): Promise<Row | null> {
+  if (!DA_AVVISARE.has(esito.problema) || !s.email || avviso?.avviso_cliente_esito !== 'inviata' || avviso?.svincolata_at || avviso?.sollecito_cliente_at) return null;
+  const contatto = await statoContatto(db, s);
+  if (contatto.stato !== 'chiamare') return null;
+  const { data: prenotato } = await db.from('spedizioni_tracking').update({ sollecito_cliente_at: new Date().toISOString(), sollecito_cliente_esito: 'in invio' })
+    .eq('ordine_id', s.ordine_id).is('sollecito_cliente_at', null).select('ordine_id');
+  if (!prenotato?.length) return null;
+
+  const riga = { ordine: s.numero_ordine, negozio: s.store_id, a: s.email, problema: `Sollecito · ${esito.problema}` };
+  try {
+    const [{ data: casella }, { data: ordine }, { data: rientro }, { data: prima }] = await Promise.all([
+      db.from('mail_caselle').select('*').eq('id', s.store_id).maybeSingle(),
+      db.from('shopify_orders').select('cliente, telefono, indirizzo').eq('id', s.ordine_id).maybeSingle(),
+      db.rpc('tc_rientro_giacenza', { p_eventi: eventi || [] }),
+      // La prima mail, per rispondere nella stessa conversazione
+      db.from('mail_messaggi').select('message_id, riferimenti, oggetto').eq('direzione', 'out').ilike('a', s.email)
+        .gte('ricevuto_at', new Date(new Date(avviso.avviso_cliente_at).getTime() - 60_000).toISOString())
+        .ilike('oggetto', `%${s.numero_ordine}%`).order('ricevuto_at').limit(1).maybeSingle(),
+    ]);
+    if (!casella) throw new Error(`Nessuna casella per il negozio ${s.store_id}`);
+    const o = ordine || {};
+    const ind = o.indirizzo || {};
+    const citta = [ind.cap, ind.citta].filter(Boolean).join(' ') + (ind.provincia ? ` (${ind.provincia})` : '');
+    const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+    let giorno = '';
+    if (rientro && rientro > oggi) {
+      const [y, m, d] = String(rientro).split('-').map(Number);
+      giorno = `${GIORNI_SETTIMANA[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+    }
+    const m = mailOriginale(await testiMail(db), 'giacenza-sollecito', {
+      nome: maiuscola(String(s.cliente || o.cliente || '').trim().split(/\s+/)[0] || ''),
+      ordine: s.numero_ordine, indirizzo: [ind.via, citta.trim()].filter(Boolean).join(', '), negozio: casella.nome,
+      rientro: giorno, rientro_oggi: !!rientro && rientro <= oggi, rientro_dopo: !!giorno,
+      senza_telefono: String(o.telefono || s.telefono || '').replace(/\D/g, '').length < 6,
+    });
+    if (prima?.message_id) {
+      await inviaRisposta(db, casella, { da_email: s.email, da_nome: s.cliente || null, oggetto: prima.oggetto, message_id: prima.message_id, riferimenti: prima.riferimenti }, m.testo);
+    } else {
+      await inviaNuova(db, casella, s.email, s.cliente || null, m.oggetto, m.testo);
+    }
+    await db.from('spedizioni_tracking').update({ sollecito_cliente_esito: 'inviata' }).eq('ordine_id', s.ordine_id);
+    return { ...riga, esito: 'inviata' };
+  } catch (e) {
+    const errore = e instanceof Error ? e.message : String(e);
+    console.error('Sollecito cliente', s.numero_ordine, e);
+    await db.from('spedizioni_tracking').update({ sollecito_cliente_at: null, sollecito_cliente_esito: `errore: ${errore}`.slice(0, 300) }).eq('ordine_id', s.ordine_id);
+    return { ...riga, esito: 'errore', errore };
+  }
+}
+
 // ── Contatto col cliente per una spedizione ferma: mail mandate, risposte, quando chiamare ──
 // Dopo un giorno lavorativo dall'ultima mail senza risposta il task passa a "chiamare".
 async function statoContatto(db: SupabaseClient, s: Row) {
@@ -334,6 +389,15 @@ async function aggiornaTask(db: SupabaseClient, s: Row, esito: Row, eventi: Even
     const { data: ordine } = await db.from('shopify_orders').select('indirizzo').eq('id', s.ordine_id).maybeSingle();
     anomalie = anomalieIndirizzo(dest, ordine?.indirizzo);
   }
+  // Quando GLS può rendere il pacco: in testa alla descrizione, perché i rientri arrivano dal ritardo
+  let rientro: string | null = null;
+  if (fermo) {
+    const { data } = await db.rpc('tc_rientro_giacenza', { p_eventi: eventi || [] });
+    rientro = data || null;
+  }
+  const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+  // Sollecito appena mandato ma GLS può già rimandarlo indietro: non si aspetta la risposta, si chiama
+  if (contatto?.stato === 'in_attesa' && rientro && rientro <= oggi) contatto = { ...contatto, stato: 'chiamare' };
   const nSv = storico?.svincoli.length || 1;
   const prefisso = diNuovo ? `CHIAMARE · ferma di nuovo dopo ${nSv === 1 ? 'lo svincolo' : `${nSv} svincoli`} · ` : contatto?.stato === 'chiamare' ? 'CHIAMARE · ' : contatto?.stato === 'risposto' ? 'RISPOSTA ARRIVATA · ' : '';
   const titolo = `${prefisso}${esito.problema} · ordine ${s.numero_ordine}${s.cliente ? ` · ${s.cliente}` : ''}`.slice(0, 200);
@@ -361,14 +425,7 @@ async function aggiornaTask(db: SupabaseClient, s: Row, esito: Row, eventi: Even
     : contatto.stato === 'in_attesa' ? `Mail inviata il ${fmtGiorno(contatto.ultima_mail_at!)}: aspetta la risposta. Se domani non ha risposto, il task passa a "chiamare".`
     : contatto.stato === 'senza_email' ? `Nell'ordine non c'è l'email: chiama il cliente${tel}.`
     : `Cliente non ancora contattato: scrivigli${anomalie.length ? ' e chiedi conferma dell\'indirizzo' : ''}.`;
-  // Quando GLS può rendere il pacco: in testa alla descrizione, perché i rientri arrivano dal ritardo
-  let rientro: string | null = null;
-  if (fermo) {
-    const { data } = await db.rpc('tc_rientro_giacenza', { p_eventi: eventi || [] });
-    rientro = data || null;
-  }
   if (rientro) {
-    const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
     const [y, m, d] = rientro.split('-');
     const avviso = rientro <= oggi ? `URGENTE: GLS può rimandarlo indietro già da oggi (limite ${d}/${m}). ` : `GLS può rimandarlo indietro dal ${d}/${m}: istruzioni a GLS prima di quel giorno. `;
     descrizione = avviso + descrizione;
@@ -647,7 +704,9 @@ Deno.serve(async (req) => {
     }
     const avvisata = await avvisaCliente(db, s, esito, dest);
     if (avvisata) avvisi.push(avvisata);
-    const { data: avviso } = await db.from('spedizioni_tracking').select('avviso_cliente_at, avviso_cliente_esito, svincolata_at, svincolo_tipo').eq('ordine_id', s.ordine_id).maybeSingle();
+    const { data: avviso } = await db.from('spedizioni_tracking').select('avviso_cliente_at, avviso_cliente_esito, svincolata_at, svincolo_tipo, sollecito_cliente_at').eq('ordine_id', s.ordine_id).maybeSingle();
+    const sollecito = await sollecitaCliente(db, s, esito, eventi, avviso).catch(e => { console.error('Sollecito cliente', s.numero_ordine, e); return null; });
+    if (sollecito) avvisi.push(sollecito);
     await avvisoSpedizione(db, avvisiSped, s, esito, eventi, avviso).catch(e => console.error('Avviso spedizione', s.numero_ordine, e));
     await aggiornaTask(db, s, esito, eventi, tipo?.id || null, avviso, dest);
     await chiudiTaskMail(db, s, esito, eventi).catch(e => console.error('Chiusura task mail', s.numero_ordine, e));
