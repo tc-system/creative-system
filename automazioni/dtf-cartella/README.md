@@ -1,6 +1,6 @@
 # Cartella DTF "1. Stampare" → gestionale
 
-`dtf_cartella.py` gira ogni minuto sul **Mac mini** (utente `csauto`), così funziona per
+`dtf_cartella.py` gira ogni 10 minuti sul **Mac mini** (utente `csauto`), così funziona per
 tutti i PC, anche Windows, senza collegare niente nel browser.
 
 - Il gestionale pubblica la lista **DTF interno → Da stampare** già in ordine
@@ -77,17 +77,19 @@ Prova senza scrivere né rinominare: `python3 dtf_cartella.py --prova`
 - `config.json` (600): `env` = `~/shopify-mattino/.env` (stessa chiave dello script del mattino, non copiata),
   `cartella`, `nas`, `conto_terzi` (false = spento).
 - Chiave Google in `google.json` (600), copiata dal MacBook.
-- Avvio: crontab di csauto ogni minuto (`* * * * * cd "$HOME/Library/Application Support/TC DTF" &&
-  /usr/bin/python3 -I dtf_cartella.py >> dtf-cartella.log 2>&1`). **Serve l'Accesso completo al disco per
+- Avvio: crontab di csauto ogni 10 minuti, sfalsato dalle bozze (dal 2026-12-18, Mac di Gianluca lento):
+  `0-59/10 * * * * cd "$HOME/Library/Application Support/TC DTF" && /usr/bin/python3 -I dtf_cartella.py >> dtf-cartella.log 2>&1`
+  `5-59/10 * * * * cd "$HOME/Library/Application Support/TC DTF" && /usr/bin/python3 -I bozze_nas.py >> bozze.log 2>&1`
+  Mai insieme: i due giri si passano il turno con `giri.lock` (chi arriva aspetta fino a 4 minuti, poi salta). **Serve l'Accesso completo al disco per
   `/usr/sbin/cron`** (Impostazioni di Sistema → Privacy e sicurezza, da un amministratore): senza, macOS
   blocca la lettura dei volumi di rete ("Operation not permitted").
-- Primo giro: registra le cartelle com'erano, senza rinominare niente; un giro alla volta (`giro.lock`).
+- Primo giro: registra le cartelle com'erano, senza rinominare niente; un giro alla volta (`giri.lock`, condiviso con le bozze).
 
 ## Conto terzi da Google Drive
 
 Iter (deciso 2026-11-19):
 1. Il cliente (es. K1) carica i DTF nella sua cartella Google Drive.
-2. **Ogni minuto, tutti i giorni dalle 6:00 alle 17:00** (dal 2026-12-15, anche weekend e festivi) lo script
+2. **Ogni 10 minuti (dal 2026-12-18), tutti i giorni dalle 6:00 alle 17:00** (dal 2026-12-15, anche weekend e festivi) lo script
    copia i file nuovi in `DTF/1. Stampa/1. Stampare/1 - <cliente>` (es. `1 - K1`), qualunque sia il giorno di
    stampa. La cartella sta in cima alla coda DTF interno; niente task "senza ordine".
 3. Subito dopo li registra (`tc_dtf_ct_copiati`, `copiato_at`) **senza contarli**: si contano nel calendario

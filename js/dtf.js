@@ -16,7 +16,7 @@ const DTF_STAMPATI_DAYS = 90;                  // in "Stampati" gli ultimi 90 gi
 const DTF_CT_ROBOT = 'dtf-lettore@tc-dtf.iam.gserviceaccount.com';   // account Google che legge le cartelle Drive
 const DTF_GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
-// Conto terzi da Google Drive. Ogni minuto, dalle 6 alle 17, il Mac mini copia i file nuovi in
+// Conto terzi da Google Drive. Ogni 10 minuti, dalle 6 alle 17, il Mac mini copia i file nuovi in
 // 1. Stampare/<cliente> (es. "K1"); da stampati li conta nel calendario e su Drive vanno in STAMPATO
 // (automazioni/dtf-cartella). Qui serve solo l'elenco dei clienti per riconoscere la loro cartella.
 const DtfCt = {
@@ -79,7 +79,7 @@ function dtfPrepApri(orderId) {
         <button class="btn-icon" onclick="closeModal('dtf-prep-modal')" aria-label="Chiudi">${Icons.x()}</button>
       </div>
       <div class="modal-body" style="gap:12px;">
-        <p class="dtf-note" style="margin:0;">Trovati nella cartella <strong>DATI/${escapeHtml(r.sorgente || '')}</strong>. Togli i file che non c'entrano e correggi i pezzi: con <strong>Approva</strong> il Mac mini li copia in 1. Stampare/${escapeHtml(o.nome)} entro un minuto.</p>
+        <p class="dtf-note" style="margin:0;">Trovati nella cartella <strong>DATI/${escapeHtml(r.sorgente || '')}</strong>. Togli i file che non c'entrano e correggi i pezzi: con <strong>Approva</strong> il Mac mini li copia in 1. Stampare/${escapeHtml(o.nome)} entro 10 minuti.</p>
         <ul class="dtf-prep-list">
           ${r.proposta.map((f, i) => `
             <li>
@@ -248,7 +248,7 @@ function dtfCoda() {
   const rank = (id) => { const i = order.indexOf(id); return i < 0 ? Infinity : i; };
   const tolte = new Set(removed.map(r => r.id));
   const info = typeof DtfCartella !== 'undefined' ? DtfCartella.info() : null;
-  // Cartelle con «Stampata» appena premuto: via subito, il Mac mini le sposta in 00-Stampato entro un minuto
+  // Cartelle con «Stampata» appena premuto: via subito, il Mac mini le sposta in 00-Stampato entro 10 minuti
   const cartelle = (info?.cartelle || []).filter(c => !c.ordine && !c.ct && !c.negozio && c.files > 0 && !tolte.has(`cartella:${c.nome}`)
       && !dtfStampatoInCorso(c.nome))
     .map(c => ({ kind: 'cartella', id: `cartella:${c.nome}`, c }));
@@ -600,7 +600,7 @@ async function dtfRistampa(dir, file) {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   try {
     await TCFactory.setSetting(DTF_RISTAMPA_KEY, { ...tutte, [id]: { dir, file, pz, at: new Date().toISOString() } });
-    showToast(DtfCartella.server() ? `«${nome}»: ${pz} pz in Ristampare entro un minuto` : `«${nome}» segnato: si copia quando il Mac mini è attivo`,
+    showToast(DtfCartella.server() ? `«${nome}»: ${pz} pz in Ristampare entro 10 minuti` : `«${nome}» segnato: si copia quando il Mac mini è attivo`,
       DtfCartella.server() ? 'success' : 'error');
   } catch (e) { console.error('[dtf ristampa]', e); showToast('Non salvato: riprova', 'error'); }
   dtfRenderHistory();
@@ -622,7 +622,7 @@ async function dtfMarkPrinted(id) {
     // La cartella dell'ordine in 1. Stampare va in 00-Stampato (la sposta il Mac mini)
     const cartelle = (typeof DtfCartella !== 'undefined' ? DtfCartella.info()?.cartelle || [] : []).filter(c => c.ordine === id && c.dir);
     const spostata = cartelle.length && await dtfStampatoRichiedi(cartelle.map(c => c.nome)).then(() => true, e => { console.error('[dtf stampato]', e); return false; });
-    showToast(`"${o?.nome}": DTF stampato ✓${spostata ? ' · la cartella va in 00-Stampato entro un minuto' : ''}`);
+    showToast(`"${o?.nome}": DTF stampato ✓${spostata ? ' · la cartella va in 00-Stampato entro 10 minuti' : ''}`);
     dtfAfterHistoryChange(); renderOrderList();
     return true;
   } catch { showToast('Impossibile segnare come stampato', 'error'); return false; }
@@ -632,10 +632,10 @@ async function dtfMarkPrinted(id) {
 // fuori da 1. Stampare, in 00-Stampato (conto terzi: in <cliente>/stampato, dove si contano). {nome cartella: {at}}
 const DTF_STAMPATO_KEY = 'dtf_stampato_richieste';
 const dtfStampatoRichieste = () => TCFactory._settings?.[DTF_STAMPATO_KEY] || {};
-// In attesa del Mac mini: richiesta più nuova della sua ultima lettura della cartella (al massimo 10 minuti)
+// In attesa del Mac mini: richiesta più nuova della sua ultima lettura della cartella (al massimo 25 minuti: il Mac mini gira ogni 10)
 function dtfStampatoInCorso(nome) {
   const r = dtfStampatoRichieste()[nome];
-  if (!r?.at || Date.now() - new Date(r.at).getTime() > 10 * 60 * 1000) return false;
+  if (!r?.at || Date.now() - new Date(r.at).getTime() > 25 * 60 * 1000) return false;
   const sv = typeof DtfCartella !== 'undefined' ? DtfCartella.server() : null;
   return !(sv?.at && new Date(sv.at) > new Date(r.at));
 }
@@ -661,7 +661,7 @@ function dtfRegistraStampa(nome) {
 async function dtfCartellaStampata(nome) {
   try {
     await dtfStampatoRichiedi([nome]);
-    showToast(DtfCartella.server() ? `«${nome}» stampata: il Mac mini sposta i file entro un minuto` : `«${nome}» segnata: i file si spostano quando il Mac mini è attivo`,
+    showToast(DtfCartella.server() ? `«${nome}» stampata: il Mac mini sposta i file entro 10 minuti` : `«${nome}» segnata: i file si spostano quando il Mac mini è attivo`,
       DtfCartella.server() ? 'success' : 'error');
   } catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); }
   renderDtfInterno();
@@ -1429,7 +1429,7 @@ function dtfOpenClientForm(id = null) {
             ${DTF_GIORNI.map((g, i) => `<button type="button" class="dtf-giorno" data-g="${i + 1}" aria-pressed="${(c?.giorni || [2, 4]).includes(i + 1)}"
               onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') !== 'true')">${g}</button>`).join('')}
           </div>
-          <span class="settings-section-hint" style="margin:4px 0 0;">I file nuovi del Drive arrivano nella sua cartella da soli, ogni minuto dalle 6 alle 17, tutti i giorni.</span></div>
+          <span class="settings-section-hint" style="margin:4px 0 0;">I file nuovi del Drive arrivano nella sua cartella da soli, ogni 10 minuti dalle 6 alle 17, tutti i giorni.</span></div>
         <div class="dtf-access">
           <div class="form-group"><label class="form-label" for="dtf-c-pwd">Password per il cliente</label>
             <input id="dtf-c-pwd" type="password" class="form-input" autocomplete="new-password" minlength="8"

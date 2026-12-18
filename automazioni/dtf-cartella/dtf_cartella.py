@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """T&C Factory — cartella DTF "1. Stampare" sul NAS → gestionale.
 
-Gira ogni minuto sul Mac mini (launchd, vedi installa.zsh), così funziona per tutti i PC,
+Gira ogni 10 minuti sul Mac mini (crontab di csauto, ai minuti 0, 10, 20…; mai insieme a bozze_nas.py), così funziona per tutti i PC,
 anche Windows, senza collegare niente nel browser:
   • abbina ogni sottocartella a un ordine della lista DTF interno → Da stampare
     (la lista la pubblica il gestionale in app_settings 'dtf_lista', già in ordine);
@@ -1039,7 +1039,7 @@ def scarica_caricati(cfg, cartella, prova):
 
 
 def conto_terzi(cfg, roll, gap, prova, cartella_nas, stato, forza=False):
-    """Ogni minuto, tutti i giorni dalle 6:00 alle 17:00 (Riccardo, 2026-12-15): i file nuovi della cartella
+    """A ogni giro (ogni 10 minuti dal 2026-12-18), tutti i giorni dalle 6:00 alle 17:00 (Riccardo, 2026-12-15): i file nuovi della cartella
     Drive del cliente vanno in 1. Stampare/1 - <cliente> sul NAS e si registrano (senza contarli). Si contano nel
     conto terzi, e su Drive vanno in STAMPATO, quando in sede si spostano in <cliente>/stampato (vedi ct_stampato)."""
     if not os.path.exists(GOOGLE) or not os.path.isdir(cartella_nas):
@@ -1894,6 +1894,25 @@ def monta_nas(nas):
             print(datetime.now().isoformat(timespec='seconds'), 'NAS ricollegato', file=sys.stderr)
 
 
+def turno_giri(attesa=240):
+    """Un giro alla volta tra dtf_cartella.py e bozze_nas.py (Riccardo, 2026-12-18: mai insieme).
+    Il cron li fa partire sfalsati (DTF ai minuti 0, 10, 20…, bozze ai 5, 15, 25…); se uno sta ancora lavorando
+    l'altro aspetta fino a `attesa` secondi, poi salta e riprova al suo giro dopo. Torna il file da tenere aperto
+    per tutto il giro, o None."""
+    os.makedirs(DIR_DATI, exist_ok=True)
+    blocco = open(os.path.join(DIR_DATI, 'giri.lock'), 'w')
+    fine = time.time() + attesa
+    while True:
+        try:
+            fcntl.flock(blocco, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return blocco
+        except OSError:
+            if time.time() >= fine:
+                blocco.close()
+                return None
+            time.sleep(5)
+
+
 def nas_vivo(mount):
     """Collegato e risponde (un collegamento caduto resta come cartella ma non si legge)."""
     if not os.path.ismount(mount):
@@ -1915,12 +1934,10 @@ def main():
 
     cfg = leggi_config()
 
-    # Un giro alla volta: se il precedente sta ancora copiando, questo salta
-    os.makedirs(DIR_DATI, exist_ok=True)
-    blocco = open(os.path.join(DIR_DATI, 'giro.lock'), 'w')
-    try:
-        fcntl.flock(blocco, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    # Un giro alla volta, anche rispetto alle bozze: se l'altro sta ancora lavorando si aspetta, poi si salta
+    blocco = turno_giri()
+    if blocco is None:
+        print(datetime.now().isoformat(timespec='seconds'), 'giro saltato: il precedente lavora ancora', file=sys.stderr)
         return 0
 
     if cfg.get('nas'):
@@ -2182,11 +2199,11 @@ def main():
                          ensure_ascii=False, indent=1))
         return 0
 
-    # Esito al gestionale solo se cambia qualcosa, o ogni 10 minuti per dire "sono attivo"
-    # (ogni salvataggio ridisegna i gestionali aperti)
+    # Esito al gestionale solo se cambia qualcosa, o a ogni giro (ogni 10 minuti) per dire "sono attivo"
+    # (ogni salvataggio ridisegna i gestionali aperti); 9 minuti perché i giri distano 10 minuti scarsi
     firma = json.dumps({k: v for k, v in esito.items() if k != 'at'}, sort_keys=True, ensure_ascii=False)
     ora = datetime.now(timezone.utc).timestamp()
-    if ordini or firma != stato.get('firma') or ora - (stato.get('salvato') or 0) >= 600:
+    if ordini or firma != stato.get('firma') or ora - (stato.get('salvato') or 0) >= 540:
         r = rpc(cfg, 'tc_dtf_cartella_salva', {'p_chiave': cfg['chiave'], 'p_ordini': ordini, 'p_stato': esito})
         if not r.get('success'):
             print('non salvato:', r.get('error'), file=sys.stderr)

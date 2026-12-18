@@ -1,6 +1,6 @@
 """T&C Factory — bozze degli ordini dal NAS → gestionale (pagina dell'ordine aperta col QR del modulo).
 
-Gira ogni 5 minuti sul Mac mini (utente csauto, crontab), accanto a dtf_cartella.py di cui usa
+Gira ogni 10 minuti sul Mac mini (utente csauto, crontab, ai minuti 5, 15, 25…; mai insieme al giro DTF), accanto a dtf_cartella.py di cui usa
 configurazione, collegamento al NAS e ricerca della cartella del cliente.
 
 Regola (Riccardo, 2026-11-23): per ogni ordine UN PDF con dentro le bozze, nella cartella del cliente,
@@ -39,7 +39,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dtf_cartella import (CARTELLA, DIR_DATI, GENERICHE, _lavorazione, cartelle_clienti,  # noqa: E402
-                          leggi_config, monta_nas, rpc, salta, tokens, trova_cliente)
+                          leggi_config, monta_nas, rpc, salta, tokens, trova_cliente, turno_giri)
 
 MAX_PESO = 2 * 1024 ** 3          # originali anche pesanti: nel gestionale va il PDF leggero fatto dalle anteprime
 VENV_PY = os.path.join(DIR_DATI, 'venv', 'bin', 'python')
@@ -160,11 +160,10 @@ def main():
     a = ap.parse_args()
     cfg = leggi_config()
 
-    os.makedirs(DIR_DATI, exist_ok=True)
-    blocco = open(os.path.join(DIR_DATI, 'bozze.lock'), 'w')
-    try:
-        fcntl.flock(blocco, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    # Un giro alla volta, anche rispetto al giro DTF: se sta ancora lavorando si aspetta, poi si salta
+    blocco = turno_giri()
+    if blocco is None:
+        print(datetime.now().isoformat(timespec='seconds'), 'bozze saltate: il giro DTF lavora ancora', file=sys.stderr)
         return 0
 
     if cfg.get('nas'):
