@@ -2,7 +2,7 @@
  * T&C Factory — DTF interno: cartella dei file da stampare sul NAS
  * (DATI/DTF/1. Stampa/1. Stampare).
  *
- * Di regola la legge il Mac mini (automazioni/dtf-cartella, ogni minuto), per tutti i PC:
+ * Di regola la legge il Mac mini (automazioni/dtf-cartella, ogni 10 minuti), per tutti i PC:
  * il gestionale pubblica la lista Da stampare in ordine (app_settings 'dtf_lista'),
  * il Mac mini abbina le cartelle, scrive file e metri sugli ordini (non le numera né le
  * riordina più, dal 2026-11-26) e lascia il suo esito in 'dtf_cartella_stato'.
@@ -220,10 +220,10 @@ const DtfCartella = {
 
   // ── Mac mini ──
 
-  // Esito del Mac mini se ha lavorato negli ultimi 15 minuti (salva almeno ogni 10)
+  // Esito del Mac mini se ha lavorato negli ultimi 25 minuti (gira e salva ogni 10; un giro può saltare)
   server() {
     const s = TCFactory._settings.dtf_cartella_stato;
-    return s?.at && Date.now() - new Date(s.at).getTime() < 15 * 60 * 1000 ? s : null;
+    return s?.at && Date.now() - new Date(s.at).getTime() < 25 * 60 * 1000 ? s : null;
   },
 
   // Ultima lettura della cartella: dal Mac mini, altrimenti da questo Chrome
@@ -299,8 +299,8 @@ const DtfCartella = {
       return bar(testo, []) + extra(sv);
     }
 
-    // Qui si arriva solo se il Mac mini non legge la cartella da più di 15 minuti (spento, senza rete o servizio fermo)
-    const fermo = 'il Mac mini non la legge da più di 15 minuti: controlla che sia acceso e collegato al NAS';
+    // Qui si arriva solo se il Mac mini non legge la cartella da più di 25 minuti (spento, senza rete o servizio fermo)
+    const fermo = 'il Mac mini non la legge da più di 25 minuti: controlla che sia acceso e collegato al NAS';
     if (this.stato === 'unsupported') return bar(`Cartella «1. Stampare»: ${fermo}.`, []);
     const nome = escapeHtml(this.handle?.name || '1. Stampare');
     const e = this.esito || {};

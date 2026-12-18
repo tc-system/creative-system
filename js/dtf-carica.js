@@ -4,7 +4,7 @@
  * I file devono chiamarsi cliente-descrizione-<N>pz (la descrizione non per forza quella dell'ordine):
  * quelli fuori regola si segnalano col nome da usare e non si caricano.
  * Caricando: metri contati subito sull'ordine (dtf_items, come la pagina DTF), file nel bucket privato
- * dtf-caricati e una riga in dtf_caricamenti; il Mac mini (dtf_cartella.py, ogni minuto) li scarica in
+ * dtf-caricati e una riga in dtf_caricamenti; il Mac mini (dtf_cartella.py, ogni 10 minuti) li scarica in
  * DATI/DTF/1. Stampa/1. Stampare/<cliente-descrizione>. Database: sql/dtf-caricati.sql. */
 
 const DTF_CARICA_EXT = /\.(tiff?|pdf|png|jpe?g)$/i;
@@ -188,7 +188,7 @@ const DtfCarica = {
       try { await TCFactory.updateOrder(orderId, { dtfItems: items }); }
       catch (e) { console.error('[carica dtf ordine]', e); showToast('File caricati, ma metri non salvati sull\'ordine: riprova', 'error'); }
       const metri = Math.round(fatti.reduce((s, f) => s + (f.misura.metri > 0 ? f.misura.metri : 0), 0) * 100) / 100;
-      showToast(`${fatti.length} ${fatti.length === 1 ? 'file caricato' : 'file caricati'} · ${dtfMetri(metri)} m · entro un minuto in 1. Stampare/${cartella}`, 'success');
+      showToast(`${fatti.length} ${fatti.length === 1 ? 'file caricato' : 'file caricati'} · ${dtfMetri(metri)} m · entro 10 minuti in 1. Stampare/${cartella}`, 'success');
     }
     this.busy = '';
     this.files = this.files.filter(f => !fatti.includes(f));

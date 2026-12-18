@@ -105,7 +105,7 @@ function codaDtfRighe() {
     && /^(senza|mancante):/.test(String(t.fonte_rif?.dtf || ''))).map(t => String(t.fonte_rif.dtf)));
   const scad = (x) => daStampare[chiave(x)]?.scadenza || null;
   let stampa = coda.filter(x => x.kind !== 'negozio' && x.kind !== 'ct' && !senzaFile(x)
-    // Cartelle col Fatto appena premuto: via subito, il Mac mini sposta i file entro un minuto
+    // Cartelle col Fatto appena premuto: via subito, il Mac mini sposta i file entro 10 minuti
     && !(x.kind !== 'order' && typeof dtfStampatoInCorso === 'function' && dtfStampatoInCorso(x.c.nome))
     && !(controllo.has(chiave(x)) && !scad(x)));
   // Cartelle mandate da "Da controllare": al posto della loro scadenza, prima degli ordini che scadono dopo
@@ -1618,7 +1618,7 @@ function codaStampatoBtn(nome, title) {
 async function codaStampatoFatto(nome) {
   try {
     await dtfStampatoRichiedi([nome]);
-    showToast(DtfCartella.server() ? `«${nome}» stampato: il Mac mini sposta i file entro un minuto` : `«${nome}» segnato: i file si spostano quando il Mac mini è attivo`,
+    showToast(DtfCartella.server() ? `«${nome}» stampato: il Mac mini sposta i file entro 10 minuti` : `«${nome}» segnato: i file si spostano quando il Mac mini è attivo`,
       DtfCartella.server() ? 'success' : 'error');
   } catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); }
   refreshControlPage();
@@ -1637,11 +1637,11 @@ function dtfOrdineFuoriLista(nomeCartella) {
 
 async function dtfTaskRipristina(orderId, tolto) {
   if (tolto) await dtfRestoreRemoved(orderId); else await dtfRestorePrinted(orderId);
-  showToast('Ordine di nuovo da stampare: il task si chiude da solo entro un minuto');
+  showToast('Ordine di nuovo da stampare: il task si chiude da solo entro 10 minuti');
   refreshControlPage();
 }
 
-// PDF → TIF: la richiesta va al Mac mini (dtf_cartella.py), che crea i TIF entro un paio di minuti
+// PDF → TIF: la richiesta va al Mac mini (dtf_cartella.py), che crea i TIF entro una decina di minuti
 const dtfTiffRichieste = () => TCFactory._settings.dtf_tiff_richieste || {};
 const dtfTiffPdf = (nome) => (typeof DtfCartella !== 'undefined' ? DtfCartella.info()?.pdf || [] : []).find(x => x.nome === nome);
 // In attesa del Mac mini: richiesta fatta e PDF ancora lì senza un errore più nuovo (al massimo 30 minuti)
@@ -1671,7 +1671,7 @@ async function dtfTiffGenera(nome) {
   tutte[nome] = { riduzione: rid, at: new Date().toISOString() };
   try {
     await TCFactory.setSetting('dtf_tiff_richieste', tutte);
-    showToast(DtfCartella.server() ? 'Il Mac mini crea i TIF entro un paio di minuti: poi il task ti ricorda di salvarli sul NAS' : 'Richiesta salvata: i TIF arrivano quando il Mac mini è attivo', DtfCartella.server() ? 'success' : 'error');
+    showToast(DtfCartella.server() ? 'Il Mac mini crea i TIF entro una decina di minuti: poi il task ti ricorda di salvarli sul NAS' : 'Richiesta salvata: i TIF arrivano quando il Mac mini è attivo', DtfCartella.server() ? 'success' : 'error');
   } catch (e) { console.error('[dtf tiff]', e); showToast('Richiesta non salvata: riprova', 'error'); }
   refreshControlPage();
 }
@@ -1704,7 +1704,7 @@ function renderDtfTaskRiga(t) {
   const rif = resto.join(':'), pr = taskPrio(t.priorita === 'urgente' ? 'urgente' : 'normale');
   const fuori = tipo === 'senza' ? dtfOrdineFuoriLista(rif) : null;
   const tif = tipo === 'tif' ? { p: dtfTiffPdf(rif), corso: dtfTiffInCorso(rif) } : null;
-  // Rinominare: elenco aggiornato dal Mac mini (ogni minuto), nome giusto accanto a quello di adesso
+  // Rinominare: elenco aggiornato dal Mac mini (ogni 10 minuti), nome giusto accanto a quello di adesso
   const nomi = tipo === 'nome' && typeof DtfCartella !== 'undefined' ? (DtfCartella.info()?.nomi || []).find(x => x.nome === rif) : null;
   const metaNomi = nomi?.files?.length
     ? `${nomi.dir ? `Cartella «${escapeHtml(nomi.dir)}»` : 'File sciolto'} · regola: <strong>parte-parte-12pz</strong>
@@ -1759,7 +1759,7 @@ function renderDtfTaskRiga(t) {
 async function dtfTaskCartellaFatto(taskId, nome) {
   try { await dtfStampatoRichiedi([nome]); }
   catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); return; }
-  if (await taskSetStato(taskId, 'completato')) showToast(`«${nome}»: la cartella va in 00-Stampato entro un minuto`);
+  if (await taskSetStato(taskId, 'completato')) showToast(`«${nome}»: la cartella va in 00-Stampato entro 10 minuti`);
 }
 
 // "Controllare se stampato" → Stampato: la riga sparisce subito, poi ordine segnato e task chiuso
@@ -5355,7 +5355,7 @@ const AUTOMAZIONI = {
   'mattino-server': { nome: 'DDT e file di stampa sul server', quando: 'Tutti i giorni alle 5:00, solo se il Mac in sede non parte entro le 5:15' },
   'mattino-sistema': { nome: 'Sistemazione dei file del Mac', quando: 'Tutti i giorni dopo il giro del Mac: DDT divisi e numeri sui calzini' },
   'avviso-giacenza': { nome: 'Mail ai clienti per le giacenze', quando: 'Ogni ora, anche nel weekend' },
-  'dtf-cartella': { nome: 'Cartella DTF: file, metri e numeri', quando: 'Ogni minuto dal Mac mini, solo quando cambia qualcosa' },
+  'dtf-cartella': { nome: 'Cartella DTF: file, metri e numeri', quando: 'Ogni 10 minuti dal Mac mini, solo quando cambia qualcosa' },
   'richiesta-dati': { nome: 'Richiesta dei dati mancanti', quando: 'Ogni 5 minuti; mail dalle 8 alle 21', modo: true },
   'avviso-in-consegna': { nome: 'Avviso «oggi ti arriva il pacco»', quando: 'Ogni 15 minuti, dalle 7 alle 17: quando GLS segna il pacco in consegna oggi', modo: true, modi: AVVISO_MODI },
   'avviso-mancata': { nome: 'Avviso «il corriere non ti ha trovato»', quando: 'Ogni 15 minuti, dalle 8 alle 20: consegna non riuscita (assente, chiuso, rimandata)', modo: true, modi: AVVISO_MODI },

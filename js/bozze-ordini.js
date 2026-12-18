@@ -3,7 +3,7 @@
 //
 // Le bozze sono i PDF «<nome ordine> [- lavorazione] bozza.pdf» che il Mac mini trova sul NAS e carica
 // nel bucket "bozze" (tabella ordini_bozze, sql/bozze-pdf-task.sql). Qui si legge solo quali ordini ne
-// hanno (ogni 5 minuti, come il giro del Mac mini); il clic apre la scheda dell'ordine con la bozza in grande.
+// hanno (ogni 10 minuti, come il giro del Mac mini); il clic apre la scheda dell'ordine con la bozza in grande.
 // ─────────────────────────────────────────────
 
 const BozzeOrdini = {
