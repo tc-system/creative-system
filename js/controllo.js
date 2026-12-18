@@ -2817,7 +2817,7 @@ async function sendTaskReply(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     closeModal(CTRL_MODAL);
-    showToast(`Risposta inviata${data.sollecito_gls?.inviati?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
+    showToast(`Risposta inviata${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
     await Ctrl.load();
     refreshControlPage();
     Ctrl.loadBadge();

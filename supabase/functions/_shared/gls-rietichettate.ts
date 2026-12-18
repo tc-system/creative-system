@@ -3,18 +3,16 @@
 // Le etichette che iniziano per LU86 (invece del solito LU66) spesso GLS le rietichetta con un numero
 // nuovo: il tracking vecchio resta senza nessuna scansione anche se il pacco viaggia. Dopo un giorno
 // lavorativo senza scansioni si chiede a GLS Lucca, una volta sola per spedizione, se il pacco è stato
-// ritirato e qual è il numero nuovo. La risposta di GLS arriva nella casella riccardo@tcfactory.it.
+// ritirato e qual è il numero nuovo: la mail si prepara in Mail → Bozze e la invia una persona (mai da sola,
+// Riccardo 2026-12-18). La risposta di GLS arriva nella casella riccardo@tcfactory.it.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { inviaNuova } from './mail.ts';
+import { bozzaGls } from './bozza-gls.ts';
 import { contattiGls } from './sollecito-gls.ts';
 import { mailOriginale, testiMail } from './testi-mail.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
-
-export const GLS_LUCCA = 'lucca@gls-italy.com';
-const CASELLA = 'tcfactory';   // a GLS si scrive sempre da riccardo@tcfactory.it
 
 // Etichetta LU86 senza nessuna scansione GLS: probabilmente rietichettata
 export const forseRietichettata = (numero: unknown, eventi: unknown[] | null | undefined) =>
@@ -23,7 +21,7 @@ export const forseRietichettata = (numero: unknown, eventi: unknown[] | null | u
 // Quando chiedere: da 2 a 10 giorni lavorativi dalla spedizione (prima può essere normale, dopo è tardi)
 export const daChiedere = (giorniLavorativi: number) => giorniLavorativi >= 2 && giorniLavorativi <= 10;
 
-// Manda la richiesta a GLS se non è già partita. Ritorna quando è partita (anche prima), null se non è partita.
+// Prepara la richiesta a GLS in Bozze se non c'è già. Ritorna quando è stata preparata (anche prima), null se no.
 export async function chiediNuovoNumero(db: SupabaseClient, s: { ordine_id: string; numero: string; numero_ordine?: string | null; cliente?: string | null; spedito_at?: string | null }): Promise<string | null> {
   const ora = new Date().toISOString();
   // A GLS si è già scritto per questo pacco: ogni contatto dopo il primo è manuale (Riccardo 2026-12-16)
@@ -39,8 +37,6 @@ export async function chiediNuovoNumero(db: SupabaseClient, s: { ordine_id: stri
     return g?.richiesta_gls_at || null;
   }
   try {
-    const { data: casella } = await db.from('mail_caselle').select('*').eq('id', CASELLA).maybeSingle();
-    if (!casella) throw new Error('casella riccardo@tcfactory.it non trovata');
     const quando = s.spedito_at ? new Date(s.spedito_at).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long' }) : '';
     const rif = [s.numero_ordine ? `ordine ${s.numero_ordine}` : '', s.cliente ? `destinatario ${s.cliente}` : ''].filter(Boolean).join(', ');
     // Testo in Centro di controllo → Mail (mail_testi 'gls-rietichettata')
@@ -48,7 +44,7 @@ export async function chiediNuovoNumero(db: SupabaseClient, s: { ordine_id: stri
       tracking: s.numero, ordine: s.numero_ordine || '', cliente: s.cliente || '',
       dettagli: `${rif ? ` (${rif})` : ''}${quando ? `, con etichetta creata il ${quando}` : ''}`,
     });
-    await inviaNuova(db, casella, GLS_LUCCA, 'GLS', oggetto, testo);
+    await bozzaGls(db, { oggetto, testo, nota: `LU86 senza scansioni${s.numero_ordine ? ` (${s.numero_ordine})` : ''}: chiedi a GLS il nuovo numero` });
     return ora;
   } catch (e) {
     console.error('Richiesta GLS rietichettata', s.numero, e);

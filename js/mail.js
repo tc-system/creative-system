@@ -797,15 +797,15 @@ function diceSecondoSollecito(testo) {
     && !/\bnon\s+(abbiamo|ho|stiamo|sto|sollecit)|\b(tuo|suo|vostro)\s+(\S+\s+)?sollecito/i.test(f));
 }
 
-// Cosa succede con GLS inviando la risposta, per la conferma
+// Cosa succede con GLS inviando la risposta, per la conferma: la mail a GLS non parte mai da sola
 function notaSollecitoGls(testo) {
   return diceSecondoSollecito(testo) ? ' Dopo si apre il secondo sollecito a GLS, da mandare a mano.'
-    : diceSollecitoGls(testo) ? ' Prima parte il sollecito a GLS.' : '';
+    : diceSollecitoGls(testo) ? ' Dopo si apre il sollecito a GLS, da mandare a mano.' : '';
 }
 
-// Risposta partita: si apre la bozza del secondo sollecito a GLS, pronta da controllare e inviare
+// Risposta partita: si apre la bozza del sollecito a GLS, pronta da controllare e inviare
 async function apriSecondoSollecito(data) {
-  const id = data.sollecito_gls?.secondi?.[0]?.bozza;
+  const id = data.sollecito_gls?.bozze?.[0]?.bozza;
   if (!id) return;
   try {
     if (!MailBox.caselle.length) await MailBox.loadCaselle();
@@ -813,7 +813,7 @@ async function apriSecondoSollecito(data) {
     await MailBozze.load();
     if (MailBozze.get(id)) return openMailBozza(id);
   } catch { /* resta in Bozze */ }
-  showToast('Il secondo sollecito a GLS è in Brand → T&C Factory → Mail → Bozze', 'error');
+  showToast('Il sollecito a GLS è in Brand → T&C Factory → Mail → Bozze', 'error');
 }
 
 // Cosa succede ai task della conversazione inviando la risposta: si completano tutti,
@@ -1299,7 +1299,7 @@ async function sendMailReply() {
       throw new Error(dett?.error || error.message || 'Invio non riuscito');
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
-    showToast(`Risposta inviata${data.sollecito_gls?.inviati?.length ? ', GLS sollecitato' : ''}${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
+    showToast(`Risposta inviata${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
     if (MailBox.bozzaId) {
       await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
       MailBox.bozzaId = null;
@@ -1517,7 +1517,25 @@ function openMailCompose(bozza = null) {
     document.getElementById('mc-a-nome').value = bozza.a_nome || '';
     document.getElementById('mc-oggetto').value = bozza.oggetto;
     setTimeout(() => document.getElementById('mc-testo')?.focus(), 50);
+    if (bozza.allegati?.length) caricaAllegatiBozza(bozza);
   } else setTimeout(() => document.getElementById('mc-ordine')?.focus(), 50);
+}
+
+// Bozza preparata coi file nello storage (es. modulo e documento del disconoscimento per GLS): si allegano da soli
+async function caricaAllegatiBozza(bozza) {
+  const send = document.getElementById('mc-send');
+  if (send) send.disabled = true;
+  const persi = [];
+  for (const a of bozza.allegati) {
+    const { data, error } = await supabaseClient.storage.from(a.bucket).download(a.percorso);
+    if (error || !data) { persi.push(a.nome); continue; }
+    if (MailNuova.bozza !== bozza.id) return;   // bozza chiusa nel frattempo
+    if (!MailAllegati.nuova.some(f => f.name === a.nome)) MailAllegati.nuova.push(new File([data], a.nome, { type: a.tipo || data.type }));
+  }
+  if (MailNuova.bozza !== bozza.id) return;
+  renderMailAllegati('nuova');
+  if (send) send.disabled = false;
+  if (persi.length) showToast(`Allegati non caricati: ${persi.join(', ')}. Prendili dalla pratica`, 'error');
 }
 
 function renderComposeBoxes() {

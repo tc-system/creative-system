@@ -283,6 +283,21 @@ function praticaScrivi(chi) {
   openMailCompose(bozza);
 }
 
+// Disconoscimento: la mail a GLS preparata in Bozze coi file allegati; se non c'è, una nuova già compilata
+async function praticaApriBozzaGls() {
+  const p = Pratiche.scheda?.pratica;
+  if (!p) return;
+  try {
+    if (!MailBox.caselle.length) await MailBox.loadCaselle();
+    if (!MailFirme.caricate) await MailFirme.load();
+    await MailBozze.load();
+  } catch { /* si apre la mail nuova */ }
+  const b = MailBozze.lista.find(x => x.pratica === p.id);
+  if (!b) { showToast('Bozza per GLS non trovata: allega tu i file della pratica', 'error'); return praticaScrivi('gls'); }
+  openMailBozza(b.id);
+  MailBox.dopoInvioPronto = () => { if (Pratiche.aperta === p.id) praticaRicarica(); };   // dopo l'apertura: la bozza lo azzera
+}
+
 async function praticaNuova() {
   const negozio = comNegozio(Comun.negozio);
   const tipo = await uiScegli('Che pratica apri?', Object.entries(PRATICA_TIPI).map(([value, t]) => ({ value, label: t.lungo || t.label })), { title: `Nuova pratica · ${negozio.label}` });
@@ -310,7 +325,8 @@ function renderPraticaDisconoscimento(p, s) {
     <button type="button" class="btn btn-primary btn-sm" onclick="praticaMandaModulo()">${Icons.mail(14)} ${fase === 'verifica' ? 'Manda il modulo al cliente' : 'Rimanda il modulo'}</button>
     <button type="button" class="btn btn-secondary btn-sm" onclick="praticaCopiaLink()">Copia il link</button>`;
   else if (!chiusa && fase === 'modulo_firmato') azioni = `
-    <p class="pr-dato pr-avviso">L'invio automatico a GLS non è riuscito: scrivi a GLS e allega i file qui sotto.</p>`;
+    <p class="pr-dato pr-avviso">Mail a GLS col modulo e il documento pronta in Bozze: mandala tu, poi parte la conferma al cliente.</p>
+    <button type="button" class="btn btn-primary btn-sm" onclick="praticaApriBozzaGls()">${Icons.mail(14)} Apri la mail a GLS</button>`;
   else if (!chiusa && fase === 'inviato_gls') azioni = `
     <p class="pr-dato pr-avviso">Modulo mandato a GLS il ${ctrlFmtQuando(p.gls_inviata_at)}: ora va rispedito l'ordine.</p>
     <button type="button" class="btn btn-primary btn-sm" onclick="praticaRispedito()">${Icons.truck(14)} Segna rispedito</button>`;
