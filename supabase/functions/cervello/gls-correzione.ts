@@ -1,15 +1,16 @@
-// T&C Factory — Correzione dell'indirizzo di un pacco già partito: mail automatica a GLS.
+// T&C Factory — Correzione dell'indirizzo di un pacco già partito: mail a GLS pronta in Bozze.
 //
 // Il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (nessuna giacenza: per quella
-// c'è lo svincolo). Shopify non serve più: il pacco lo devia GLS. Il cervello scrive da solo alla sede
-// di partenza (Lucca) da riccardo@tcfactory.it, col tracking nell'oggetto, se:
+// c'è lo svincolo). Shopify non serve più: il pacco lo devia GLS. Il cervello prepara in Mail → Bozze la mail
+// alla sede di partenza (Lucca) da riccardo@tcfactory.it, col tracking nell'oggetto, e la invia una persona
+// (le mail a GLS non partono mai da sole, Riccardo 2026-12-18), se:
 //   • la mail chiede solo il cambio d'indirizzo e cita un solo ordine, che è del mittente;
 //   • il mittente è autentico (Aruba) oppure scrive dal modulo contatti col telefono dell'ordine;
 //   • il pacco è in viaggio, senza problemi, e per quel tracking GLS non ha già avuto una correzione.
-// La risposta al cliente resta a una persona; nel task la nota dice che GLS è già stata avvisata.
+// La risposta al cliente resta a una persona e non parte prima della mail a GLS (è nei dubbi del task).
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { inviaNuova } from '../_shared/mail.ts';
+import { bozzaGls } from '../_shared/bozza-gls.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { haCivico } from '../_shared/ordini-dati.ts';
 import { mittenteVerificato } from './indirizzi.ts';
@@ -85,18 +86,20 @@ export function testoGls(testi: Map<string, Row>, c: { ordine: Row; tracking: Ro
   });
 }
 
-// Manda la correzione, una volta sola per tracking. Ritorna i campi da mettere nell'analisi del task.
+// Prepara la correzione in Bozze, una volta sola per tracking. Ritorna i campi da mettere nell'analisi del task.
 export async function mandaCorrezioneGls(db: SupabaseClient, c: Row): Promise<Row> {
   const tracking = c.tracking.numero;
+  // Già preparata da un'altra mail: se la bozza aspetta ancora si usa quella, se è partita GLS è avvisata
   const { data: gia } = await db.from('tasks').select('id').eq('analisi->gls_correzione->>tracking', tracking)
-    .not('analisi->gls_correzione->>inviata_at', 'is', null).limit(1);
-  if (gia?.length) return { gls_correzione: { tracking, gia_mandata: true } };
-  const { data: casella } = await db.from('mail_caselle').select('*').eq('id', GLS_CASELLA).maybeSingle();
-  if (!casella) return { gls_correzione: { tracking, errore: 'casella riccardo@tcfactory.it non trovata' } };
+    .or('analisi->gls_correzione->>inviata_at.not.is.null,analisi->gls_correzione->>bozza.not.is.null').limit(1);
+  if (gia?.length) {
+    const { data: ferma } = await db.from('mail_bozze').select('id').is('inviata_at', null).eq('a', GLS_MAIL).ilike('oggetto', `%correzione%${tracking}%`).limit(1);
+    return { gls_correzione: ferma?.length ? { tracking, a: GLS_MAIL, bozza: ferma[0].id } : { tracking, gia_mandata: true } };
+  }
   const { oggetto, testo } = testoGls(await testiMail(db), c as { ordine: Row; tracking: Row; indirizzo: Row; telefono: string });
   try {
-    await inviaNuova(db, casella, GLS_MAIL, 'GLS', oggetto, testo);
-    return { gls_correzione: { tracking, a: GLS_MAIL, indirizzo: c.indirizzo, inviata_at: new Date().toISOString() } };
+    const bozza = await bozzaGls(db, { oggetto, testo, nota: `Correzione dell'indirizzo per ${c.ordine.numero}: mandala prima di rispondere al cliente` });
+    return { gls_correzione: { tracking, a: GLS_MAIL, indirizzo: c.indirizzo, bozza, preparata_at: new Date().toISOString() } };
   } catch (e) {
     return { gls_correzione: { tracking, errore: String(e instanceof Error ? e.message : e).slice(0, 200) } };
   }

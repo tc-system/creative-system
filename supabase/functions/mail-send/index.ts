@@ -22,6 +22,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { inviaRisposta, inviaNuova, type Allegato } from '../_shared/mail.ts';
 import { sollecitaGls } from '../_shared/sollecito-gls.ts';
+import { disconoscimentoInviatoGls } from '../_shared/disconoscimento-gls.ts';
 import { problemiOrdine } from '../_shared/ordini-dati.ts';
 
 const cors = {
@@ -184,8 +185,16 @@ async function mailNuova(db: any, utente: any, nickname: string, n: { casella?: 
     // Richiesta dei dati mancanti mandata a mano: la segue ordini-dati (risposta, task, chiusura)
     if (n.richiesta_ordine) await registraRichiesta(db, n.richiesta_ordine, a, nickname).catch(e => console.error('Richiesta dati', e));
     // Bozza preparata per questa persona, o per chiunque se invia l'amministratore (Mail → Bozze): esce dall'elenco
-    if (n.bozza) { let q = db.from('mail_bozze').update({ inviata_at: new Date().toISOString(), inviata_da: nickname })
-      .eq('id', n.bozza).is('inviata_at', null); if (!admin) q = q.eq('per', nickname); await q.then(({ error }: { error: unknown }) => error && console.error('Bozza inviata', error)); }
+    if (n.bozza) {
+      let q = db.from('mail_bozze').update({ inviata_at: new Date().toISOString(), inviata_da: nickname })
+        .eq('id', n.bozza).is('inviata_at', null);
+      if (!admin) q = q.eq('per', nickname);
+      const { data: inviata, error } = await q.select('dopo_invio').maybeSingle();
+      if (error) console.error('Bozza inviata', error);
+      // Mail a GLS del disconoscimento partita: pratica «Inviato a GLS» e conferma al cliente
+      const pratica = inviata?.dopo_invio?.disconoscimento;
+      if (pratica) await disconoscimentoInviatoGls(db, String(pratica), a).catch(e => console.error('Disconoscimento dopo l\'invio', e));
+    }
     return reply({ success: true, copia_in_inviata });
   } catch (e) {
     console.error('Mail nuova', e);

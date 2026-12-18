@@ -220,8 +220,8 @@ Regole della bozza:
 - Cambio di taglia o colore (modifica "articolo"): scrivi la bozza come conferma del cambio già fatto (per esempio "abbiamo cambiato la taglia della t-shirt da M a L, il resto dell'ordine resta uguale"), senza promettere date nuove. Se l'ordine è già spedito o l'articolo è personalizzato, modifica è "altro"
 - Gli ordini segnati "non verificato" hanno un'email diversa dal mittente: puoi dire lo stato generale dell'ordine, ma non citare indirizzi, articoli o tracking; se serve altro, chiedi di scrivere dall'email usata per l'ordine.
 - Non promettere rimborsi, sconti (tranne il codice della regola "Codice sconto") o cambi: quelli li decide l'operatore. Scrivi che la richiesta è stata presa in carico.
-- Se il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (stato "in_viaggio", senza problema), compila comunque modifica "indirizzo", ordine_modifica e nuovo_indirizzo: la correzione a GLS la manda il gestionale da solo, subito, alla sede di partenza. Nella bozza scrivi che abbiamo segnalato a GLS l'indirizzo corretto e che la correzione la fa il corriere durante il viaggio, col tracking; non mettere in "dubbi" il contatto con GLS.
-- Pacco in ritardo o fermo da giorni senza giacenza, e serve un sollecito al corriere. Se la spedizione NON ha "gls_gia_contattato_il": nella bozza scrivi "Abbiamo sollecitato GLS" con queste parole; il sollecito lo manda il gestionale da solo quando l'operatore preme «Invia risposta», quindi è vero e non va messo in "dubbi" né chiesto all'operatore. Se ha "gls_gia_contattato_il", a GLS abbiamo già scritto quel giorno ("risposta_gls" è quello che ci ha risposto, se c'è): NON scrivere "abbiamo sollecitato GLS", scrivi che avevamo già scritto a GLS quel giorno e "Mandiamo un secondo sollecito a GLS" con queste parole; il secondo lo manda sempre l'operatore a mano e il gestionale glielo prepara: non metterlo in "dubbi". Vale solo per il sollecito: non scrivere mai che abbiamo fatto altro con GLS (aperto una verifica, cambiato la consegna, telefonato) se non risulta dai dati o da un'altra di queste regole.
+- Se il cliente corregge l'indirizzo di un ordine già spedito e in viaggio (stato "in_viaggio", senza problema), compila comunque modifica "indirizzo", ordine_modifica e nuovo_indirizzo: la mail di correzione a GLS la prepara il gestionale e la manda l'operatore prima della risposta. Nella bozza scrivi che abbiamo segnalato a GLS l'indirizzo corretto e che la correzione la fa il corriere durante il viaggio, col tracking; non mettere in "dubbi" il contatto con GLS.
+- Pacco in ritardo o fermo da giorni senza giacenza, e serve un sollecito al corriere. Se la spedizione NON ha "gls_gia_contattato_il": nella bozza scrivi "Abbiamo sollecitato GLS" con queste parole; la mail di sollecito a GLS la prepara il gestionale quando l'operatore preme «Invia risposta» e lui la manda subito dopo, quindi non va messa in "dubbi" né chiesta all'operatore. Se ha "gls_gia_contattato_il", a GLS abbiamo già scritto quel giorno ("risposta_gls" è quello che ci ha risposto, se c'è): NON scrivere "abbiamo sollecitato GLS", scrivi che avevamo già scritto a GLS quel giorno e "Mandiamo un secondo sollecito a GLS" con queste parole; il secondo lo manda sempre l'operatore a mano e il gestionale glielo prepara: non metterlo in "dubbi". Vale solo per il sollecito: non scrivere mai che abbiamo fatto altro con GLS (aperto una verifica, cambiato la consegna, telefonato) se non risulta dai dati o da un'altra di queste regole.
 - Se la spedizione ha stato "svincolata", le istruzioni a GLS le abbiamo già date (il giorno in "svincolata_il"): NON scrivere che il pacco è in giacenza o in attesa di istruzioni, NON scrivere che le mandiamo ora o di nuovo, non compilare "svincolo" e non proporre il ritiro in sede. Scrivi che abbiamo già dato a GLS le istruzioni per la consegna e che il deposito rimetterà in consegna il pacco nei prossimi giorni lavorativi, senza date precise; se il cliente indica un telefono o un indirizzo nuovo, mettilo in "dubbi" per l'operatore.
 - Se la spedizione ha stato "ferma_dopo_svincolo", le istruzioni a GLS le abbiamo già date (vedi "svincoli_gia_fatti" e "storico") e il corriere non è riuscito di nuovo a consegnare: NON compilare "svincolo" e non scrivere che mandiamo nuove istruzioni. Scrivi con chiarezza cosa è successo (date dei tentativi falliti, con la causa se GLS la indica) e che lo chiameremo noi al telefono per capire insieme come fargli arrivare il pacco; se non abbiamo il suo numero, chiediglielo. Non scrivere che il pacco è "in giacenza in attesa di istruzioni" come fosse la prima volta.
 - Se compili "svincolo", la bozza è la conferma che parte DOPO che l'operatore ha dato le istruzioni a GLS: scrivi che abbiamo comunicato a GLS come consegnare il pacco (riassumi la scelta) e che il corriere lo riporterà nei prossimi giorni lavorativi, senza date precise. In quel caso le istruzioni a GLS non sono un dubbio.
@@ -688,7 +688,7 @@ const soloRichiesta = (a: Row) => a.chiede_dati === true && a.categoria === 'mod
 async function puòRispondereDaSolo(db: SupabaseClient, tipo: Row | undefined, a: Row, ordini: Row[], mittente: string) {
   if ((tipo?.autonomia !== 'automatico' && !soloRichiesta(a)) || (a.dubbi || '').trim() || !(a.bozza || '').trim()) return false;
   if (a.chiede_rimborso) return false;   // rimborsi: sempre una persona
-  if (diceSollecito(a.bozza) || diceSecondo(a.bozza)) return false;   // il sollecito a GLS parte col clic su «Invia risposta» (mail-send)
+  if (diceSollecito(a.bozza) || diceSecondo(a.bozza)) return false;   // il sollecito a GLS si prepara col clic su «Invia risposta» (mail-send)
   if (a.modifica === 'articolo') return false;   // cambio taglia/colore: la bozza parte solo dopo il cambio (articoli.ts)
   // Ordine in ritardo: risponde da solo con scuse e stima, tranne quando è stato saltato nella coda (problema vero)
   // o la coda non si conosce (Riccardo 2026-12-12)
@@ -1053,16 +1053,19 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       a.priorita = 'urgente';
       a.titolo = `SVINCOLO DA MANDARE · ${a.titolo}`;
     }
-    // Pacco già in viaggio con l'indirizzo sbagliato: la correzione a GLS parte subito, la risposta resta a una persona
+    // Pacco già in viaggio con l'indirizzo sbagliato: la correzione a GLS si prepara in Bozze e la manda una persona,
+    // la risposta al cliente aspetta (dice che GLS è stata avvisata)
     const cg = correzioneGls(a, mail, mittente, ordini, tracciate || []);
     const gls: Row = cg?.ok ? await mandaCorrezioneGls(db, cg) : {};
-    if (gls.gls_correzione?.inviata_at || gls.gls_correzione?.gia_mandata) {
-      const quando = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      a.note = `${gls.gls_correzione.gia_mandata ? `Correzione dell'indirizzo già mandata a GLS per ${gls.gls_correzione.tracking}.` : `Correzione dell'indirizzo mandata a GLS (${GLS_MAIL}) il ${quando}: la trovi nelle Inviate.`} ${a.note || ''}`.trim();
+    if (gls.gls_correzione?.gia_mandata) {
+      a.note = `Correzione dell'indirizzo già mandata a GLS per ${gls.gls_correzione.tracking}. ${a.note || ''}`.trim();
       a.titolo = `GLS AVVISATA · ${a.titolo}`;
+    } else if (gls.gls_correzione?.bozza) {
+      a.dubbi = `Correzione dell'indirizzo per GLS (${GLS_MAIL}) pronta in Mail → Bozze: mandala tu, poi invia la risposta. ${a.dubbi || ''}`.trim();
+      a.titolo = `GLS DA AVVISARE · ${a.titolo}`;
     } else if ((cg && !cg.ok) || gls.gls_correzione?.errore) {
       const motivo = cg && !cg.ok ? cg.motivo : gls.gls_correzione.errore;
-      a.dubbi = `Correzione a GLS NON mandata in automatico (${motivo}): scrivi tu a GLS prima di inviare la bozza. ${a.dubbi || ''}`.trim();
+      a.dubbi = `Correzione a GLS NON preparata (${motivo}): scrivi tu a GLS prima di inviare la bozza. ${a.dubbi || ''}`.trim();
     }
     // Anticipo chiesto dal cliente (regalo, compleanno): tag «Priorità» su Shopify e task che resta aperto
     const ant = a.anticipo ? await anticipa(db, a, ordini, mittente) : null;

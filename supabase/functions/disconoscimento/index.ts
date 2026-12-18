@@ -5,22 +5,22 @@
 //   2. scarica la "Dichiarazione autografa per disconoscimento firma" della sede GLS di Lucca già compilata
 //      con i suoi dati (azione pdf), la stampa e la firma a mano
 //   3. carica il modulo firmato e il documento d'identità (azione carica)
-// Al caricamento la funzione manda tutto a GLS (lucca@gls-italy.com, da riccardo@tcfactory.it), segna la
-// pratica "inviata a GLS: da rispedire" e conferma al cliente dalla casella del negozio.
+// Al caricamento la funzione prepara in Mail → Bozze la mail a GLS (lucca@gls-italy.com, da riccardo@tcfactory.it)
+// col modulo e il documento allegati: la invia una persona (mai da sola, Riccardo 2026-12-18). All'invio la pratica
+// diventa "inviata a GLS: da rispedire" e il cliente riceve la conferma (_shared/disconoscimento-gls.ts).
 // Il cliente non vede mai il nome T&C Factory: solo il negozio.
 //
 // Va pubblicata con --no-verify-jwt: la chiave è il token della pratica (uuid casuale, uno per pratica).
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage } from 'npm:pdf-lib@1.17.1';
-import { inviaNuova, type Allegato } from '../_shared/mail.ts';
+import { bozzaGls } from '../_shared/bozza-gls.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
 
 const GLS_MAIL = 'lucca@gls-italy.com';
-const GLS_CASELLA = 'tcfactory';           // a GLS si scrive sempre da riccardo@tcfactory.it
 const MAX_FILE = 15 * 1024 * 1024;
 const MAX_FILES = 6;
 const TIPI_OK = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp'];
@@ -184,7 +184,7 @@ async function modulo(x: Pratica, d: ReturnType<typeof dati>, firma?: { png: Uin
   return await pdf.save();
 }
 
-// ── Caricamento: file nello storage, pratica aggiornata, mail a GLS e conferma al cliente ──
+// ── Caricamento: file nello storage, pratica aggiornata, mail a GLS pronta in Bozze ──
 async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   const p = x.p;
 
@@ -228,7 +228,7 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
   if (!preso?.length) return json({ success: true, gia: true });
   const annulla = () => db.from('pratiche').update({ fase: p.fase }).eq('id', p.id);
 
-  const file: Row[] = [], allegati: Allegato[] = [];
+  const file: Row[] = [];
   const stamp = Date.now();
   for (const [i, { cosa, contenuto, tipo, est, dimensione }] of letti.entries()) {
     const nome = `${cosa === 'modulo' ? 'Disconoscimento firma' : 'Documento identità'} ${x.tracking}${letti.filter(t => t.cosa === cosa).length > 1 ? ` ${i + 1}` : ''}.${est}`;
@@ -236,7 +236,6 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
     const { error } = await db.storage.from('disconoscimenti').upload(percorso, contenuto, { contentType: tipo, upsert: false });
     if (error) { await annulla(); return json({ success: false, error: 'Caricamento non riuscito, riprova' }, 500); }
     file.push({ percorso, nome, tipo, dimensione, cosa });
-    allegati.push({ nome, tipo, contenuto });
   }
   const caricato_at = new Date().toISOString();
   await db.from('pratiche').update({ modulo: { dati: d, file, caricato_at, firmato_telefono: firmatoTelefono }, fase: 'modulo_firmato', stato: 'aperta', updated_at: caricato_at }).eq('id', p.id);
@@ -253,39 +252,24 @@ async function carica(db: SupabaseClient, x: Pratica, form: FormData) {
     tracking: x.tracking, ordine: p.numero || '', cliente,
     dettagli: `${p.numero ? ` (rif. ${p.numero})` : ''}, ${cliente}${indirizzo ? `, ${indirizzo}` : ''}`, consegna: consegna ? ` ${consegna}` : '',
   });
-  const oggetto = mGls.oggetto, testoGls = mGls.testo;
-  const { data: casellaGls } = await db.from('mail_caselle').select('*').eq('id', GLS_CASELLA).maybeSingle();
-  let inviataGls = false, erroreGls = '';
+  // Pratica di prova: la mail "per GLS" va a noi
+  const { data: noi } = p.prova ? await db.from('mail_caselle').select('indirizzo').eq('id', 'tcfactory').maybeSingle() : { data: null };
+  let pronta = false;
   try {
-    if (!casellaGls) throw new Error('casella riccardo@tcfactory.it non trovata');
-    // Pratica di prova: la mail "per GLS" arriva a noi
-    await inviaNuova(db, casellaGls, p.prova ? casellaGls.indirizzo : GLS_MAIL, 'GLS', p.prova ? `[PROVA] ${oggetto}` : oggetto, testoGls, 'negozio', allegati);
-    inviataGls = true;
+    await bozzaGls(db, {
+      a: p.prova ? noi?.indirizzo : GLS_MAIL, oggetto: p.prova ? `[PROVA] ${mGls.oggetto}` : mGls.oggetto, testo: mGls.testo,
+      nota: `Disconoscimento ${p.numero || x.tracking}: modulo e documento allegati`,
+      allegati: file.map(f => ({ bucket: 'disconoscimenti', percorso: f.percorso, nome: f.nome, tipo: f.tipo })),
+      dopo_invio: { disconoscimento: p.id },
+    });
+    pronta = true;
   } catch (e) {
-    erroreGls = (e instanceof Error ? e.message : String(e)).slice(0, 200);
-    console.error('Disconoscimento → GLS', p.id, erroreGls);
+    console.error('Disconoscimento → bozza GLS', p.id, e instanceof Error ? e.message : e);
   }
-  const ora_ = new Date().toISOString();
-  if (inviataGls) {
-    await db.from('pratiche').update({ fase: 'inviato_gls', gls_inviata_at: ora_, stato: 'aperta', updated_at: ora_ }).eq('id', p.id);
-    await db.from('pratiche_note').insert({ pratica_id: p.id, testo: p.prova ? 'PROVA: mail "per GLS" e conferma al cliente mandate a riccardo@tcfactory.it' : `Disconoscimento mandato a GLS (${GLS_MAIL}) con il modulo e il documento: ora va rispedito l'ordine` });
-  } else {
-    await db.from('pratiche_note').insert({ pratica_id: p.id, testo: `Invio a GLS NON riuscito (${erroreGls}): manda tu il modulo a ${GLS_MAIL} dalla scheda` });
-  }
-
-  // Conferma al cliente dal negozio: abbiamo il modulo, è partito a GLS, prepariamo la nuova spedizione
-  if (x.casella && (p.email || p.prova) && inviataGls) {
-    const nome = maiuscole(String(cliente).split(' ')[0] || '');
-    const mConf = mailOriginale(testi, 'disconoscimento-conferma', { nome, tracking: x.tracking, ordine: p.numero || '', negozio: negozioNome(x) || x.casella.nome });
-    const conferma = mConf.testo;
-    try {
-      const { data: noi } = p.prova ? await db.from('mail_caselle').select('indirizzo').eq('id', GLS_CASELLA).maybeSingle() : { data: null };
-      await inviaNuova(db, x.casella, p.prova ? noi?.indirizzo : p.email, p.cliente || null, `${p.prova ? '[PROVA] ' : ''}${mConf.oggetto}`.trim(), conferma);
-    } catch (e) {
-      console.error('Disconoscimento → conferma cliente', p.id, e instanceof Error ? e.message : e);
-    }
-  }
-  return json({ success: true, inviata_gls: inviataGls });
+  await db.from('pratiche_note').insert({ pratica_id: p.id, testo: pronta
+    ? 'Mail a GLS col modulo e il documento pronta in Mail → Bozze: mandala tu, poi parte la conferma al cliente'
+    : `Mail a GLS NON preparata: scrivi tu a ${GLS_MAIL} dalla scheda allegando i file` });
+  return json({ success: true });
 }
 
 Deno.serve(async (req) => {
