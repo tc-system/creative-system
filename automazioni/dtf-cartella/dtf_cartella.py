@@ -1869,17 +1869,40 @@ def leggi_config():
 
 def monta_nas(nas):
     """Collega la condivisione del NAS per questo utente (es. ~/NAS/DATI) se non è già collegata.
-    nas: { server, share, mount, credenziali } — credenziali = file con utente e password (600)."""
+    nas: { server, share, mount, credenziali } — credenziali = file con utente e password (600).
+    Un collegamento solo (2026-12-18): dtf_cartella.py e bozze_nas.py partono insieme ogni 5 minuti e, trovato il NAS
+    staccato, lo collegavano tutti e due (stessa cartella montata due volte). Ora chi collega tiene nas.lock e l'altro
+    aspetta e riusa il collegamento; un collegamento rimasto ma che non risponde si stacca prima di rifarlo."""
     mount = os.path.expanduser(nas['mount'])
-    if os.path.ismount(mount):
+    if nas_vivo(mount):
         return
-    os.makedirs(mount, exist_ok=True)
-    with open(os.path.expanduser(nas['credenziali'])) as f:
-        utente, _, password = f.read().partition('\n')
-    url = f"//{urllib.parse.quote(utente.strip(), safe='')}:{urllib.parse.quote(password.strip(), safe='')}@{nas['server']}/{nas['share']}"
-    r = subprocess.run(['/sbin/mount_smbfs', '-N', url, mount], capture_output=True, text=True)
-    if r.returncode != 0:
-        print('NAS non collegato:', (r.stderr or '').replace(password.strip(), '***').strip(), file=sys.stderr)
+    os.makedirs(DIR_DATI, exist_ok=True)
+    with open(os.path.join(DIR_DATI, 'nas.lock'), 'w') as blocco:
+        fcntl.flock(blocco, fcntl.LOCK_EX)   # l'altro script, se sta collegando, finisce in pochi secondi
+        if nas_vivo(mount):
+            return
+        if os.path.ismount(mount):   # collegato ma non risponde: si stacca, poi si ricollega
+            subprocess.run(['/sbin/umount', '-f', mount], capture_output=True)
+        os.makedirs(mount, exist_ok=True)
+        with open(os.path.expanduser(nas['credenziali'])) as f:
+            utente, _, password = f.read().partition('\n')
+        url = f"//{urllib.parse.quote(utente.strip(), safe='')}:{urllib.parse.quote(password.strip(), safe='')}@{nas['server']}/{nas['share']}"
+        r = subprocess.run(['/sbin/mount_smbfs', '-N', url, mount], capture_output=True, text=True)
+        if r.returncode != 0:
+            print('NAS non collegato:', (r.stderr or '').replace(password.strip(), '***').strip(), file=sys.stderr)
+        else:   # quante volte si ricollega: se succede spesso, la causa è da cercare sul NAS
+            print(datetime.now().isoformat(timespec='seconds'), 'NAS ricollegato', file=sys.stderr)
+
+
+def nas_vivo(mount):
+    """Collegato e risponde (un collegamento caduto resta come cartella ma non si legge)."""
+    if not os.path.ismount(mount):
+        return False
+    try:
+        os.listdir(mount)
+        return True
+    except OSError:
+        return False
 
 
 def main():
