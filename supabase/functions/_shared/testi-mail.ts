@@ -110,6 +110,26 @@ GLS tiene il pacco solo per pochi giorni, poi torna da noi: rispondici appena pu
 Grazie,
 {negozio}`,
   },
+  'giacenza-sollecito': {
+    oggetto: 'Il tuo ordine {ordine} è fermo da GLS',
+    testo: `Ciao {nome},
+ti riscriviamo per il tuo ordine {ordine}: il pacco è ancora fermo nel deposito GLS e non abbiamo ricevuto la tua risposta.
+
+{se:rientro_oggi}GLS può rimandarcelo indietro già da oggi: rispondici subito, così diamo le istruzioni al corriere.
+{se:rientro_dopo}Da {rientro} GLS può rimandarcelo indietro: rispondici prima di quel giorno.
+
+L'indirizzo di consegna che abbiamo è: {indirizzo}
+
+Rispondi a questa mail scegliendo come vuoi riceverlo:
+1. Nuova consegna allo stesso indirizzo, con una telefonata del corriere prima di passare.
+2. Consegna a un altro indirizzo, oppure all'indirizzo corretto: scrivici l'indirizzo completo, con frazione, interno e nome sul campanello se servono.
+3. Ritiro alla sede GLS della tua zona.
+
+{se:senza_telefono}Scrivici anche un numero di telefono: serve al corriere per avvisarti.
+
+Grazie,
+{negozio}`,
+  },
   'avviso-in-consegna': {
     oggetto: "Oggi ti arriva l'ordine {ordine}",
     testo: `Ciao {nome},
