@@ -892,6 +892,26 @@ def trova_profilo_stampa(libreria):
     return None
 
 
+# Grafiche dei PDF di stampa a 150 dpi sulla pagina 23x43 (Customily le dà a 300): PDF della metà più leggeri
+# (Riccardo, 2026-12-18). Solo i PDF di stampa: la libreria dei calzini riceve sempre il file originale.
+DPI_STAMPA = 150
+
+
+def a_dpi_stampa(f):
+    """Riduce il PNG a DPI_STAMPA sulla pagina di stampa, se è più grande; profilo colore e trasparenza restano."""
+    W, H = PAGINA_STAMPA
+    dest = (round(W / 72 * DPI_STAMPA), round(H / 72 * DPI_STAMPA))
+    with Image.open(f) as im:
+        if im.width <= dest[0]:
+            return
+        im.load()
+        icc = im.info.get('icc_profile')
+        if im.mode not in ('RGB', 'RGBA', 'L', 'LA'):
+            im = im.convert('RGBA' if 'A' in im.getbands() or 'transparency' in im.info else 'RGB')
+        out = im.resize(dest, Image.Resampling.LANCZOS)
+    out.save(f, 'PNG', compress_level=1, **({'icc_profile': icc} if icc else {}))
+
+
 def converti_al_profilo(f, profilo, trasformazioni):
     """Converte il PNG (sRGB o il suo profilo incorporato) nel profilo di stampa, trasparenza compresa."""
     with Image.open(f) as im:
@@ -1106,6 +1126,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                 else:
                     if abs(w / h - W / H) > 0.01:
                         raise ValueError(f'formato {w}x{h}, non 23x43')
+                    a_dpi_stampa(f)
                     with Image.open(f) as im:
                         solo_sopra = any(t in titolo.lower() for t in DUE_PER_PAGINA) and meta_bassa_vuota(im)
                     if profilo:
