@@ -581,6 +581,42 @@ def disegna_flash_sale(c, sotto, sopra):
     c.restoreState()
 
 
+# Scorte dei calzini (richiesta utente 2026-12-19, sql/mattino-scorte.sql): i calzini del foglio «Tutti i calzini» già
+# stampati si prendono dalla scorta e non vanno nei file di stampa. Gli ordini con calzini dalla scorta o della Flash Sale
+# hanno il loro DDT («Ciucciami - Flash Sale e scorte DDT.pdf») e accanto il PDF dei soli calzini da stampare
+NEGOZIO_SCORTE = 'ciucciamilcalzino'
+TAGLIE_SCORTA = ('XS', 'S', 'M', 'L', 'XL')
+SPECIALI = 'Flash Sale e scorte'
+
+
+def taglia_scorta(l):
+    for x in (l.get('variant') or {}).get('selectedOptions') or []:
+        v = x['value'].strip().upper()
+        if v in TAGLIE_SCORTA:
+            return v
+    return None
+
+
+def ordine_speciale(o):
+    """Ordine con prodotti Flash Sale o con calzini presi dalla scorta."""
+    return any(libreria_calzini.e_flash_sale(l) or l.get('_scorta') for l in righe_ddt(o))
+
+
+def disegna_scorta(c, sotto, sopra, testo):
+    """Calzino preso dalla scorta: riquadro verde attorno alla riga e la scritta SCORTA in alto a destra."""
+    c.saveState()
+    c.setStrokeColorRGB(0.05, 0.55, 0.25)
+    c.setFillColorRGB(0.05, 0.55, 0.25)
+    c.setLineWidth(1.8)
+    c.roundRect(58, sotto, 463, sopra - sotto, 5, stroke=1, fill=0)
+    c.setFont('NotoB', 8)
+    largo = c.stringWidth(testo, 'NotoB', 8) + 12
+    c.roundRect(515 - largo, sopra - 6.5, largo, 13, 3, stroke=0, fill=1)
+    c.setFillColorRGB(1, 1, 1)
+    c.drawCentredString(515 - largo / 2, sopra - 3, testo)
+    c.restoreState()
+
+
 def ordine_flash_sale(o):
     """None se non ha prodotti Flash Sale, 0 se ha solo quelli, 1 se ne ha anche altri (evasione standard)."""
     flash = [libreria_calzini.e_flash_sale(l) for l in righe_ddt(o)]
@@ -703,8 +739,10 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
             else:
                 testi += [semplice(x) for x in simpleSplit(f"{a['key']}: {a['value']}", 'Noto', CORPO, 300)]
         flash = libreria_calzini.e_flash_sale(l)
+        scorta = l.get('_scorta') or 0
+        riquadro = flash or scorta
         alto = max(len(testi) * 14, 36, 64 if loghi else 0)
-        if y - alto - (12 if flash else 0) < 60:
+        if y - alto - (12 if riquadro else 0) < 60:
             c.showPage()
             testata()
             y = H - 120
@@ -713,6 +751,9 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         if flash:
             y -= 6
             disegna_flash_sale(c, y - alto - 5, y + 5)
+        elif scorta:
+            y -= 6
+            disegna_scorta(c, y - alto - 5, y + 5, 'SCORTA' if scorta >= l['unfulfilledQuantity'] else f'{scorta} DALLA SCORTA')
         img = miniatura((l.get('image') or {}).get('url'), cache)
         if img:
             c.drawImage(img, 91, y - 18 - alto / 2, 36, 36, preserveAspectRatio=True, anchor='c')
@@ -744,7 +785,7 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
             c.drawImage(logo, x, y - 52, 52, 44, preserveAspectRatio=True, anchor='c')
             c.drawCentredString(x + 26, y - 62, nome[:14])
         c.setFont('Noto', CORPO)
-        y -= alto + (12 if flash else 6)
+        y -= alto + (12 if riquadro else 6)
 
     c.setLineWidth(1.2)
     c.line(91, y, 513, y)
@@ -1017,12 +1058,13 @@ def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
         incorpora_profilo(Path(destinazione), profilo)
 
 
-def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None):
+def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None, unico=False):
     """I file di stampa in ordine di arrivo degli ordini, una pagina per ogni pezzo: 5 calzini uguali = 5 pagine.
     I calzini di DUE_PER_PAGINA (grafica solo nella metà alta) vanno a due per pagina, il secondo capovolto.
     Si fanno PDF di al massimo MAX_PAGINE_PDF pagine; un ordine non si divide tra due PDF se ci sta intero.
     Con il profilo (Textile della SC-F500) le grafiche sono convertite e il profilo è incorporato nel PDF.
     alla_libreria(voce, dati): riceve il file originale di Customily, per la libreria dei calzini.
+    unico: un PDF solo, senza limite di pagine, chiamato "<prefisso>.pdf" (Flash Sale e scorte, accanto al suo DDT).
     Ritorna ([(file, pagine)], ordini non riusciti)."""
     W, H = PAGINA_STAMPA
     falliti = set()
@@ -1080,8 +1122,8 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
         # Un ordine con un file non riuscito resta fuori del tutto, come prima: non si stampa a metà
         per_ordine = [x for x in per_ordine if x[0] not in falliti]
         # Gruppi di al massimo MAX_PAGINE_PDF pagine: (ordini, pagine)
-        gruppi = []
-        for ordine, pagine in per_ordine:
+        gruppi = [([o for o, _ in per_ordine], [x for _, p in per_ordine for x in p])] if unico and per_ordine else []
+        for ordine, pagine in ([] if unico else per_ordine):
             # Un ordine che sta in un PDF non si divide; uno più lungo di MAX_PAGINE_PDF riempie quello aperto
             if gruppi and len(gruppi[-1][1]) + len(pagine) > MAX_PAGINE_PDF and len(pagine) <= MAX_PAGINE_PDF:
                 gruppi.append(([], []))
@@ -1092,7 +1134,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                 gruppi[-1][0].append(ordine)
                 gruppi[-1][1].extend(pagine[:spazio])
                 pagine = pagine[spazio:]
-        nomi = [nome_pdf_stampa(prefisso, ordini) for ordini, _ in gruppi]
+        nomi = [f'{prefisso}.pdf' if unico else nome_pdf_stampa(prefisso, ordini) for ordini, _ in gruppi]
         for n_gruppo, (ordini, pagine) in enumerate(gruppi):
             nome = nomi[n_gruppo]
             if nomi.count(nome) > 1:   # un ordine solo diviso in più PDF: "Ciucciami - 6373 parte 1.pdf"
@@ -1460,6 +1502,42 @@ def giro(args, applica, reg):
             if not m.get('solo_dati'):
                 da_fermare.add((m['negozio'], num))
 
+    # 3b. Scorte dei calzini (sql/mattino-scorte.sql): in ordine di arrivo, i calzini che nel foglio ci sono già stampati
+    # si prendono dalla scorta. Un ordine già scalato in un giro passato riusa le stesse righe e non toglie altro dal foglio
+    scorta_libera, gia_prese, prese = {}, {}, {}
+    ordini_scorte = [o['name'] for n, _, _, _, ordini in per_negozio if n['id'] == NEGOZIO_SCORTE
+                     for o in ordini if (n['id'], o['name']) not in da_fermare]
+    if ordini_scorte:
+        try:
+            d = chiama_gestionale('tc_mattino_scorte', p_negozio=NEGOZIO_SCORTE, p_ordini=ordini_scorte)
+            for h, q in (d.get('quantita') or {}).items():
+                scorta_libera[h] = {t: int(v) for t, v in (q or {}).items() if t in TAGLIE_SCORTA and str(v).isdigit()}
+            for x in d.get('prese') or []:
+                gia_prese.setdefault(x['ordine'], []).append([x['h'], x['t'], int(x['n'])])
+        except Exception as e:
+            errori.append(f"Scorte dei calzini non lette, si stampa tutto ({type(e).__name__}: {str(e)[:120]})")
+
+    def dalla_scorta(negozio, ordine, l):
+        """Pezzi di questa riga presi dalla scorta (0 se nessuno)."""
+        if negozio != NEGOZIO_SCORTE or not libreria_calzini.e_calzino(negozio, l) or libreria_calzini.personalizzata(l):
+            return 0
+        h, t = (l.get('product') or {}).get('handle'), taglia_scorta(l)
+        if not h or not t:
+            return 0
+        if ordine in gia_prese:
+            for x in gia_prese[ordine]:
+                if x[0] == h and x[1] == t and x[2] > 0:
+                    presi = min(x[2], l['unfulfilledQuantity'])
+                    x[2] -= presi
+                    return presi
+            return 0
+        libero = scorta_libera.get(h, {}).get(t, 0)
+        presi = min(libero, l['unfulfilledQuantity'])
+        if presi:
+            scorta_libera[h][t] = libero - presi
+            prese.setdefault(ordine, []).append((h, t, presi))
+        return presi
+
     # 4. File di stampa: esclusi gli ordini con articoli o scritte da modificare o da annullare, per non stampare un file sbagliato
     voci_stampa = []
     libreria = libreria_calzini.Libreria()
@@ -1477,12 +1555,19 @@ def giro(args, applica, reg):
                     continue   # già stampato: solo sul DDT
                 if n['id'] in NEGOZI_DTF and capo_dtf(l):
                     continue   # le t-shirt vanno nei fogli DTF
+                pezzi = l['unfulfilledQuantity']
+                scorta = dalla_scorta(n['id'], o['name'], l)
+                if scorta:
+                    l['_scorta'] = scorta   # sul DDT col riquadro SCORTA
+                    pezzi -= scorta
+                    if pezzi <= 0:
+                        continue
                 url = url_file_stampa(l)
                 if url:
                     # "Personalizzato Bello ... ma la figa/il c***o": Customily dà solo lo sfondo, la scritta si aggiunge qui
                     finale = bello.finale_da_titolo(l['title']) if n['id'] == 'ciucciamilcalzino' else None
                     ritocco = (finale, bello.testo_cliente(l['customAttributes'])) if finale else None
-                    voci_stampa.append((n['id'], o['name'], l['title'], url, l['unfulfilledQuantity'], ritocco, (l, o['createdAt'])))
+                    voci_stampa.append((n['id'], o['name'], l['title'], url, pezzi, ritocco, (l, o['createdAt'])))
                     continue
                 # Senza il file di Customily: quello messo a mano, quello già prodotto da Customily per lo stesso
                 # calzino e colore (libreria), quello nostro sul NAS (Ciucciami: dentro libreria.file; Bienjugado Fun senza nome)
@@ -1499,7 +1584,7 @@ def giro(args, applica, reg):
                             senza_file[n['id']].append(senza_file_motivo(o, l, f'nome non composto ({str(e)[:80]}), file da fare a mano'))
                             continue
                 if file:
-                    voci_stampa.append((n['id'], o['name'], l['title'], file, l['unfulfilledQuantity'], None, None))
+                    voci_stampa.append((n['id'], o['name'], l['title'], file, pezzi, None, None))
                 elif calzino and not libreria_calzini.personalizzata(l):
                     dove = libreria.nome_a_mano(n['id'], l)
                     senza_file[n['id']].append(senza_file_motivo(o, l, (
@@ -1530,28 +1615,33 @@ def giro(args, applica, reg):
             pdf_stampa.setdefault(i, []).append((cartella / nome, 0, dentro))
             # Al giro questi ordini avevano il file (anche dalla libreria dei calzini, che qui può mancare)
             senza_file[i] = [x for x in senza_file[i] if not any(x.startswith((f'{o},', f'{o}:')) for o in dentro)]
+    # Ordini con Flash Sale o calzini dalla scorta: i loro calzini da stampare in un PDF a parte, accanto al loro DDT
+    speciali = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini if ordine_speciale(o)}
+    pdf_speciali = {}
     for i, prefisso in ([] if args.gruppi else NEGOZI_FILE_STAMPA.items()):
-        voci = [v[1:] for v in voci_stampa if v[0] == i]
-        if not voci:
-            continue
+        for unico in (False, True):
+            voci = [v[1:] for v in voci_stampa if v[0] == i and ((i, v[1]) in speciali) == unico]
+            if not voci:
+                continue
 
-        def alla_libreria(k, dati, voci=voci, i=i):
-            riga, data = voci[k][5]
-            libreria.registra(i, riga, voci[k][0], data, dati)
-        try:
-            if profilo_stampa is None:
-                profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
-            if not profilo_stampa:
-                avvisi_stampa[i].append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
-            creati, falliti = crea_pdf_stampa(cartella, prefisso, voci, avvisi_stampa[i], profilo_stampa or None, alla_libreria)
-            falliti_stampa |= {(i, x) for x in falliti}
-            if creati:
-                pdf_stampa[i] = creati
-        except Exception as e:
-            falliti_stampa |= {(i, v[0]) for v in voci}
-            errori.append(f"{nomi[i]}: PDF dei file di stampa non riuscito ({type(e).__name__}: {str(e)[:100]})")
-            errori_negozio[i] = errori[-1]
-            problemi[i].append(errori[-1])
+            def alla_libreria(k, dati, voci=voci, i=i):
+                riga, data = voci[k][5]
+                libreria.registra(i, riga, voci[k][0], data, dati)
+            try:
+                if profilo_stampa is None:
+                    profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
+                if not profilo_stampa and not unico:
+                    avvisi_stampa[i].append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
+                creati, falliti = crea_pdf_stampa(cartella, f'{prefisso} - {SPECIALI}' if unico else prefisso, voci, avvisi_stampa[i],
+                                                  profilo_stampa or None, alla_libreria, unico=unico)
+                falliti_stampa |= {(i, x) for x in falliti}
+                if creati:
+                    (pdf_speciali if unico else pdf_stampa)[i] = creati
+            except Exception as e:
+                falliti_stampa |= {(i, v[0]) for v in voci}
+                errori.append(f"{nomi[i]}: PDF dei file di stampa{f' {SPECIALI}' if unico else ''} non riuscito ({type(e).__name__}: {str(e)[:100]})")
+                errori_negozio[i] = errori[-1]
+                problemi[i].append(errori[-1])
     try:
         if not args.gruppi:
             libreria.salva()
@@ -1616,8 +1706,8 @@ def giro(args, applica, reg):
     # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con qualcosa da guardare (Calzini - Custom, non pagati,
     # file mancanti, da modificare) stanno tutti in un unico "DDT ordini con problemi.pdf", col riepilogo in prima pagina.
     # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini.pdf"
-    # Ogni ordine con prodotti Flash Sale sta a parte in "Ciucciami - DDT Flash Sale.pdf" (richiesta utente 2026-12-17): prima
-    # quelli di sola Flash Sale, poi i misti, che hanno anche pagine nei PDF di stampa e sono elencati nelle Keywords (js/file-mattino.js)
+    # Ogni ordine con prodotti Flash Sale o calzini dalla scorta sta a parte in "Ciucciami - Flash Sale e scorte DDT.pdf",
+    # accanto a "Ciucciami - Flash Sale e scorte.pdf" coi suoi calzini da stampare (2026-12-19; prima «DDT Flash Sale» coi misti nelle Keywords)
     cache = {}
     def file_mancanti(i, o):
         inizio = (f"{o['name']},", f"{o['name']}:")
@@ -1659,13 +1749,12 @@ def giro(args, applica, reg):
         da_guardare = [o for o in tutti if precedenza(i, o) < 3]
         con_problemi += [(precedenza(i, o), k, o['createdAt'], n, shop, o) for o in da_guardare]
         resto = {o['name']: o for o in tutti if o not in da_guardare}
-        flash = sorted([o for o in resto.values() if ordine_flash_sale(o) is not None], key=lambda o: (ordine_flash_sale(o), o['createdAt']))
-        if flash:
-            misti = [resto.pop(o['name'])['name'] for o in flash if ordine_flash_sale(o) == 1]
-            for o in flash:
-                resto.pop(o['name'], None)
-            pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT Flash Sale.pdf", [(n, shop, o) for o in flash],
-                                     parole=' '.join(['CSMisti'] + misti))
+        # Flash Sale e calzini dalla scorta (2026-12-19): tutti in un DDT, accanto al PDF dei loro calzini da stampare
+        spec = sorted([o for o in resto.values() if ordine_speciale(o)], key=lambda o: o['createdAt'])
+        if spec:
+            for o in spec:
+                resto.pop(o['name'])
+            pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - {SPECIALI} DDT.pdf", [(n, shop, o) for o in spec])
         for finale, _, nomi_gruppo in pdf_stampa.get(i, []):
             voci = [(n, shop, resto.pop(x)) for x in nomi_gruppo if x in resto]   # un ordine diviso in due PDF: DDT nel primo
             if voci:
@@ -1700,6 +1789,18 @@ def giro(args, applica, reg):
                 errori.append(f"{n['nome']} {o['name']}: tag non messo ({str(e)[:80]})")
                 errori_negozio[n['id']] = errori[-1]
 
+    # 6b. Scorte: si tolgono dal foglio solo i calzini degli ordini col tag messo; chi ripassa domani li riprende allora
+    if prese:
+        reg.scrivi('Dalla scorta: ' + '; '.join(f"{o} {h} {t} x{k}" for o, v in prese.items() for h, t, k in v))
+    da_scalare = [{'ordine': o, 'h': h, 't': t, 'n': k} for o, v in prese.items() if o in fatti.get(NEGOZIO_SCORTE, []) for h, t, k in v]
+    if applica and not fascia and da_scalare:
+        try:
+            r = chiama_gestionale('tc_mattino_scorte_scala', p_negozio=NEGOZIO_SCORTE, p_giorno=oggi.isoformat(), p_prese=da_scalare)
+            reg.scrivi(f"Scorte dei calzini: tolti {r['tolti']} pezzi dal foglio Tutti i calzini")
+        except Exception as e:
+            errori.append(f"Scorte dei calzini NON tolte dal foglio ({type(e).__name__}: {str(e)[:100]}): "
+                          + '; '.join(f"{x['ordine']} {x['h']} {x['t']} x{x['n']}" for x in da_scalare))
+
     bloccati = [x for x in saltati if 'prova' not in x and 'rigenerato' not in x]
     if applica:
         for i, avvisi in avvisi_stampa.items():
@@ -1721,14 +1822,16 @@ def giro(args, applica, reg):
         errori.append(f"File del mattino non caricati nel gestionale ({type(e).__name__}: {str(e)[:120]})")
 
     n_ordini = sum(len(x[4]) for x in per_negozio)
-    pagine_stampa = sum(pag for v in pdf_stampa.values() for _, pag, _ in v)
-    mb_stampa = sum(f.stat().st_size for v in pdf_stampa.values() for f, _, _ in v if f.exists()) // 1024 ** 2
+    tutti_pdf = [x for d in (pdf_stampa, pdf_speciali) for v in d.values() for x in v]
+    pagine_stampa = sum(pag for _, pag, _ in tutti_pdf)
+    mb_stampa = sum(f.stat().st_size for f, _, _ in tutti_pdf if f.exists()) // 1024 ** 2
     reg.scrivi(f"--- {dt.datetime.now(ROMA):%Y-%m-%d %H:%M} {'giro vero' if applica else 'rigenerazione, nessun tag' if fascia else 'prova, nessun tag'}")
     reg.scrivi(f"Cartella: {cartella}")
     reg.scrivi(f"DDT: {n_ordini} ordini, {len(file_ddt)} PDF, {pagine_ddt} pagine, {sum(f.stat().st_size for f in file_ddt) // 1024} KB")
     reg.scrivi(f"DTF: {sum(len(v) for v in dtf_creati.values())} fogli, {sum(len(v) for v in dtf_a_mano.values())} pezzi da fare a mano")
     reg.scrivi(f"Stampa: {pagine_stampa} pagine, {mb_stampa} MB"
-               + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_stampa.items())))
+               + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_stampa.items()))
+               + ''.join(f" ({nomi[i]} {SPECIALI}: {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_speciali.items())))
     conta = lambda d: sum(len(v) for v in d.values())
     reg.scrivi(f"Non pagati (solo DDT): {conta(non_pagati)}, rimandati a domani: {conta(rimandati)}")
     reg.scrivi(f"Da modificare: {len(richieste)}, righe senza file: {conta(senza_file)}")
