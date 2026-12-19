@@ -36,9 +36,16 @@
   font-size: 0.84rem; color: var(--text-primary);
   transition: background-color var(--transition), opacity 300ms var(--ease-out, ease);
 }
-.mail-riga + .mail-riga { margin-top: 2px; }
-.mail-riga:not(.mail-riga-testa):hover { background: var(--fill-hover); }
-.mail-riga.is-open { background: var(--fill-press); }
+.mail-list { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+/* Ogni mail è una box lunga a sé: fondo, bordo sottile e ombra leggera, niente linee tra le righe */
+.mail-riga:not(.mail-riga-testa) {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border-light); border-radius: 16px; box-shadow: var(--shadow-sm);
+  padding-top: 10px; padding-bottom: 10px;
+}
+.mail-riga:not(.mail-riga-testa):hover { background: color-mix(in srgb, var(--surface) 80%, var(--fill-hover)); box-shadow: var(--shadow-md); }
+.mail-riga.is-open { border-color: var(--text-muted); }
+.mail-riga-testa { padding-bottom: 0; }
 .mail-riga.is-leaving { opacity: 0.35; }
 .mail-riga > span { min-width: 0; }
 .mail-riga-testa { padding-top: 4px; padding-bottom: 4px; font-size: 0.7rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.03em; text-transform: uppercase; }
@@ -92,7 +99,6 @@
     grid-template-areas: "punto nome data" ". contesto contesto" ". contatti contatti" ". ordine ordine" ". leggi risolto";
     gap: 4px 10px; padding: 12px 12px 12px 8px;
   }
-  .mail-riga + .mail-riga { margin-top: 6px; }
   .mail-riga-data { align-self: center; }
   .mail-riga-punto { align-self: center; padding-top: 0; }
   .mail-riga-contatti { flex-direction: column; gap: 0; }
