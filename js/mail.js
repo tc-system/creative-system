@@ -687,7 +687,10 @@ function renderMailList() {
       </span>
       <span class="mail-riga-ordine">${f.ordine ? mailLinkOrdine(f.ordine) : ''}</span>
       <span class="mail-riga-leggi"><button type="button" class="btn btn-secondary btn-sm" onclick="openMailThread(${i})" aria-label="Leggi la mail di ${escapeHtml(f.persona || f.email || '')}">Leggi</button></span>
-      <span class="mail-riga-contesto" title="${escapeHtml(f.motivo || '')}">${contesto ? escapeHtml(contesto) : f.motivo ? `<span class="mail-riga-motivo">${escapeHtml(f.motivo)}</span>` : ''}</span>
+      <span class="mail-riga-contesto" title="${escapeHtml([contesto, f.motivo].filter(Boolean).join(': '))}">
+        ${contesto ? `<strong>${escapeHtml(contesto)}</strong>` : ''}
+        ${f.motivo ? `<span class="mail-riga-motivo">${escapeHtml(f.motivo)}</span>` : ''}
+      </span>
       <span class="mail-riga-risolto">${conStato && (MailBox.vista === 'attive' || risolta) ? `<button type="button" class="btn btn-sm mail-risolto ${risolta ? 'is-on' : ''}" aria-pressed="${risolta}"
         onclick="mailRisolto(${i}, this)" title="${risolta ? 'Riporta in Tutte' : 'Segna risolta: va in Archivio'}">${Icons.checkCircle('currentColor', 14)} <span>Risolto</span></button>` : ''}</span>
     </div>`;
