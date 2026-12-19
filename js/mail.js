@@ -648,6 +648,47 @@ function mailLinkOrdine(o) {
     : `<span class="mail-track">${escapeHtml(o.numero)}</span>`;
 }
 
+// Il motivo nel contesto senza il numero d'ordine, che sta già nella sua colonna
+function mailMotivoSenzaOrdine(motivo, ordine) {
+  const n = String(ordine?.numero || '').replace(/^(#|[A-Za-z]+-)/, '');
+  if (!motivo || !/^\d+$/.test(n)) return motivo || '';
+  const t = motivo
+    .replace(new RegExp(`\\s*\\(?(?:n\\.?\\s*|nr\\.?\\s*|numero\\s+|n°\\s*)?(?:#|\\b[A-Za-z]{2,4}[- ]?)?0*${n}\\b\\)?`, 'g'), '')
+    .replace(/\s+([,.;:])/g, '$1').replace(/^[\s,;:]+/, '').replace(/\s{2,}/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+// Tasto accanto a Leggi: porta all'azione da fare per quella mail.
+// Cambio d'indirizzo da scrivere → finestra Cambia indirizzo; svincolo o giacenza → task con i bottoni GLS;
+// risposta pronta del cervello → conversazione aperta sulla risposta; pacco partito e domanda sulla spedizione → tracking;
+// altro task aperto → il task; altrimenti → Rispondi.
+function mailTrackingUrl(o) {
+  const t = (o?.tracking || []).find(x => x.url || x.numero);
+  return t ? t.url || (/gls/i.test(t.corriere || '') && t.numero ? glsUrl(t.numero) : '') : '';
+}
+function mailAzioneRiga(f, i) {
+  const a = f.azione;
+  const btn = (label, onclick, title = label) => `<button type="button" class="btn btn-secondary btn-sm mail-azione" onclick="${onclick}" title="${escapeHtml(title)}">${label}</button>`;
+  if (a?.tipo === 'indirizzo' && TCAuth.isAdmin()) return btn('Cambia indirizzo', `mailAzioneIndirizzo(${i})`, `Scrivi su Shopify il nuovo indirizzo dell'ordine ${a.indirizzo?.numero || ''}`);
+  if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS');
+  if (!a && (f.tag || []).includes('giacenza') && TCAuth.isAdmin()) return `<a class="btn btn-secondary btn-sm mail-azione" href="#/comunicazione/${mailBrand(f.casella_id)}/spedizioni" title="Pacco in giacenza: Spedizioni del negozio">Giacenza</a>`;
+  if (a?.tipo === 'risposta') return btn('Rispondi', `openMailThread(${i}, true)`, 'Risposta già pronta del cervello: controllala e inviala');
+  const tr = mailTrackingUrl(f.ordine);
+  if (tr && ['Info spedizione', 'Stato ordine', 'Pacco non ricevuto'].includes(f.contesto)) return `<a class="btn btn-secondary btn-sm mail-azione" href="${escapeHtml(tr)}" target="_blank" rel="noopener" title="Apri il tracking della spedizione">Tracking</a>`;
+  if (a) return btn('Apri task', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri il task');
+  return btn('Rispondi', `openMailThread(${i}, true)`, 'Apri la conversazione sulla risposta');
+}
+function mailAzioneIndirizzo(i) {
+  const f = MailBox.fili[i];
+  if (f?.azione?.indirizzo) mailCambiaIndirizzo(f.azione.task_id, f);
+}
+function mailAzioneTask(id) {
+  (async () => {
+    if (!Ctrl.loaded) await Ctrl.load();
+    if (await apriTaskDaLink(id)) openTaskDetail(id);
+  })().catch(err => showToast(err.message, 'error'));
+}
+
 function renderMailList() {
   const list = document.getElementById('mail-list');
   if (!list) return;
@@ -665,7 +706,7 @@ function renderMailList() {
   const nota = MailBox.vista === 'archiviati' ? `<p class="mail-list-note">Le mail risolte (col tasto Risolto o da sole, a lavoro fatto) e quelle automatiche. Clic sul Risolto verde per riportarne una in Tutte. Se il cliente riscrive per chiedere altro torna fuori da sola.</p>` : '';
   const testa = `
     <div class="mail-riga mail-riga-testa" aria-hidden="true">
-      <span></span><span>Arrivo</span><span>Nome</span><span>Contatti</span><span>Ordine</span><span></span><span>Contesto</span><span></span>
+      <span></span><span>Arrivo</span><span>Nome</span><span>Contatti</span><span>Ordine</span><span></span><span></span><span>Contesto</span><span></span>
     </div>`;
   list.innerHTML = nota + testa + MailBox.fili.map((f, i) => {
     const k = MailBox.chiave(f);
@@ -687,9 +728,10 @@ function renderMailList() {
       </span>
       <span class="mail-riga-ordine">${f.ordine ? mailLinkOrdine(f.ordine) : ''}</span>
       <span class="mail-riga-leggi"><button type="button" class="btn btn-secondary btn-sm" onclick="openMailThread(${i})" aria-label="Leggi la mail di ${escapeHtml(f.persona || f.email || '')}">Leggi</button></span>
+      <span class="mail-riga-azione">${mailConStato() && f.stato !== 'risolta' ? mailAzioneRiga(f, i) : ''}</span>
       <span class="mail-riga-contesto" title="${escapeHtml([contesto, f.motivo].filter(Boolean).join(': '))}">
         ${contesto ? `<strong>${escapeHtml(contesto)}</strong>` : ''}
-        ${f.motivo ? `<span class="mail-riga-motivo">${escapeHtml(f.motivo)}</span>` : ''}
+        ${f.motivo ? `<span class="mail-riga-motivo">${escapeHtml(mailMotivoSenzaOrdine(f.motivo, f.ordine))}</span>` : ''}
       </span>
       <span class="mail-riga-risolto">${conStato && (MailBox.vista === 'attive' || risolta) ? `<button type="button" class="btn btn-sm mail-risolto ${risolta ? 'is-on' : ''}" aria-pressed="${risolta}"
         onclick="mailRisolto(${i}, this)" title="${risolta ? 'Riporta in Tutte' : 'Segna risolta: va in Archivio'}">${Icons.checkCircle('currentColor', 14)} <span>Risolto</span></button>` : ''}</span>
@@ -961,19 +1003,21 @@ function mailIndNuovo(att, pro, tel) {
   return n;
 }
 
-async function mailCambiaIndirizzo(taskId) {
-  const t = MailBox.conversazione?.tasks.find(x => x.id === taskId);
-  const i = t?.indirizzo;
+// Dalla conversazione aperta o dal tasto azione della riga (riga = la conversazione dell'elenco, con azione.indirizzo)
+async function mailCambiaIndirizzo(taskId, riga = null) {
+  const i = riga ? riga.azione?.indirizzo : MailBox.conversazione?.tasks.find(x => x.id === taskId)?.indirizzo;
   if (!i) return;
-  const f = MailBox.aperto;
+  const f = MailBox.aperto && (!riga || MailBox.chiave(MailBox.aperto) === MailBox.chiave(riga)) ? MailBox.aperto : null;
   apriCambiaIndirizzo({
     ordineId: i.ordine_id, numero: i.numero, fonte: 'mail',
     nuovo: (att) => mailIndNuovo(att, i.proposto || {}, i.telefono),
     onFatto: async () => {
       // Indirizzo scritto su Shopify: il task lo sa e la mail si archivia da sola (trigger tasks_archivia_mail)
       await MailBox._rpc('tc_mail_indirizzo_applicato', { p_task: taskId }).catch(e => showToast(e.message, 'error'));
-      const r = await MailBox._rpc('tc_mail_filo', { p_casella: f.casella_id, p_filo: f.filo });
-      if (MailBox.aperto === f) { MailBox.conversazione.tasks = r.tasks || []; renderMailReader(); }
+      if (f && MailBox.aperto === f) {
+        const r = await MailBox._rpc('tc_mail_filo', { p_casella: f.casella_id, p_filo: f.filo });
+        if (MailBox.aperto === f) { MailBox.conversazione.tasks = r.tasks || []; renderMailReader(); }
+      }
       await Promise.all([MailBox.loadLista(), MailBox.loadCaselle()]).catch(() => {});
       renderMailBoxes();
       renderMailList();
@@ -1014,9 +1058,14 @@ function renderMailMessage(m, ultimo) {
     </article>`;
 }
 
-function openMailThread(i) {
+// rispondi: si apre già sulla risposta (tasto azione «Rispondi»)
+async function openMailThread(i, rispondi = false) {
   const f = MailBox.fili[i];
-  if (f) openMailFilo(f);
+  if (!f) return;
+  await openMailFilo(f);
+  if (!rispondi) return;
+  const t = document.getElementById('mail-bozza');
+  if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); t.setSelectionRange(0, 0); }
 }
 
 async function openMailFilo(f) {

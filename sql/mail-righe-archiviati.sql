@@ -9,6 +9,8 @@
 --   • Archiviazione automatica quando si fa l'azione chiesta dalla mail (trigger sui task):
 --       svincolo mandato a GLS, indirizzo cambiato su Shopify (dal cervello o a mano dalla mail),
 --       ultimo task aperto della conversazione completato.
+--   • Azione della riga (2026-12-19): il task aperto più utile della conversazione (cambio d'indirizzo da scrivere,
+--     svincolo/giacenza, risposta pronta del cervello, altro task), per il tasto accanto a Leggi; tracking dell'ordine.
 --   • Schede ridotte (2026-12-19): Tutte = vista 'attive' (in arrivo, non risolte), Archivio = vista 'archiviati'
 --     (risolte + mail automatiche archiviate su Aruba), poi Bozze e Inviate.
 -- Si può rieseguire.
@@ -202,7 +204,7 @@ revoke execute on function _tc_mail_contesto_task(text, text, text[]) from publi
 --   Ordine: prima il numero citato (oggetto, poi testi dal più recente), poi quello dei task, poi l'ultimo del cliente.
 create or replace function _tc_mail_riga(p_casella text, p_filo text, p_email text)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare v_store text; v_dominio text; v_tel text; v_num text; v_o record; v_testi text;
+declare v_store text; v_dominio text; v_tel text; v_num text; v_o record; v_testi text; v_azione jsonb;
 begin
   select c.store_id, s.dominio into v_store, v_dominio from mail_caselle c left join shopify_stores s on s.id = c.store_id where c.id = p_casella;
 
@@ -226,7 +228,7 @@ begin
        where m.casella_id = p_casella and m.filo = p_filo and t.analisi->'ordini'->0->>'numero' is not null
        order by t.created_at desc limit 1;
     end if;
-    select o.id, o.numero, o.shopify_id, coalesce(nullif(o.telefono, ''), nullif(o.indirizzo->>'telefono', '')) as tel into v_o
+    select o.id, o.numero, o.shopify_id, o.tracking, coalesce(nullif(o.telefono, ''), nullif(o.indirizzo->>'telefono', '')) as tel into v_o
       from shopify_orders o
      where o.store_id = v_store
        and (case when v_num is not null then regexp_replace(lower(o.numero), '^(#|[a-z]+-)', '') = v_num
@@ -240,8 +242,33 @@ begin
     end if;
   end if;
 
-  return jsonb_build_object('telefono', nullif(trim(v_tel), ''),
-    'ordine', case when v_o.id is not null then jsonb_build_object('id', v_o.id, 'numero', v_o.numero,
+  -- Azione: il task aperto più utile (stesse regole di tc_mail_filo per il cambio d'indirizzo ancora da scrivere)
+  select jsonb_build_object('task_id', t.id,
+           'tipo', case when ind.x is not null then 'indirizzo'
+                        when t.analisi ? 'svincolo' or t.analisi ? 'chiamare_cliente' then 'svincolo'
+                        when t.bozza_risposta is not null and t.risposta_inviata_at is null then 'risposta'
+                        else 'task' end,
+           'nome', coalesce(tt.nome, t.titolo), 'indirizzo', ind.x) into v_azione
+    from tasks t join mail_messaggi m on m.id = t.mail_id
+    left join task_tipi tt on tt.id = t.tipo_id
+    left join lateral (
+      select jsonb_build_object('ordine_id', o.id, 'numero', o.numero, 'attuale', o.indirizzo,
+               'proposto', coalesce(t.analisi->'indirizzo_proposto', t.analisi->'indirizzo_nuovo', t.analisi->'memoria'->'indirizzo'),
+               'telefono', nullif(t.analisi->'memoria'->>'telefono', '')) as x
+        from shopify_orders o
+       where t.analisi->>'modifica' = 'indirizzo'
+         and coalesce(t.analisi->>'indirizzo_stato', '') <> 'applicato'
+         and o.annullato_at is null and o.stato_evasione = 'UNFULFILLED'
+         and o.store_id = coalesce(t.analisi->'indirizzo_ordine'->>'negozio', t.analisi->'ordini'->0->>'negozio')
+         and o.numero = coalesce(t.analisi->'indirizzo_ordine'->>'numero', t.analisi->'ordini'->0->>'numero')
+       limit 1) ind on true
+   where m.casella_id = p_casella and m.filo = p_filo and t.stato not in ('completato', 'non_completato')
+   order by (ind.x is not null) desc, (t.analisi ? 'svincolo' or t.analisi ? 'chiamare_cliente') desc,
+            (t.bozza_risposta is not null and t.risposta_inviata_at is null) desc, t.created_at desc
+   limit 1;
+
+  return jsonb_build_object('telefono', nullif(trim(v_tel), ''), 'azione', v_azione,
+    'ordine', case when v_o.id is not null then jsonb_build_object('id', v_o.id, 'numero', v_o.numero, 'tracking', coalesce(v_o.tracking, '[]'::jsonb),
       'shopify_url', case when v_dominio is not null then 'https://admin.shopify.com/store/' || split_part(v_dominio, '.', 1)
                           || '/orders/' || regexp_replace(v_o.shopify_id, '^.*/', '') end) end);
 end;

@@ -65,7 +65,7 @@ Regole:
 - Un task "da_fare" è lavoro interno: da solo non vuol dire che serva una mail.
 - Considera l'ultimo messaggio e la situazione di oggi, non richieste vecchie già superate nella conversazione.
 - certo: false se sei in dubbio tra "rispondere" e un altro stato. Stato e motivo devono dire la stessa cosa.
-- motivo: una frase breve in italiano, massimo 12 parole, senza punto finale. Per "rispondere" dì cosa vuole la persona ("Chiede di cambiare la taglia da M a L"); per "attesa" cosa aspettiamo ("Deve mandarci il numero civico"); per "risolta" perché è chiusa ("Ha ringraziato, niente da aggiungere").
+- motivo: una frase breve in italiano, massimo 12 parole, senza punto finale, con i dettagli essenziali (taglie, città, date, cosa manca). Non scrivere il numero d'ordine: si vede già accanto. Per "rispondere" dì cosa vuole la persona ("Chiede di cambiare la taglia da M a L"); per "attesa" cosa aspettiamo ("Deve mandarci il numero civico"); per "risolta" perché è chiusa ("Ha ringraziato, niente da aggiungere").
 - contesto: l'etichetta della lista che dice meglio cosa chiede o di cosa parla la persona nella conversazione (la richiesta di fondo, anche se poi ha ringraziato). "Info spedizione": tempi, tracking, quando arriva. "Stato ordine": a che punto è la lavorazione. "Ringraziamento" solo se la conversazione non contiene altra richiesta. "Notifica" per mail di sistemi e avvisi automatici.`;
 
 const ora = (d: unknown) => d ? new Date(String(d)).toLocaleString('sv-SE', { timeZone: 'Europe/Rome' }).slice(0, 16) : '';
