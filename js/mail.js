@@ -659,7 +659,7 @@ function mailMotivoSenzaOrdine(motivo, ordine) {
 }
 
 // Tasto accanto a Leggi: porta all'azione da fare per quella mail.
-// Cambio d'indirizzo da scrivere → finestra Cambia indirizzo; svincolo o giacenza → task con i bottoni GLS;
+// Cambio d'indirizzo da scrivere → finestra Cambia indirizzo; svincolo → task con i bottoni GLS (grigio finché il task non c'è);
 // risposta pronta del cervello → conversazione aperta sulla risposta; pacco partito e domanda sulla spedizione → tracking;
 // altro task aperto → il task; altrimenti → Rispondi.
 function mailTrackingUrl(o) {
@@ -671,12 +671,16 @@ function mailAzioneRiga(f, i) {
   const btn = (label, onclick, title = label) => `<button type="button" class="btn btn-secondary btn-sm mail-azione" onclick="${onclick}" title="${escapeHtml(title)}">${label}</button>`;
   if (a?.tipo === 'indirizzo' && TCAuth.isAdmin()) return btn('Cambia indirizzo', `mailAzioneIndirizzo(${i})`, `Scrivi su Shopify il nuovo indirizzo dell'ordine ${a.indirizzo?.numero || ''}`);
   if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS');
-  if (!a && (f.tag || []).includes('giacenza') && TCAuth.isAdmin()) return `<a class="btn btn-secondary btn-sm mail-azione" href="#/comunicazione/${mailBrand(f.casella_id)}/spedizioni" title="Pacco in giacenza: Spedizioni del negozio">Giacenza</a>`;
+  // Giacenza senza il task dello svincolo: tasto grigio, al clic spiega perché non si può ancora
+  if (!a && (f.tag || []).includes('giacenza')) return `<button type="button" class="btn btn-secondary btn-sm mail-azione is-off" aria-disabled="true" onclick="mailSvincoloNonPronto()" title="Svincolo non ancora pronto">Svincolo</button>`;
   if (a?.tipo === 'risposta') return btn('Rispondi', `openMailThread(${i}, true)`, 'Risposta già pronta del cervello: controllala e inviala');
   const tr = mailTrackingUrl(f.ordine);
   if (tr && ['Info spedizione', 'Stato ordine', 'Pacco non ricevuto'].includes(f.contesto)) return `<a class="btn btn-secondary btn-sm mail-azione" href="${escapeHtml(tr)}" target="_blank" rel="noopener" title="Apri il tracking della spedizione">Tracking</a>`;
   if (a) return btn('Apri task', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri il task');
   return btn('Rispondi', `openMailThread(${i}, true)`, 'Apri la conversazione sulla risposta');
+}
+function mailSvincoloNonPronto() {
+  uiAlert('Lo svincolo non è ancora pronto: manca il suo task. Il task nasce da solo quando GLS dà il pacco fermo in giacenza e il cliente ci risponde dicendo cosa fare (riconsegna allo stesso indirizzo, altro indirizzo o ritiro in sede). Finché non risponde non c\'è niente da mandare a GLS: se serve, scrivigli da Leggi.');
 }
 function mailAzioneIndirizzo(i) {
   const f = MailBox.fili[i];
