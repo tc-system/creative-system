@@ -668,9 +668,10 @@ function mailTrackingUrl(o) {
 }
 function mailAzioneRiga(f, i) {
   const a = f.azione;
-  const btn = (label, onclick, title = label) => `<button type="button" class="btn btn-secondary btn-sm mail-azione" onclick="${onclick}" title="${escapeHtml(title)}">${label}</button>`;
-  if (a?.tipo === 'indirizzo' && TCAuth.isAdmin()) return btn('Cambia indirizzo', `mailAzioneIndirizzo(${i})`, `Scrivi su Shopify il nuovo indirizzo dell'ordine ${a.indirizzo?.numero || ''}`);
-  if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS');
+  // urgente: rosso (svincolo da mandare, indirizzo da cambiare prima che l'ordine parta)
+  const btn = (label, onclick, title = label, urgente = false) => `<button type="button" class="btn btn-secondary btn-sm mail-azione ${urgente ? 'is-urgente' : ''}" onclick="${onclick}" title="${escapeHtml(title)}">${label}</button>`;
+  if (a?.tipo === 'indirizzo' && TCAuth.isAdmin()) return btn('Cambia indirizzo', `mailAzioneIndirizzo(${i})`, `Scrivi su Shopify il nuovo indirizzo dell'ordine ${a.indirizzo?.numero || ''}`, true);
+  if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS', true);
   // Giacenza senza il task dello svincolo: tasto grigio, al clic spiega perché non si può ancora
   if (!a && (f.tag || []).includes('giacenza')) return `<button type="button" class="btn btn-secondary btn-sm mail-azione is-off" aria-disabled="true" onclick="mailSvincoloNonPronto()" title="Svincolo non ancora pronto">Svincolo</button>`;
   if (a?.tipo === 'risposta') return btn('Rispondi', `openMailThread(${i}, true)`, 'Risposta già pronta del cervello: controllala e inviala');
