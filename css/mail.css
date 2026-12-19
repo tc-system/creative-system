@@ -19,7 +19,7 @@
 .mail-list-head { display: flex; flex-direction: column; gap: 10px; }
 .mail-boxes:empty { display: none; }
 /* Schede larghe quanto la pagina, tutte uguali; se lo spazio è poco vanno su due righe */
-.mail-list-head .segmented { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; width: 100%; overflow: visible; }
+.mail-list-head .segmented { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 640px; overflow: visible; }
 .mail-list-head .segmented button { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .mail-rispondere-n { margin-left: 3px; font-variant-numeric: tabular-nums; }
 .mail-search { width: 100%; }
@@ -27,11 +27,12 @@
 
 .mail-list { padding: 6px; }
 
-/* Una riga per conversazione, a tutta larghezza: arrivo · nome · contatti · ordine · Leggi · contesto · Risolto */
+/* Una riga per conversazione, a tutta larghezza: pallino · arrivo · nome · contatti · ordine · Leggi · contesto · Risolto.
+   Le colonne fisse stanno strette a sinistra, il contesto prende tutto lo spazio che resta */
 .mail-rows-pane { padding: 0; }
 .mail-riga {
-  display: grid; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px;
-  grid-template-columns: 104px minmax(110px, 1fr) minmax(170px, 1.35fr) 112px 64px minmax(120px, 1.2fr) 104px;
+  display: grid; align-items: center; gap: 10px; padding: 8px 12px 8px 6px; border-radius: 12px;
+  grid-template-columns: 8px 92px 150px 210px 104px 58px minmax(0, 1fr) auto;
   font-size: 0.84rem; color: var(--text-primary);
   transition: background-color var(--transition), opacity 300ms var(--ease-out, ease);
 }
@@ -63,20 +64,19 @@
 .btn.mail-risolto:hover { color: var(--text-primary); border-color: var(--text-muted); }
 .btn.mail-risolto.is-on { color: #fff; background: #16a34a; border-color: #16a34a; }
 .btn.mail-risolto.is-on:hover { background: #15803d; border-color: #15803d; }
-/* Da leggere: nome e data in pieno (come prima) */
-.mail-riga.is-unread { background: var(--accent-soft); }
-.mail-riga.is-unread:hover { background: color-mix(in srgb, var(--accent-ink) 12%, var(--accent-soft)); }
-.mail-riga.is-unread .mail-riga-nome strong { font-weight: 800; }
-.mail-riga.is-unread .mail-riga-data { color: var(--accent-ink, var(--brand-gold)); font-weight: 700; }
+/* Da leggere: solo un pallino celeste a sinistra */
+.mail-riga-punto { display: flex; align-items: center; justify-content: center; }
+.mail-riga-punto i { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; flex: none; }
 
 /* Schermi medi: due righe per mail (arrivo, nome, ordine, Risolto · contatti, contesto, Leggi) */
 @media (max-width: 1180px) {
   .mail-riga {
-    grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1.2fr) auto auto;
-    grid-template-areas: "data nome contesto ordine risolto" "data contatti contatti leggi leggi";
+    grid-template-columns: 8px 92px 170px minmax(0, 1fr) auto auto;
+    grid-template-areas: "punto data nome contesto ordine risolto" "punto data contatti contatti leggi leggi";
     row-gap: 4px; padding-top: 10px; padding-bottom: 10px;
   }
   .mail-riga-testa { display: none; }
+  .mail-riga-punto { grid-area: punto; align-self: start; padding-top: 5px; }
   .mail-riga-data { grid-area: data; align-self: start; }
   .mail-riga-nome { grid-area: nome; }
   .mail-riga-contatti { grid-area: contatti; flex-direction: row; gap: 12px; }
@@ -88,12 +88,13 @@
 /* Smartphone: scheda compatta, il contesto sotto il nome */
 @media (max-width: 640px) {
   .mail-riga {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "nome data" "contesto contesto" "contatti contatti" "ordine ordine" "leggi risolto";
-    gap: 4px 10px; padding: 12px;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    grid-template-areas: "punto nome data" ". contesto contesto" ". contatti contatti" ". ordine ordine" ". leggi risolto";
+    gap: 4px 10px; padding: 12px 12px 12px 8px;
   }
   .mail-riga + .mail-riga { margin-top: 6px; }
   .mail-riga-data { align-self: center; }
+  .mail-riga-punto { align-self: center; padding-top: 0; }
   .mail-riga-contatti { flex-direction: column; gap: 0; }
   .mail-riga-contesto { white-space: normal; }
   .mail-riga-leggi { justify-content: flex-start; margin-top: 4px; }
@@ -302,7 +303,7 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 
 /* Tablet e smartphone */
 @media (max-width: 860px) {
-  .mail-list-head .segmented { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mail-list-head .segmented { max-width: none; }
   .mail-list-head .segmented button { font-size: 0.72rem; padding-left: 2px; padding-right: 2px; }
   .mail-thread { padding: 12px; }
   .mail-msg.is-out { margin-left: 12px; }
