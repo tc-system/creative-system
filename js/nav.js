@@ -39,7 +39,7 @@ const DEFAULT_VIEW = 'ordini';
 const ALL_SECTIONS = () => [...NAV_ITEMS, ...NAV_FOOTER_ITEMS];
 
 // Vecchi indirizzi → nuova posizione (Staff ora è dentro Impostazioni)
-// Task (tolta il 2026-12-06): #/tasks/task/<id> → Brand, Da fare del negozio del task (openComunicazionePage)
+// Task (tolta il 2026-12-06): #/tasks/task/<id> → Brand, Mail del negozio del task col task aperto (comApriTask)
 // Interne ed Esterne (tolte il 2026-12-13): tutto in Ordini; #/dtf/interno e #/dtf/terzi → Ordini → DTF-FILE
 const vecchiaDtf = (p) => { if (['interno', 'terzi'].includes(p)) { DtfFile.parte = p === 'interno' ? 'coda' : 'terzi'; AppState.view = 'dtffile'; } return null; };
 const NAV_ALIASES = { dtf: ['ordini', vecchiaDtf], esterne: ['ordini', null], staff: ['impostazioni', null], mail: ['comunicazione', null], negozi: ['comunicazione', null], brand: ['comunicazione', null],

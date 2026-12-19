@@ -467,7 +467,7 @@ const Ctrl = {
     clearTimeout(this._reloadTimer);
     this._reloadTimer = setTimeout(async () => {
       this.loadBadge();
-      if (!ctrlAperto() && !comDaFareAperto()) return;
+      if (!ctrlAperto()) return;
       await this.load();
       refreshControlPage();
     }, 400);
@@ -540,7 +540,7 @@ function sortTasks(list) {
 // ─────────────────────────────────────────────
 
 // Pagina che usa i dati dei task: Centro di controllo. La sezione Task è stata tolta il 2026-12-06:
-// i task dei negozi stanno in Brand → Da fare (js/comunicazione.js)
+// i task dei negozi si aprono dalla Mail del negozio (popup del task, js/comunicazione.js comApriTask)
 const ctrlAperto = () => Nav.current === 'controllo';
 
 async function openControlPage() {
@@ -564,7 +564,7 @@ async function apriTaskDaLink(id) {
     if (!data) { uiAlert('Il task non esiste più o non hai accesso.'); return; }
     if (!Ctrl.get(id)) Ctrl.tasks.push(data);
   }
-  if (ctrlAperto() || comDaFareAperto()) openTaskDetail(id);
+  if (ctrlAperto()) openTaskDetail(id);
   return Ctrl.get(id);
 }
 
@@ -578,8 +578,8 @@ function ctrlAltezzaBarra() {
 }
 
 function refreshControlPage() {
-  // Shop, Spedizioni e Da fare stanno nella pagina Brand
-  if (Nav.current === 'comunicazione' && (comCanaleShop(Comun.canale) || Comun.canale === 'dafare')) { renderComunicazionePage(); return; }
+  // Shop e Spedizioni stanno nella pagina Brand
+  if (Nav.current === 'comunicazione' && comCanaleShop(Comun.canale)) { renderComunicazionePage(); return; }
   // Task aperto in popup dalla mail: si aggiorna la conversazione, si resta lì
   if (Nav.current === 'comunicazione' && document.getElementById('mail-read')) { mailAggiornaAperta(); return; }
   if (!ctrlAperto()) return;
@@ -1881,8 +1881,7 @@ function taskScadenzaTesto(t) {
   return ctrlFmtOra(ts) === '00:00' ? `il ${data}` : `il ${data}, ${ctrlFmtOra(ts)}`;
 }
 
-// semplice (Brand → Da fare): solo Fatto, Apri ed elimina, per tutti (niente assegnazioni né cronometro)
-function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true, titolo = t.titolo, semplice = false } = {}) {
+function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true, titolo = t.titolo } = {}) {
   const st = taskStato(t.stato), pr = taskPrio(t.priorita), tipo = Ctrl.tipo(t.tipo_id);
   const scaduto = t.scadenza && !['completato', 'non_completato'].includes(t.stato) && new Date(t.scadenza) < new Date();
   const meta = [
@@ -1914,8 +1913,7 @@ function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true
       </button>
       <div class="task-badges">${badges}</div>
       <span class="task-time">${t.minuti_stimati ? `${Icons.clock(12)} ${ctrlFmtMin(t.minuti_stimati)}` : ''}${taskMisurato(t) ? `<span class="task-timer ${t.stato === 'in_lavorazione' ? 'is-on' : ''}" data-task-timer="${t.id}" title="Tempo misurato">${ctrlFmtDur(taskLavoratoSec(t))}</span>` : ''}</span>
-      <div class="task-actions">${semplice ? `<button class="ctrl-btn" onclick="taskSetStato('${t.id}','completato')">${CtrlIcons.check()} <span>Fatto</span></button>`
-        : Ctrl.canAct(t) ? taskQuickActions(t, { assegna: false, fatto: false }) : ''}
+      <div class="task-actions">${Ctrl.canAct(t) ? taskQuickActions(t, { assegna: false, fatto: false }) : ''}
         <button type="button" class="ctrl-btn task-open" onclick="openTaskDetail('${t.id}')" aria-label="Apri ${escapeHtml(t.titolo)}">Apri</button>${taskXBtn(t)}
       </div>
     </article>`;
