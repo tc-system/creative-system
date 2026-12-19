@@ -9,6 +9,8 @@
 --   • Archiviazione automatica quando si fa l'azione chiesta dalla mail (trigger sui task):
 --       svincolo mandato a GLS, indirizzo cambiato su Shopify (dal cervello o a mano dalla mail),
 --       ultimo task aperto della conversazione completato.
+--   • Schede ridotte (2026-12-19): Tutte = vista 'attive' (in arrivo, non risolte), Archivio = vista 'archiviati'
+--     (risolte + mail automatiche archiviate su Aruba), poi Bozze e Inviate.
 -- Si può rieseguire.
 -- ════════════════════════════════════════════════════════
 
@@ -291,6 +293,9 @@ begin
             when 'attesa'     then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
             when 'risolte'    then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
             when 'arrivo'     then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
+            when 'attive'     then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
+            when 'archiviati' then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
+                                   or bool_or(m.direzione = 'in' and coalesce(m.cartella_voluta, m.cartella) = 'archivio')
             when 'senza_risposta' then bool_or(m.direzione = 'in' and not m.automatica and coalesce(m.cartella_voluta, m.cartella) = 'inbox')
                                    and (array_agg(m.direzione order by m.ricevuto_at desc) filter (where m.direzione = 'out' or not m.automatica))[1] = 'in'
                                    and (array_agg(m.nessuna_risposta_at is null order by m.ricevuto_at desc) filter (where m.direzione = 'out' or not m.automatica))[1]
@@ -310,7 +315,9 @@ begin
       ) x
       left join _tc_mail_stati() s on s.casella_id = x.casella_id and s.filo = x.filo
       where case p_vista when 'rispondere' then s.stato = 'rispondere' when 'risolvere' then s.stato = 'risolvere' when 'attesa' then s.stato = 'attesa'
-                         when 'risolte' then s.stato = 'risolta' else true end
+                         when 'risolte' then s.stato = 'risolta'
+                         when 'attive' then s.stato is distinct from 'risolta'
+                         when 'archiviati' then s.casella_id is null or s.stato = 'risolta' else true end
       order by x.ultima desc
       limit case when p_tag is null then least(greatest(coalesce(p_limite, 50), 1), 200) end) w
     ) y

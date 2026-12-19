@@ -21,16 +21,13 @@
 
 const MAIL_POLL_MS = 60000;
 const MAIL_PAGINA = 50;
+// Schede ridotte a quattro (2026-12-19). Tutte = le conversazioni ancora aperte (da rispondere, da risolvere, in attesa);
+// Archivio = le risolte (tasto Risolto o azione fatta) e le mail automatiche archiviate. Lo spam va sempre nel cestino da solo.
 const MAIL_VISTE = [
-  ['arrivo', 'Tutte'],
-  ['rispondere', 'Da rispondere'],
-  ['risolvere', 'Da risolvere'],
-  ['attesa', 'In attesa'],
-  ['risolte', 'Archiviati'],   // conversazioni risolte (a mano col tasto Risolto o da sole, a lavoro fatto)
-  ['inviate', 'Inviate'],
+  ['attive', 'Tutte'],
   ['bozze', 'Bozze'],
-  ['archivio', 'Archivio'],
-  ['cestino', 'Cestino'],
+  ['inviate', 'Inviate'],
+  ['archiviati', 'Archivio'],
 ];
 
 const MailBox = {
@@ -38,7 +35,7 @@ const MailBox = {
   fili: [],
   casella: null,          // null = tutte
   gruppo: null,           // pagina Negozi: le caselle del negozio (null = sezione Mail, tutte le caselle)
-  vista: 'rispondere',
+  vista: 'attive',
   cerca: '',
   tag: null,              // filtro per tag
   altre: false,           // ci sono altre conversazioni da caricare
@@ -560,7 +557,7 @@ function renderMailPage() {
           </div>
           <div class="mail-boxes" id="mail-boxes"></div>
           <div class="segmented" role="tablist" aria-label="Cartella">
-            ${MAIL_VISTE.map(([id, label]) => `<button type="button" role="tab" data-vista="${id}" onclick="setMailVista('${id}')">${label}${id === 'bozze' ? ' <b class="mail-bozze-n" hidden></b>' : id === 'rispondere' ? ' <b class="mail-rispondere-n" hidden></b>' : id === 'risolvere' ? ' <b class="mail-rispondere-n" hidden></b>' : ''}</button>`).join('')}
+            ${MAIL_VISTE.map(([id, label]) => `<button type="button" role="tab" data-vista="${id}" onclick="setMailVista('${id}')">${label}${id === 'bozze' ? ' <b class="mail-bozze-n" hidden></b>' : id === 'attive' ? ' <b class="mail-rispondere-n" hidden></b>' : ''}</button>`).join('')}
           </div>
           <div class="mail-tag-bar" id="mail-tag-bar" role="group" aria-label="Filtra per tag"></div>
         </div>
@@ -621,18 +618,18 @@ function renderMailBoxes() {
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on);
   });
-  for (const [vista, campo] of [['rispondere', 'da_rispondere'], ['risolvere', 'da_risolvere']]) {
-    const b = document.querySelector(`.mail-list-head [data-vista="${vista}"] .mail-rispondere-n`);
-    if (!b) continue;
-    const n = caselle.filter(c => !MailBox.casella || c.id === MailBox.casella).reduce((s, c) => s + (c[campo] || 0), 0);
-    b.textContent = n;
-    b.hidden = !n;
+  // Su Tutte: quante aspettano noi (da rispondere e da risolvere)
+  const nTutte = document.querySelector('.mail-list-head [data-vista="attive"] .mail-rispondere-n');
+  if (nTutte) {
+    const n = caselle.filter(c => !MailBox.casella || c.id === MailBox.casella).reduce((s, c) => s + (c.da_rispondere || 0) + (c.da_risolvere || 0), 0);
+    nTutte.textContent = n;
+    nTutte.hidden = !n;
   }
   renderMailBozzeN();
 }
 
 // Schede in cui la conversazione ha uno stato (le mail in arrivo): lì c'è il tasto Risolto
-const mailConStato = () => ['arrivo', 'rispondere', 'risolvere', 'attesa', 'risolte'].includes(MailBox.vista);
+const mailConStato = () => ['attive', 'archiviati'].includes(MailBox.vista);
 
 // Data di arrivo nella riga: oggi e ieri con l'ora, poi giorno e mese con l'ora
 function mailFmtDataRiga(iso) {
@@ -658,28 +655,27 @@ function renderMailList() {
   if (!MailBox.errore && !MailBox.pronta && !MailBox.fili.length) { list.innerHTML = `<div class="empty-list">Caricamento…</div>`; return; }
   if (MailBox.errore && !MailBox.pronta) { list.innerHTML = `<div class="empty-list">${escapeHtml(MailBox.errore.message)}<br><button type="button" class="btn btn-secondary btn-sm" style="margin-top:12px" onclick="MailBox.errore=null;reloadMailList()">Riprova</button></div>`; return; }
   if (!MailBox.fili.length) {
-    const vuoti = { rispondere: 'Hai risposto a tutto.', risolvere: 'Niente da risolvere.', attesa: 'Non aspettiamo nessun cliente.', risolte: 'Nessuna mail archiviata.', archivio: 'Archivio vuoto.', cestino: 'Cestino vuoto.', inviate: 'Nessuna mail inviata.' };
+    const vuoti = { attive: 'Hai risposto a tutto.', archiviati: 'Archivio vuoto.', inviate: 'Nessuna mail inviata.' };
     list.innerHTML = `<div class="empty-list">${MailBox.cerca ? 'Nessuna mail trovata.' : vuoti[MailBox.vista] || 'Nessuna mail.'}</div>`;
     return;
   }
   const aperto = MailBox.chiave(MailBox.aperto);
   const tutte = !MailBox.casella && !MailBox.gruppo;
   const conStato = mailConStato();
-  const nota = MailBox.vista === 'cestino' ? `<p class="mail-list-note">Lo spam riconosciuto arriva qui da solo. Le mail restano nel cestino della casella Aruba, da dove si possono recuperare.</p>`
-    : MailBox.vista === 'archivio' ? `<p class="mail-list-note">Le mail automatiche (notifiche, newsletter, avvisi) arrivano qui da sole.</p>`
-    : MailBox.vista === 'risolte' ? `<p class="mail-list-note">Le mail risolte: col tasto Risolto o da sole, quando l'azione chiesta è fatta. Clic su Risolto per riportarne una in Da rispondere. Se il cliente riscrive per chiedere altro torna fuori da sola.</p>` : '';
+  const nota = MailBox.vista === 'archiviati' ? `<p class="mail-list-note">Le mail risolte (col tasto Risolto o da sole, a lavoro fatto) e quelle automatiche. Clic sul Risolto verde per riportarne una in Tutte. Se il cliente riscrive per chiedere altro torna fuori da sola.</p>` : '';
   const testa = `
     <div class="mail-riga mail-riga-testa" aria-hidden="true">
-      <span>Arrivo</span><span>Nome</span><span>Contatti</span><span>Ordine</span><span></span><span>Contesto</span><span></span>
+      <span></span><span>Arrivo</span><span>Nome</span><span>Contatti</span><span>Ordine</span><span></span><span>Contesto</span><span></span>
     </div>`;
   list.innerHTML = nota + testa + MailBox.fili.map((f, i) => {
     const k = MailBox.chiave(f);
-    const nonLetta = f.non_lette && !['inviate', 'archivio', 'cestino'].includes(MailBox.vista);
+    const nonLetta = f.non_lette && MailBox.vista === 'attive';
     const risolta = f.stato === 'risolta';
     const tel = f.telefono ? `<a class="mail-riga-tel" href="tel:${escapeHtml(f.telefono.replace(/[^\d+]/g, ''))}">${escapeHtml(f.telefono)}</a>` : '';
     const contesto = f.contesto || '';
     return `
     <div class="mail-riga ${nonLetta ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}" data-k="${escapeHtml(k)}">
+      <span class="mail-riga-punto">${nonLetta ? '<i title="Da leggere" aria-label="Da leggere"></i>' : ''}</span>
       <span class="mail-riga-data"><time datetime="${f.ultima_at}">${mailFmtDataRiga(f.ultima_at)}</time></span>
       <span class="mail-riga-nome">
         ${tutte ? `<i class="ctrl-dot" style="--m:${mailColore(f.casella_id)};" title="${escapeHtml(mailNomeCasella(f.casella_id))}" aria-label="${escapeHtml(mailNomeCasella(f.casella_id))}"></i>` : ''}
@@ -692,8 +688,8 @@ function renderMailList() {
       <span class="mail-riga-ordine">${f.ordine ? mailLinkOrdine(f.ordine) : ''}</span>
       <span class="mail-riga-leggi"><button type="button" class="btn btn-secondary btn-sm" onclick="openMailThread(${i})" aria-label="Leggi la mail di ${escapeHtml(f.persona || f.email || '')}">Leggi</button></span>
       <span class="mail-riga-contesto" title="${escapeHtml(f.motivo || '')}">${contesto ? escapeHtml(contesto) : f.motivo ? `<span class="mail-riga-motivo">${escapeHtml(f.motivo)}</span>` : ''}</span>
-      <span class="mail-riga-risolto">${conStato ? `<button type="button" class="btn btn-sm mail-risolto ${risolta ? 'is-on' : ''}" aria-pressed="${risolta}"
-        onclick="mailRisolto(${i}, this)" title="${risolta ? 'Riporta in Da rispondere' : 'Segna risolta: va in Archiviati'}">${Icons.checkCircle('currentColor', 14)} <span>Risolto</span></button>` : ''}</span>
+      <span class="mail-riga-risolto">${conStato && (MailBox.vista === 'attive' || risolta) ? `<button type="button" class="btn btn-sm mail-risolto ${risolta ? 'is-on' : ''}" aria-pressed="${risolta}"
+        onclick="mailRisolto(${i}, this)" title="${risolta ? 'Riporta in Tutte' : 'Segna risolta: va in Archivio'}">${Icons.checkCircle('currentColor', 14)} <span>Risolto</span></button>` : ''}</span>
     </div>`;
   }).join('') + (MailBox.altre ? `<div class="mail-more"><button type="button" class="btn btn-secondary btn-sm" onclick="loadMoreMail(this)">Carica le precedenti</button></div>` : '');
 }
@@ -711,10 +707,9 @@ async function mailRisolto(i, btn) {
   try {
     await MailBox._rpc('tc_mail_segna', { p_casella: f.casella_id, p_filo: f.filo, p_stato: stato });
     f.stato = stato;
-    showToast(torna ? 'Riportata in Da rispondere' : 'Archiviata');
-    // Esce dalle schede in cui non sta più, con un attimo per vedere il verde
-    const esce = MailBox.vista !== 'arrivo';
-    if (esce) {
+    showToast(torna ? 'Riportata in Tutte' : 'Archiviata');
+    // Esce dalla scheda in cui non sta più, con un attimo per vedere il verde
+    {
       btn.closest('.mail-riga')?.classList.add('is-leaving');
       await new Promise(r => setTimeout(r, 350));
     }
@@ -1165,6 +1160,8 @@ async function markMailUnread() {
   if (!a) return;
   try {
     await MailBox._rpc('tc_mail_da_leggere', { p_casella: a.casella_id, p_filo: a.filo });
+    const f = MailBox.fili.find(x => MailBox.chiave(x) === MailBox.chiave(a));
+    if (f) f.non_lette = Math.max(1, f.non_lette || 0);   // il pallino torna subito, anche se l'elenco arriva dopo
     closeMailThread();
     await MailBox.load();
     renderMailBoxes();
@@ -1181,7 +1178,7 @@ async function segnaMail(stato) {
     await MailBox._rpc('tc_mail_segna', { p_casella: a.casella_id, p_filo: a.filo, p_stato: stato });
     showToast({ risolta: 'Archiviata', risolvere: 'Spostata in Da risolvere' }[stato] || 'Spostata in Da rispondere');
     a.stato = stato;
-    if (['rispondere', 'risolvere', 'attesa', 'risolte'].includes(MailBox.vista)) closeMailThread();
+    if (stato === 'risolta' || MailBox.vista === 'archiviati') closeMailThread();
     await Promise.all([MailBox.loadLista(), MailBox.loadCaselle()]);
     renderMailBoxes();
     renderMailList();
