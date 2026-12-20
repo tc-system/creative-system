@@ -135,6 +135,11 @@ async function verificaUno(db: SupabaseClient, client: Anthropic, consumo: Consu
   if (!t || ['completato', 'non_completato'].includes(t.stato)) return { task: id, esito: 'già chiuso' };
   t.tipo_nome = t.task_tipi?.nome || '';
   const inizio = new Date().toISOString();
+  // Indirizzo fatto ma il cliente aspetta risposta su altro: lo chiude chi risponde, non la verifica
+  if (!prova && t.analisi?.altre_richieste && !t.risposta_inviata_at) {
+    await db.from('tasks').update({ verificato_at: inizio }).eq('id', t.id);
+    return { task: id, esito: 'altra richiesta aperta' };
+  }
   try {
     const { testo, altri } = await contesto(db, t, negozi);
     const { d, res } = await decidi(client, testo, modello);

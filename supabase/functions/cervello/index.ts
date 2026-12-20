@@ -19,7 +19,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import { inviaRisposta } from '../_shared/mail.ts';
 import { problemiOrdine } from '../_shared/ordini-dati.ts';
 import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
-import { applicaIndirizzi, confermeIndirizzo, indirizzoDaMail, richiesteDati } from './indirizzi.ts';
+import { applicaIndirizzi, chiudiAltreRichieste, confermeIndirizzo, indirizzoDaMail, richiesteDati } from './indirizzi.ts';
 import { applicaArticoli, articoloDaMail, chiediConfermaOrdine, conferme, rispondiDiscordante } from './articoli.ts';
 import { inviaDopoRistampa } from './ristampa.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
@@ -86,7 +86,7 @@ const SCHEMA = {
     conferma_ordine: { type: 'boolean' },
     chiede_dati: { type: 'boolean' },
     modifica: { type: 'string', enum: ['indirizzo', 'articolo', 'altro', 'nessuna'] },
-    altre_richieste: { type: 'boolean' },
+    altre_richieste: str,
     ordine_modifica: str,
     cambio_articolo: {
       type: 'object',
@@ -148,7 +148,7 @@ Campi:
 - conferma_ordine: true solo se nelle mail precedenti gli abbiamo chiesto di confermare che un ordine (numero e articoli) è il suo e in questa mail lo conferma ("sì", "è il mio", "confermo"); false in tutti gli altri casi. Se conferma e voleva cambiare taglia o colore, modifica è "articolo": prendi ordine_modifica e cambio_articolo dalle sue mail precedenti.
 - ordine_non_trovato: true solo se il cliente parla di un suo ordine e l'unico motivo per cui non puoi rispondere è che non trovi l'ordine (nessun ordine trovato, o nessuno che corrisponda a lui con le regole del dubbio 1); false in tutti gli altri casi. In quel caso la mail che gli chiede numero d'ordine, nome e cognome dell'ordine la manda il gestionale: la bozza scrivila comunque.
 - modifica: "indirizzo" se la categoria è modifica_ordine e l'unica modifica chiesta è cambiare o completare l'indirizzo di spedizione (anche quando il cliente ci manda il civico o i dati che gli avevamo chiesto; un numero di telefono scritto insieme non conta come altra richiesta: lo mette il gestionale nell'ordine); "articolo" se l'unica cosa chiesta è cambiare la taglia o il colore di un articolo di un ordine non ancora spedito, con lo stesso prodotto (anche se l'ordine risulta "non verificato": email e nome li controlla il gestionale, non è un dubbio); "altro" per le altre modifiche o se l'indirizzo è chiesto insieme a un'altra modifica dell'ordine (articoli, destinatario, annullamento) o a un rimborso; "nessuna" in tutti gli altri casi. Resta "indirizzo" anche quando, insieme all'indirizzo, il cliente chiede cose a cui risponde la bozza: quando parte o arriva, di anticipare la spedizione (allora "anticipo" è true), di essere chiamato dal corriere prima della consegna.
-- altre_richieste: true solo se modifica è "indirizzo" e nella stessa mail il cliente chiede anche altro (tempi, anticipo, telefonata del corriere…); false in tutti gli altri casi. Con true la bozza parte da sola appena il gestionale ha scritto l'indirizzo su Shopify: scrivi che abbiamo aggiornato l'indirizzo, riportalo per intero (via con civico scritta come in "nuovo_indirizzo", o la via dell'ordine più il civico se ha scritto solo quello, CAP e città) e rispondi a tutte le altre richieste. Né l'indirizzo né la priorità da dare sono un dubbio: li mette il gestionale prima dell'invio.
+- altre_richieste: solo se modifica è "indirizzo" e nella stessa mail il cliente chiede anche altro a cui va data una risposta (quando parte o arriva, di anticipare, di essere chiamato dal corriere, un'informazione…): una frase breve in italiano con quello che chiede, per l'operatore (es. "quando arriva il pacco", "che il corriere lo chiami prima di passare"). "" in tutti gli altri casi: non sono richieste un numero di telefono dato insieme all'indirizzo, una spiegazione sull'indirizzo, i saluti e i ringraziamenti. La conferma dell'indirizzo la manda da solo il gestionale in una mail a parte: se altre_richieste non è "", la bozza risponde SOLO alle altre richieste, senza dire che l'indirizzo è stato aggiornato e senza riportarlo; la controlla e la manda l'operatore. Né l'indirizzo né la priorità da dare sono un dubbio: li mette il gestionale.
 - ordine_modifica: se modifica è "indirizzo" o "articolo", il numero dell'ordine da modificare; "" se non è chiaro quale.
 - cambio_articolo: se modifica è "articolo": articolo (il nome del prodotto come è scritto nell'ordine), taglia_attuale e taglia_nuova, colore_attuale e colore_nuovo (i valori come li scrive l'ordine; "" per quello che non cambia). Se modifica non è "articolo", tutti i campi "". La bozza scrivila come se il cambio fosse fatto: parte solo dopo che il gestionale l'ha fatto su Shopify.
 - nuovo_indirizzo: se modifica è "indirizzo", i dati copiati dalla mail senza correggerli né completarli: presso (azienda o "presso …", e anche scala, interno, piano, palazzina, citofono: mai il civico), via con numero civico (senza scala, interno o piano: quelli vanno in presso) (il civico va sempre qui, anche se il cliente lo scrive a parte; se il cliente dice che è senza numero civico o scrive SNC, al posto del numero scrivi "SNC", per esempio "Via Roma SNC" o solo "SNC" se manda solo quello), cap, citta, provincia (sigla di 2 lettere: se il cliente non la scrive e la città italiana è certa, mettila tu, es. Tivoli → RM), paese (codice ISO di 2 lettere: se non lo scrive e l'indirizzo è in Italia, IT). Gli altri dati che la mail non dà restano "" (il CAP non inventarlo e non dedurlo mai dalla città: se la città è quella dell'ordine lo prende il gestionale dall'ordine; CAP e provincia dell'ordine cambiano solo se lo chiede il cliente). Se modifica non è "indirizzo", tutti i campi "". Se la grafia dell'indirizzo o del nome è dubbia, scrivilo in "dubbi".
@@ -1138,7 +1138,8 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
         ...(a.pratica && a.pratica !== 'nessuna' ? { pratica: a.pratica } : {}),
         ...((a.ordine_exchange || '').trim() ? { ordine_exchange: a.ordine_exchange.trim() } : {}),
         ...cambio,
-        ...(cambio && a.altre_richieste && (a.bozza || '').trim() ? { risposta_completa: true } : {}),   // la bozza fa da conferma: risponde anche al resto
+        // Oltre all'indirizzo chiede altro: conferma da sola, il resto resta in vista con la bozza (Riccardo 2026-12-20)
+        ...(a.modifica === 'indirizzo' && (a.altre_richieste || '').trim() ? { altre_richieste: a.altre_richieste.trim().slice(0, 200) } : {}),
         ...gls,
         ...sv,
         ...(daChiamare.length ? {
@@ -1293,6 +1294,7 @@ Deno.serve(async (req) => {
 
   await applicaIndirizzi(db);
   await confermeIndirizzo(db).catch(e => console.error('Conferme indirizzo', e));
+  await chiudiAltreRichieste(db).catch(e => console.error('Altre richieste', e));
   await richiesteDati(db).catch(e => console.error('Richieste dati', e));
   await applicaArticoli(db).catch(e => console.error('Cambio articoli', e));
   await inviaDopoRistampa(db).catch(e => console.error('Conferme dopo la ristampa', e));
