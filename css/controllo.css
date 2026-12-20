@@ -294,6 +294,18 @@ html .ctrl-skill-people .ctrl-btn.is-secondary { background: transparent; box-sh
 .td-svincolo:not([data-scelta="altro_indirizzo"]) .is-addr { display: none; }
 .td-svincolo:is([data-scelta="ritiro_sede"], [data-scelta="reso_mittente"]) .is-day { display: none; }
 .td-svincolo .td-reply-actions { margin-top: 10px; }
+.td-sv-ind { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 10px; margin: 12px 0; }
+.td-sv-prima, .td-sv-dopo { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; }
+.td-sv-prima { background: color-mix(in srgb, var(--fill-hover) 70%, transparent); }
+.td-sv-dopo { background: color-mix(in srgb, #22c55e 10%, transparent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
+.td-sv-prima > span, .td-sv-dopo > span { font-size: 0.74rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.td-sv-prima p, .td-sv-dopo > p { margin: 0; font-size: 0.88rem; line-height: 1.45; color: var(--text-primary); }
+.td-sv-prima em { font-style: normal; font-size: 0.74rem; color: var(--text-muted); }
+.td-svincolo:not([data-scelta^="riconsegna"]) .td-sv-stesso,
+.td-svincolo:not([data-scelta="reso_mittente"]) .td-sv-reso,
+.td-svincolo:not([data-scelta="ritiro_sede"]) .td-sv-sede { display: none; }
+.td-sv-dopo .td-sv-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.5fr) minmax(0, 0.6fr); }
+.td-sv-dopo .td-sv-dep { margin-top: 0; }
 .td-sv-verifica { margin: 0 0 12px; }
 .td-sv-verifica ul { margin: 4px 0 0; padding-left: 18px; }
 .td-sv-dep { margin-top: 10px; font-size: 0.84rem; }
@@ -505,6 +517,13 @@ html.dark .is-task .td-tag { color: color-mix(in srgb, var(--c) 45%, #fff); }
 
 .td-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .is-split .td-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* Svincolo: tre sezioni affiancate (problema e mail · svincolo · risposta) */
+.is-tre .td-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr); }
+.td-tre-mid { border-left: 1px solid var(--border-light, var(--border)); }
+.td-tre-h { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1rem; font-weight: 750; color: var(--text-primary); }
+.td-tre-h b { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 0.82rem; background: var(--text-primary); color: var(--surface, #fff); }
+.is-tre .td-mail { min-height: 120px; }
+.td-mail-nostra .td-mail-text { max-height: 220px; }
 .td-col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 18px 24px; }
 .td-side { border-left: 1px solid var(--border-light, var(--border)); background: color-mix(in srgb, var(--fill-hover) 60%, transparent); }
 
@@ -545,7 +564,8 @@ html.dark .is-task .td-tag { color: color-mix(in srgb, var(--c) 45%, #fff); }
 
 @media (max-width: 860px) {
   .modal.td-modal, .modal.td-modal.is-reply { height: auto; max-height: 92dvh; overflow-y: auto; }
-  .td-grid, .is-split .td-grid { display: block; flex: none; }
+  .td-grid, .is-split .td-grid, .is-tre .td-grid { display: block; flex: none; }
+  .td-tre-mid { border-left: none; }
   .td-col { overflow: visible; padding: 14px 16px; }
   .td-side { border-left: none; border-top: 1px solid var(--border-light, var(--border)); }
   .td-head, .td-foot { padding-left: 16px; padding-right: 16px; }
