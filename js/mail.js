@@ -671,14 +671,23 @@ function mailAzioneRiga(f, i) {
   // Un colore per azione (css/mail.css): il rosso è solo dello svincolo
   const btn = (label, onclick, title, colore) => `<button type="button" class="btn btn-secondary btn-sm mail-azione is-${colore}" onclick="${onclick}" title="${escapeHtml(title)}">${label}</button>`;
   if (a?.tipo === 'indirizzo' && TCAuth.isAdmin()) return btn('Cambia indirizzo', `mailAzioneIndirizzo(${i})`, `Scrivi su Shopify il nuovo indirizzo dell'ordine ${a.indirizzo?.numero || ''}`, 'indirizzo');
+  // Svincolo già mandato (o in coda da GLS): rosso tenue, per distinguerlo da quelli da fare
+  if (a?.tipo === 'svincolo' && ['inviato', 'in_coda'].includes(a.svincolo)) return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, a.svincolo === 'in_coda' ? 'Svincolo già mandato: parte da solo appena GLS apre la giacenza' : 'Svincolo già mandato a GLS', 'svincolo is-fatto');
   if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS', 'svincolo');
   // Giacenza senza il task dello svincolo: tasto grigio, al clic spiega perché non si può ancora
   if (!a && (f.tag || []).includes('giacenza')) return `<button type="button" class="btn btn-secondary btn-sm mail-azione is-off" aria-disabled="true" onclick="mailSvincoloNonPronto()" title="Svincolo non ancora pronto">Svincolo</button>`;
   if (a?.tipo === 'risposta') return btn('Rispondi', `openMailThread(${i}, true)`, 'Risposta già pronta del cervello: controllala e inviala', 'rispondi');
   const tr = mailTrackingUrl(f.ordine);
   if (tr && ['Info spedizione', 'Stato ordine', 'Pacco non ricevuto'].includes(f.contesto)) return `<a class="btn btn-secondary btn-sm mail-azione is-tracking" href="${escapeHtml(tr)}" target="_blank" rel="noopener" title="Apri il tracking della spedizione">Tracking</a>`;
-  if (a) return btn('Apri task', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri il task', 'task');
+  if (a && a.tipo !== 'rispondi') return btn('Apri task', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri il task', 'task');
   return btn('Rispondi', `openMailThread(${i}, true)`, 'Apri la conversazione sulla risposta', 'rispondi');
+}
+// Svincolo appena mandato dal task: la riga diventa tenue subito
+function mailSvincoloMandato(taskId, stato) {
+  const f = MailBox.fili.find(x => x.azione?.task_id === taskId);
+  if (!f) return;
+  f.azione.svincolo = stato;
+  renderMailList();
 }
 function mailSvincoloNonPronto() {
   uiAlert('Lo svincolo non è ancora pronto: manca il suo task. Il task nasce da solo quando GLS dà il pacco fermo in giacenza e il cliente ci risponde dicendo cosa fare (riconsegna allo stesso indirizzo, altro indirizzo o ritiro in sede). Finché non risponde non c\'è niente da mandare a GLS: se serve, scrivigli da Leggi.');

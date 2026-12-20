@@ -3065,6 +3065,7 @@ async function sendTaskSvincolo(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     closeModal(CTRL_MODAL);
+    if (typeof mailSvincoloMandato === 'function') mailSvincoloMandato(id, data.in_coda ? 'in_coda' : 'inviato');
     if (data.in_coda) {
       showToast(data.messaggio || 'Svincolo in coda: parte appena GLS apre la giacenza');
       await Ctrl.load(); refreshControlPage(); Ctrl.loadBadge();
