@@ -861,7 +861,11 @@ function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string,
   const errato = /errat/i.test(String(ferma.problema || ''));
   const telefonata = s.scelta === 'riconsegna_preavviso';
   if (errato && s.nome && s.scelta.startsWith('riconsegna') && ind.via) s.scelta = 'altro_indirizzo';
-  if (s.scelta === 'altro_indirizzo' && !s.via && ind.via) Object.assign(s, { via: ind.via, cap: ind.cap || '', citta: ind.citta || '', provincia: ind.provincia || '', stesso_indirizzo: true });
+  // «presso …» scritto nella via dell'ordine: GLS tiene 30 caratteri di via, il presso va sul campanello
+  const presso = String(ind.via || '').match(/^(.*?\S)\s*,?\s+(?:presso|c\/o)\s+(.+)$/i);
+  if (s.scelta === 'altro_indirizzo' && !s.via && presso) { s.via = presso[1]; if (!s.nome) s.nome = `c/o ${presso[2]}`; }
+  if (s.scelta === 'altro_indirizzo' && !s.via && ind.via) s.via = ind.via;
+  if (s.scelta === 'altro_indirizzo' && s.via && !s.cap && (s.via === ind.via || presso?.[1] === s.via)) Object.assign(s, { cap: ind.cap || '', citta: ind.citta || '', provincia: ind.provincia || '', stesso_indirizzo: true });
   if (s.scelta === 'altro_indirizzo' && !s.nome) s.nome = ind.nome || ordine.cliente || '';
   // Il campanello per GLS sta in 20 caratteri: si accorcia, il testo intero va nelle note
   const pieno = String(s.nome || '').trim();
