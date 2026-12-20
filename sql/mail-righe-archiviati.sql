@@ -143,8 +143,23 @@ revoke execute on function _tc_mail_risolvi_azione(uuid, text, uuid) from public
 
 create or replace function _tc_task_archivia_mail()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare v_m mail_messaggi%rowtype;
 begin
   if new.mail_id is null then return new; end if;
+  -- Indirizzo fatto ma il cliente chiede anche altro: la mail resta in Tutte con scritto cosa (2026-12-20)
+  if coalesce(new.analisi->>'altre_richieste', '') <> '' then
+    select * into v_m from mail_messaggi where id = new.mail_id;
+    if new.analisi->>'indirizzo_stato' = 'applicato' and (old.analisi->>'indirizzo_stato') is distinct from 'applicato'
+       and new.risposta_inviata_at is null and new.stato not in ('completato', 'non_completato') then
+      insert into mail_giudizi (casella_id, filo, messaggio_id, stato, motivo, contesto, deciso_da, tentativi, at)
+      values (v_m.casella_id, v_m.filo, v_m.id, 'risolvere', left('Indirizzo fatto. Chiede anche: ' || (new.analisi->>'altre_richieste'), 200), 'Altra richiesta', 'altra-richiesta', 0, now())
+      on conflict (casella_id, filo) do update set messaggio_id = excluded.messaggio_id, stato = excluded.stato, motivo = excluded.motivo,
+        contesto = excluded.contesto, deciso_da = excluded.deciso_da, tentativi = 0, at = now();
+      return new;
+    elsif new.stato in ('completato', 'non_completato') and old.stato is distinct from new.stato then
+      delete from mail_giudizi where casella_id = v_m.casella_id and filo = v_m.filo and deciso_da = 'altra-richiesta';
+    end if;
+  end if;
   if new.analisi->'svincolo'->>'stato' = 'inviato' and (old.analisi->'svincolo'->>'stato') is distinct from 'inviato' then
     perform _tc_mail_risolvi_azione(new.mail_id, 'Svincolo mandato a GLS', new.id);
   elsif new.analisi->>'indirizzo_stato' = 'applicato' and (old.analisi->>'indirizzo_stato') is distinct from 'applicato' then

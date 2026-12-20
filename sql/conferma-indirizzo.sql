@@ -21,7 +21,8 @@ declare
   t tasks%rowtype; o shopify_orders%rowtype; n jsonb; v_id uuid; v_negozio text; v_indirizzo text; v_stampato boolean; v_bozza text; v_chi text;
 begin
   select * into t from tasks where id = p_id;
-  if not found or t.mail_id is null or t.risposta_inviata_at is not null then return null; end if;
+  -- Con un'altra richiesta nella mail la risposta riguarda solo quella: la conferma serve lo stesso (2026-12-20)
+  if not found or t.mail_id is null or (t.risposta_inviata_at is not null and coalesce(t.analisi->>'altre_richieste', '') = '') then return null; end if;
   if exists (select 1 from tasks where fonte_rif->>'conferma_di' = p_id::text) then return null; end if;
 
   n := t.analisi->'indirizzo_nuovo';
@@ -85,8 +86,8 @@ create or replace function _tc_indirizzo_cambiato() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   update tasks t
-     -- Con un anticipo chiesto il task resta aperto finché l'ordine non parte
-     set stato = case when t.analisi ? 'anticipo' then t.stato else 'completato' end, motivo = 'Indirizzo dell''ordine cambiato su Shopify',
+     -- Con un anticipo chiesto il task resta aperto finché l'ordine non parte, con un'altra richiesta finché non si risponde
+     set stato = case when t.analisi ? 'anticipo' or coalesce(t.analisi->>'altre_richieste', '') <> '' then t.stato else 'completato' end, motivo = 'Indirizzo dell''ordine cambiato su Shopify',
          analisi = t.analisi || jsonb_build_object(
            'indirizzo_stato', 'applicato',
            'indirizzo_ordine', jsonb_build_object('negozio', new.store_id, 'numero', new.numero),

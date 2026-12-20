@@ -72,6 +72,7 @@ async function apriCambiaIndirizzo(opz) {
     <div class="ui-dialog-body">
       <h2 id="cambia-ind-titolo" class="ui-dialog-title">Cambia indirizzo · ${escapeHtml(opz.numero)}</h2>
       ${att.nome ? `<p class="ui-dialog-note">${escapeHtml(att.nome)}</p>` : ''}
+      ${opz.avviso ? `<p class="td-todo is-advice"><strong>${escapeHtml(opz.avviso)}</strong></p>` : ''}
       <div class="cambia-ind-griglia">
         <span></span><strong class="cambia-ind-col">Ora su Shopify</strong><strong class="cambia-ind-col is-nuovo">Nuovo</strong>
         ${CAMBIA_IND_CAMPI.map(([k, label]) => `
@@ -114,7 +115,7 @@ async function cambiaIndSalva() {
     if (!data?.success) throw new Error(data?.error || 'Cambio non riuscito');
     if (!data.dopo) throw new Error('Cambio non disponibile: va pubblicata la funzione ordini-dati');
     cambiaIndChiudi();
-    showToast(`Indirizzo di ${opz.numero} aggiornato su Shopify`);
+    showToast(opz.fatto || `Indirizzo di ${opz.numero} aggiornato su Shopify`);
     await opz.onFatto?.(data);
   } catch (e) {
     mostra(e.message);

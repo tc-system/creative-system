@@ -1022,7 +1022,11 @@ async function mailCambiaIndirizzo(taskId, riga = null) {
   const i = riga ? riga.azione?.indirizzo : MailBox.conversazione?.tasks.find(x => x.id === taskId)?.indirizzo;
   if (!i) return;
   const f = MailBox.aperto && (!riga || MailBox.chiave(MailBox.aperto) === MailBox.chiave(riga)) ? MailBox.aperto : null;
+  // Se nella stessa mail chiede anche altro si vede nella finestra; la conferma dell'indirizzo parte da sola (cervello)
+  const { data: tk } = await supabaseClient.from('tasks').select('analisi').eq('id', taskId).maybeSingle();
   apriCambiaIndirizzo({
+    avviso: tk?.analisi?.altre_richieste ? `Il cliente chiede anche: ${tk.analisi.altre_richieste}` : '',
+    fatto: `Indirizzo di ${i.numero} aggiornato: la conferma al cliente parte da sola entro 5 minuti`,
     ordineId: i.ordine_id, numero: i.numero, fonte: 'mail',
     nuovo: (att) => mailIndNuovo(att, i.proposto || {}, i.telefono),
     onFatto: async () => {

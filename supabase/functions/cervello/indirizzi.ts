@@ -162,8 +162,8 @@ export async function applicaIndirizzi(db: SupabaseClient) {
     const salva = (extra: Row, resto: Row = {}) => db.from('tasks').update({ analisi: { ...t.analisi, ...extra }, ...resto }).eq('id', t.id);
     try {
       const { blocco, stampato, nuovo, copia } = await applica(db, t);
-      // Il cliente ha chiesto anche di anticipare: il task resta aperto finché l'ordine non parte
-      const chiuso = (motivo: string) => t.analisi.anticipo ? {} : { stato: 'completato', motivo };
+      // Il cliente ha chiesto anche di anticipare (aperto finché l'ordine non parte) o altro (aperto finché non gli si risponde)
+      const chiuso = (motivo: string) => t.analisi.anticipo || t.analisi.altre_richieste ? {} : { stato: 'completato', motivo };
       if (blocco) {
         await salva({ indirizzo_stato: 'fermato', risposta_completa: null, dubbi: `Indirizzo NON cambiato in automatico: ${blocco}.` });
       } else if (stampato) {
@@ -223,6 +223,25 @@ export async function confermeIndirizzo(db: SupabaseClient) {
       continue;
     }
     if (await mandaBozza(db, t, 'Conferma inviata in automatico dopo il cambio di indirizzo')) inviate++;
+  }
+}
+
+// Indirizzo cambiato e altra richiesta nella stessa mail: il task resta aperto finché una persona risponde o segna
+// Risolto in Mail. Si chiude qui e non all'invio, che se fallisce annulla risposta_inviata_at.
+export async function chiudiAltreRichieste(db: SupabaseClient) {
+  const { data: tasks } = await db.from('tasks').select('id, mail_id, analisi, risposta_inviata_at')
+    .not('analisi->>altre_richieste', 'is', null).eq('analisi->>indirizzo_stato', 'applicato')
+    .is('analisi->>altre_fatte', null).not('stato', 'in', '(completato,non_completato)').limit(50);
+  for (const t of (tasks || []) as Row[]) {
+    const { data: mail } = await db.from('mail_messaggi').select('casella_id, filo').eq('id', t.mail_id).maybeSingle();
+    if (!mail) continue;
+    const { data: g } = await db.from('mail_giudizi').select('stato, deciso_da').eq('casella_id', mail.casella_id).eq('filo', mail.filo).maybeSingle();
+    const risposto = !!t.risposta_inviata_at && Date.now() - Date.parse(t.risposta_inviata_at) > 120_000;
+    const risolta = g?.stato === 'risolta' && !!g.deciso_da && g.deciso_da !== 'automatico';
+    if (!risposto && !risolta) continue;
+    await db.from('mail_giudizi').delete().eq('casella_id', mail.casella_id).eq('filo', mail.filo).eq('deciso_da', 'altra-richiesta');
+    await db.from('tasks').update({ analisi: { ...t.analisi, altre_fatte: true },
+      ...(t.analisi.anticipo ? {} : { stato: 'completato', motivo: risposto ? 'Indirizzo cambiato e risposta data alle altre richieste' : 'Indirizzo cambiato, mail segnata risolta' }) }).eq('id', t.id);
   }
 }
 
