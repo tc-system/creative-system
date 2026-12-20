@@ -123,10 +123,10 @@ const SCHEMA = {
     svincolo: {
       type: 'object',
       additionalProperties: false,
-      required: ['scelta', 'telefono', 'nome', 'via', 'cap', 'citta', 'provincia', 'note_corriere'],
+      required: ['scelta', 'telefono', 'nome', 'via', 'cap', 'citta', 'provincia', 'note_corriere', 'data'],
       properties: {
         scelta: { type: 'string', enum: SCELTE_SVINCOLO },
-        telefono: str, nome: str, via: str, cap: str, citta: str, provincia: str, note_corriere: str,
+        telefono: str, nome: str, via: str, cap: str, citta: str, provincia: str, note_corriere: str, data: str,
       },
     },
   },
@@ -177,6 +177,10 @@ Campi:
 - svincolo: compilalo solo se un ordine verificato ha la spedizione con problema "Giacenza in deposito GLS" o "Indirizzo errato" e il cliente dice come vuole riceverlo; altrimenti scelta "nessuna" e tutti gli altri campi "".
   scelta: "riconsegna_preavviso" per una nuova consegna allo stesso indirizzo con telefonata del corriere (l'opzione 1 della nostra mail), "riconsegna" se chiede la riconsegna e dice esplicitamente che non serve la telefonata, "altro_indirizzo" se dà un indirizzo diverso o corretto (opzione 2), "ritiro_sede" se passa a ritirarlo alla sede GLS (opzione 3), "reso_mittente" se vuole che il pacco torni indietro.
   telefono: il numero che scrive il cliente, solo cifre e +; "" se non lo scrive. nome: per "altro_indirizzo" il nome sul campanello o del destinatario, se lo scrive. via, cap, citta: per "altro_indirizzo" l'indirizzo copiato dalla mail, senza completarlo (il CAP solo se lo scrive il cliente, mai dedotto: CAP e provincia dell'ordine cambiano solo se lo chiede lui). provincia: la sigla di 2 lettere; GLS la vuole sempre, quindi se il cliente non la scrive mettila tu dalla città italiana (es. Tivoli → RM), "" solo se la città non è certa. note_corriere: interno, scala, campanello, orari o altre indicazioni utili al corriere, massimo 65 caratteri, senza dati inventati.
+  data: il giorno in cui il cliente chiede la riconsegna, nel formato AAAA-MM-GG (oggi è nel contesto: "lunedì" = il prossimo lunedì); "" se non chiede un giorno preciso.
+  Problema "Indirizzo errato" e il cliente dice che l'indirizzo è giusto ma indica cosa manca al corriere (azienda, "presso", scala, interno, nome sul campanello): scelta "altro_indirizzo" con via, cap e città vuoti (si prende l'indirizzo dell'ordine) e in nome il pezzo mancante, al massimo 20 caratteri ("presso" si scrive "c/o", per esempio "Salus c/o Famila"); in note_corriere il pezzo mancante per intero. Se chiede anche la telefonata o dà il numero, scrivi il telefono.
+  Se compili "svincolo", in "note" non ripetere quello che c'è già nello svincolo (scelta, telefono, indirizzo, data, nome).
+
 
 Tono della bozza:
 - Scrivi come una persona del negozio che risponde a un cliente: frasi normali, dirette, come in una mail tra persone. Rispondi subito alla domanda, nella prima frase dopo il saluto.
@@ -851,6 +855,24 @@ function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string,
   const mi = s.scelta === 'altro_indirizzo' && !s.via && memoria?.indirizzo ? memoria.indirizzo : null;
   if (mi) Object.assign(s, { via: mi.via, cap: mi.cap, citta: mi.citta, provincia: mi.provincia });
   if (!s.nome && memoria?.campanello) s.nome = memoria.campanello;
+  // Indirizzo errato ma giusto per il cliente: stesso indirizzo dell'ordine col pezzo che mancava (nome/azienda sul
+  // campanello). Con la sola riconsegna GLS non riceve il nome: per questo va come «altro indirizzo».
+  const ind = ordine.indirizzo || {};
+  const errato = /errat/i.test(String(ferma.problema || ''));
+  const telefonata = s.scelta === 'riconsegna_preavviso';
+  if (errato && s.nome && s.scelta.startsWith('riconsegna') && ind.via) s.scelta = 'altro_indirizzo';
+  if (s.scelta === 'altro_indirizzo' && !s.via && ind.via) Object.assign(s, { via: ind.via, cap: ind.cap || '', citta: ind.citta || '', provincia: ind.provincia || '', stesso_indirizzo: true });
+  if (s.scelta === 'altro_indirizzo' && !s.nome) s.nome = ind.nome || ordine.cliente || '';
+  // Il campanello per GLS sta in 20 caratteri: si accorcia, il testo intero va nelle note
+  const pieno = String(s.nome || '').trim();
+  const nome = pieno.replace(/\bpresso\b/gi, 'c/o').replace(/\b(stabilimento|stab\.)\s*/gi, '').replace(/\s+/g, ' ').slice(0, 20).trim();
+  if (pieno.length > 20 && !String(s.note_corriere || '').toLowerCase().includes(pieno.toLowerCase())) s.note_corriere = `${pieno}. ${s.note_corriere || ''}`.trim();
+  // Giorno chiesto dal cliente: solo se è una data vera e futura
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(String(s.data || '')) && String(s.data) > oggiRoma() ? String(s.data) : '';
+  // Cosa controllare prima di mandare, in breve
+  const verifica: string[] = [];
+  if ((ordine.email || '').toLowerCase() !== mittente) verifica.push(`Scrive ${mittente}, l'ordine è di ${ordine.cliente || ordine.email || 'un altro cliente'}`);
+  if (s.stesso_indirizzo) verifica.push(`Stesso indirizzo dell'ordine col nome «${nome}» per il corriere`);
   // Giacenza ripetuta (due o più giorni con consegna fallita): telefonata del corriere sempre
   const giorni = new Set((ferma.eventi || []).filter((e: Row) => ['1', '7', '66', '68'].includes(String(e.codice))).map((e: Row) => String(e.at).slice(0, 10)));
   const ripetuta = giorni.size >= 2;
@@ -860,7 +882,8 @@ function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string,
       ordine: ordine.numero, negozio: ordine.store_id, problema: ferma.problema,
       scelta: s.scelta, telefono: tel, nome: s.nome || '', via: s.via || '', cap: s.cap || '',
       citta: s.citta || '', provincia: String(s.provincia || '').trim().length === 2 ? String(s.provincia).trim().toUpperCase() : '', note: (s.note_corriere || '').slice(0, 65),
-      ripetuta, preavviso: ripetuta || s.scelta === 'riconsegna_preavviso',
+      ...(s.scelta === 'altro_indirizzo' || nome ? { nome } : {}), ...(data ? { data } : {}), ...(verifica.length ? { verifica } : {}),
+      ripetuta, preavviso: ripetuta || telefonata,
       ...(ferma.deposito?.sede ? { deposito: ferma.deposito } : {}),
     },
   };
@@ -958,7 +981,7 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
   const acquisti = CHIEDE_SCONTO.test(`${mail.oggetto || ''}\n${mail.testo || ''}`) && casella?.store_id ? await acquistiCliente(db, casella.store_id, mittente, ordini) : null;
 
   const contesto = [
-    `Oggi è ${oggiRoma()}. Negozio che ha ricevuto la mail: ${casella?.nome || mail.casella_id}.`,
+    `Oggi è ${new Date().toLocaleDateString('it-IT', { weekday: 'long', timeZone: 'Europe/Rome' })} ${oggiRoma()}. Negozio che ha ricevuto la mail: ${casella?.nome || mail.casella_id}.`,
     `Conoscenza del negozio:\n${conoscenza?.testo || 'nessuna'}`,
     nuovo ? `Se ordina adesso (tempi reali di oggi, per chi non ha ancora ordinato):\n${JSON.stringify({ ...(dopoScadenzaNatale(Date.now()) ? { ...senzaPartenza(nuovo), dopo_scadenza_natale: true } : nuovo), periodo: periodoDellAnno(oggiRoma()) })}` : '',
     correzioni?.length ? `Correzioni del team:\n${correzioni.map(c => `- ${c.azione === 'scarta' ? 'SPAM' : 'VERA'}: ${c.esempio}`).join('\n')}` : '',

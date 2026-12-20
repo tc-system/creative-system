@@ -115,13 +115,15 @@ const taglia = (s: unknown, n: number) => String(s ?? '').replace(/\s+/g, ' ').t
 // Primo giorno lavorativo dopo oggi (ora di Roma), nel formato GG/MM/AA che vuole GLS
 // Prossimi giorni lavorativi (gg/mm/aa) da domani: GLS a volte vuole una data più avanti
 // (es. istruzioni date in un festivo), quindi se rifiuta la data si prova la successiva.
-async function prossimiLavorativi(db: SupabaseClient, quanti = 6) {
+// dal (AAAA-MM-GG): il giorno chiesto dal cliente; se è festivo o già passato si parte dal primo utile dopo.
+async function prossimiLavorativi(db: SupabaseClient, quanti = 6, dal = '') {
   const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
   const d = new Date(`${oggi}T12:00:00Z`);
   const giorni: string[] = [];
-  for (let i = 0; i < 15 && giorni.length < quanti; i++) {
+  for (let i = 0; i < 45 && giorni.length < quanti; i++) {
     d.setUTCDate(d.getUTCDate() + 1);
     const iso = d.toISOString().slice(0, 10);
+    if (iso < dal) continue;
     if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
     const { data: festivo } = await db.rpc('tc_festivo', { p: iso });
     if (!festivo) giorni.push(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`);
@@ -276,7 +278,8 @@ Deno.serve(async (req) => {
   }
 
   // Fino a 6 giorni lavorativi; se GLS li rifiuta tutti, senza data (la sceglie GLS)
-  const date = tipo <= 2 ? [...await prossimiLavorativi(db), ''] : [''];
+  const dal = /^\d{4}-\d{2}-\d{2}$/.test(String(body.data || '')) ? String(body.data) : '';
+  const date = tipo <= 2 ? [...await prossimiLavorativi(db, 6, dal), ''] : [''];
   const conti = [...new Set([sv.cliente_gls, CONTO_NEGOZIO[sv.negozio] || '2067', ...Object.keys(CONTI)].filter(c => c && CONTI[c]))];
   let r: Row = { esito: 'errore', testo: 'Nessun conto GLS' }, conto = '';
   for (const cli of conti) {
