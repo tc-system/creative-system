@@ -2685,7 +2685,7 @@ async function openTaskDetail(id, action = null) {
   renderTaskDetail(id, null);
   if (t?.mail_id && !_taskMail) {
     const { data } = await supabaseClient.rpc('tc_task_mail', { p_task: id });
-    _taskMail = { taskId: id, mail: data?.success ? data.mail : null, nostra: data?.nostra || null, spedizione: data?.spedizione || null, ordine: data?.ordine || null };
+    _taskMail = { taskId: id, mail: data?.success ? data.mail : null, spedizione: data?.spedizione || null, ordine: data?.ordine || null };
   }
   if (t?.analisi?.contatto && _taskCollegato?.taskId !== id) {
     _taskCollegato = { taskId: id, task: await taskCollegatoContatto(t).catch(() => null) };
@@ -2971,22 +2971,28 @@ function renderSvDeposito(d) {
 const svincoloDaMandare = (t) => { const s = t.analisi?.svincolo; return !!s?.tracking && !['inviato', 'in_coda'].includes(s.stato); };
 const svincoloInCoda = (t) => t.analisi?.svincolo?.stato === 'in_coda';
 
-// Sezione 1 dello svincolo: il problema GLS e la nostra mail a cui il cliente risponde
+// Sezione 1 dello svincolo: indirizzo che ha GLS, mail del cliente per intero e le informazioni essenziali
+const svProblema = (t) => (_taskMail?.taskId === t.id && _taskMail.spedizione?.problema) || t.analisi.svincolo.problema || 'Giacenza';
 function renderSvProblema(t) {
   const sv = t.analisi.svincolo, x = _taskMail?.taskId === t.id ? _taskMail : null;
-  const sp = x?.spedizione;
-  const n = x?.nostra;
+  const io = x?.ordine?.indirizzo, m = x?.mail;
+  const righe = io ? [io.nome || x.ordine.cliente, io.via, [io.cap, io.citta].filter(Boolean).join(' ') + (io.provincia ? ` (${io.provincia})` : '')].filter(Boolean).map(escapeHtml) : [];
+  // Lo stesso indirizzo col nome si vede già dall'indirizzo nuovo
+  const verifica = (sv.verifica || []).filter(v => !v.startsWith('Stesso indirizzo'));
   return `
-    <section class="td-sec td-box">
-      <div class="td-box-head"><h3>Problema</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
-      <p class="td-todo"><strong>${escapeHtml(sp?.problema || sv.problema || 'Giacenza')}</strong>${sv.ordine ? ` · ordine ${escapeHtml(sv.ordine)}` : ''}</p>
-      ${sp?.ultimo_evento ? `<p class="td-small">GLS: ${escapeHtml(sp.ultimo_evento)}${sp.ultimo_at ? ` · ${ctrlFmtQuando(sp.ultimo_at)}` : ''}</p>` : ''}
+    ${righe.length ? `<p class="td-sv-vecchio ${/errat/i.test(svProblema(t)) ? 'is-errato' : ''}">${righe.join('<br>')}</p>` : ''}
+    <section class="td-sec td-sv-cliente">
+      <h3>Richiesta del cliente</h3>
+      ${m ? `<p>${escapeHtml((m.testo || '').trim() || '(mail senza testo)')}</p>
+        ${(m.allegati || []).length ? `<div class="td-small">Allegati: ${m.allegati.map(a => escapeHtml(a.nome)).join(', ')}</div>` : ''}`
+      : `<p class="td-empty">${x ? 'Mail non disponibile.' : 'Caricamento…'}</p>`}
     </section>
-    ${n ? `<section class="td-sec td-mail td-mail-nostra">
-      <h3>La nostra richiesta</h3>
-      <div class="td-mail-head"><strong>${escapeHtml(n.oggetto || '')}</strong><span>${ctrlFmtQuando(n.ricevuto_at)}</span></div>
-      <p class="td-mail-text">${escapeHtml(n.testo || '')}</p>
-    </section>` : ''}`;
+    <dl class="td-sv-info">
+      ${sv.ordine ? `<dt>Ordine</dt><dd>${escapeHtml(sv.ordine)}</dd>` : ''}
+      <dt>Spedizione</dt><dd><a href="${escapeHtml(glsUrl(sv.tracking))}" target="_blank" rel="noopener" title="Apri il tracking GLS">${escapeHtml(sv.tracking)}</a></dd>
+      ${m ? `<dt>Scritta da</dt><dd>${escapeHtml(m.da_nome || m.da_email || '')} · ${ctrlFmtQuando(m.ricevuto_at)}</dd>` : ''}
+      ${verifica.length ? `<dt>Da controllare</dt><dd>${verifica.map(escapeHtml).join('<br>')}</dd>` : ''}
+    </dl>`;
 }
 
 function renderTaskSvincolo(t, can) {
@@ -3009,24 +3015,16 @@ function renderTaskSvincolo(t, can) {
   // Il bottone sta sotto la risposta al cliente; qui solo se la risposta non c'è (già mandata o senza mail)
   const conRisposta = can && t.mail_id && !t.risposta_inviata_at;
   const domani = ctrlAddDays(ctrlOggi(), 1);
-  // Lo stesso indirizzo col nome si vede già da Indirizzo prima / corretto
-  const verifica = (sv.verifica || []).filter(x => !x.startsWith('Stesso indirizzo'));
-  const io = _taskMail?.taskId === t.id ? _taskMail.ordine?.indirizzo : null;
-  const prima = io ? [io.nome || _taskMail.ordine.cliente, io.via, [io.cap, io.citta].filter(Boolean).join(' ') + (io.provincia ? ` (${io.provincia})` : '')].filter(Boolean).map(escapeHtml).join('<br>') : '';
   return `
     <section class="td-sec td-box td-svincolo" data-scelta="${v('scelta')}">
-      <div class="td-box-head"><h3>Istruzioni a GLS</h3><span class="td-mono">${escapeHtml(sv.tracking)}</span></div>
-      ${verifica.length ? `<div class="td-todo is-advice td-sv-verifica"><strong>Da controllare</strong><ul>${verifica.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
       <div class="td-sv-grid">
         <label class="td-sv-f is-wide"><span>Cosa fare</span>
           <select id="sv-scelta" class="form-input" ${can ? '' : 'disabled'} onchange="document.querySelector('.td-svincolo').dataset.scelta=this.value">
             ${SVINCOLO_SCELTE.map(([k, l]) => `<option value="${k}" ${sv.scelta === k ? 'selected' : ''}>${l}</option>`).join('')}
           </select></label>
       </div>
-      <div class="td-sv-ind">
-        ${prima ? `<div class="td-sv-prima"><span>Indirizzo prima</span><p>${prima}</p><em>Quello dell'ordine, che ha GLS</em></div>` : ''}
-        <div class="td-sv-dopo"><span>Indirizzo corretto</span>
-          <p class="td-sv-stesso">${prima ? 'Lo stesso, senza cambi' : 'Lo stesso dell\'ordine'}</p>
+      <div class="td-sv-dopo"><span>Indirizzo nuovo</span>
+          <p class="td-sv-stesso">Lo stesso dell'ordine</p>
           <p class="td-sv-reso">Nessuno: il pacco torna a noi</p>
           ${renderSvDeposito(sv.deposito) || '<p class="td-sv-sede">Il cliente lo ritira alla sede GLS</p>'}
           <div class="td-sv-grid">
@@ -3034,9 +3032,8 @@ function renderTaskSvincolo(t, can) {
             ${campo('via', 'Via e civico', 'via', 30, 'is-addr is-wide')}
             ${campo('cap', 'CAP', 'cap', 10, 'is-addr')}
             ${campo('citta', 'Città', 'citta', 30, 'is-addr')}
-            ${campo('provincia', 'Provincia', 'provincia', 2, 'is-addr')}
+            ${campo('provincia', 'Prov.', 'provincia', 2, 'is-addr')}
           </div>
-        </div>
       </div>
       <div class="td-sv-grid">
         ${campo('telefono', 'Telefono', 'telefono', 15)}
@@ -3171,7 +3168,7 @@ function renderTaskDetail(id, storico) {
   // Colonna destra: la risposta se il task nasce da una mail, altrimenti la spedizione
   const destra = mail ? mail.risposta : sped;
   const split = !!destra;
-  // Svincolo nato da una mail: tre sezioni (problema e mail, svincolo, risposta)
+  // Svincolo nato da una mail: tre sezioni (indirizzo e richiesta, svincolo, risposta)
   const tre = !!(mail && t.analisi?.svincolo?.tracking);
   const sep = '<span aria-hidden="true">·</span>';
   const meta = [
@@ -3238,12 +3235,10 @@ function renderTaskDetail(id, storico) {
   const corpo = tre ? `
     <div class="td-grid">
       <div class="td-col">
-        <h2 class="td-tre-h"><b>1</b> Problema, richiesta e risposta</h2>
+        <h2 class="td-tre-h"><b>1</b> ${escapeHtml(svProblema(t))}</h2>
         ${taskMotivoVisibile(t.stato, t.motivo) ? `<p class="td-todo is-reason"><strong>Motivo:</strong> ${escapeHtml(t.motivo)}</p>` : ''}
         ${t.analisi?.dubbi ? `<p class="td-todo is-advice"><strong>Da controllare:</strong> ${escapeHtml(t.analisi.dubbi)}</p>` : ''}
         ${renderSvProblema(t)}
-        ${mail.ricevuta.replace('<h3>Mail ricevuta</h3>', '<h3>Risposta del cliente</h3>')}
-        ${factsHtml}
       </div>
       <div class="td-col td-tre-mid">
         <h2 class="td-tre-h"><b>2</b> Svincolo giacenza</h2>
