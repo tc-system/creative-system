@@ -292,7 +292,10 @@ html .ctrl-skill-people .ctrl-btn.is-secondary { background: transparent; box-sh
 .td-sv-f > span { font-size: 0.74rem; font-weight: 600; color: var(--text-muted); }
 .td-sv-f.is-wide { grid-column: 1 / -1; }
 .td-svincolo:not([data-scelta="altro_indirizzo"]) .is-addr { display: none; }
+.td-svincolo:is([data-scelta="ritiro_sede"], [data-scelta="reso_mittente"]) .is-day { display: none; }
 .td-svincolo .td-reply-actions { margin-top: 10px; }
+.td-sv-verifica { margin: 0 0 12px; }
+.td-sv-verifica ul { margin: 4px 0 0; padding-left: 18px; }
 .td-sv-dep { margin-top: 10px; font-size: 0.84rem; }
 .td-sv-dep > span { display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 2px; }
 .td-sv-dep .td-todo { margin: 6px 0 0; }
