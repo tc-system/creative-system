@@ -876,7 +876,6 @@ function svincoloDaMail(a: Row, ordini: Row[], fermate: Row[], mittente: string,
   // Cosa controllare prima di mandare, in breve
   const verifica: string[] = [];
   if ((ordine.email || '').toLowerCase() !== mittente) verifica.push(`Scrive ${mittente}, l'ordine è di ${ordine.cliente || ordine.email || 'un altro cliente'}`);
-  if (s.stesso_indirizzo) verifica.push(`Stesso indirizzo dell'ordine col nome «${nome}» per il corriere`);
   // Giacenza ripetuta (due o più giorni con consegna fallita): telefonata del corriere sempre
   const giorni = new Set((ferma.eventi || []).filter((e: Row) => ['1', '7', '66', '68'].includes(String(e.codice))).map((e: Row) => String(e.at).slice(0, 10)));
   const ripetuta = giorni.size >= 2;
