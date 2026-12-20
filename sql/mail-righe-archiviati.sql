@@ -248,7 +248,7 @@ begin
                         when t.analisi ? 'svincolo' or t.analisi ? 'chiamare_cliente' then 'svincolo'
                         when t.bozza_risposta is not null and t.risposta_inviata_at is null then 'risposta'
                         else 'task' end,
-           'nome', coalesce(tt.nome, t.titolo), 'indirizzo', ind.x) into v_azione
+           'nome', coalesce(tt.nome, t.titolo), 'indirizzo', ind.x, 'svincolo', t.analisi->'svincolo'->>'stato') into v_azione
     from tasks t join mail_messaggi m on m.id = t.mail_id
     left join task_tipi tt on tt.id = t.tipo_id
     left join lateral (
@@ -266,6 +266,17 @@ begin
    order by (ind.x is not null) desc, (t.analisi ? 'svincolo' or t.analisi ? 'chiamare_cliente') desc,
             (t.bozza_risposta is not null and t.risposta_inviata_at is null) desc, t.created_at desc
    limit 1;
+  -- Nessun task aperto ma svincolo già mandato a GLS: il tasto resta, più tenue (2026-12-20).
+  -- Se dopo lo svincolo il cliente ha riscritto, l'azione è rispondergli.
+  if v_azione is null then
+    select jsonb_build_object('task_id', t.id, 'nome', t.titolo, 'svincolo', 'inviato',
+             'tipo', case when exists (select 1 from mail_messaggi n where n.casella_id = p_casella and n.filo = p_filo and n.direzione = 'in'
+                                          and not n.automatica and n.ricevuto_at > (t.analisi->'svincolo'->>'inviato_at')::timestamptz)
+                          then 'rispondi' else 'svincolo' end) into v_azione
+      from tasks t join mail_messaggi m on m.id = t.mail_id
+     where m.casella_id = p_casella and m.filo = p_filo and t.analisi->'svincolo'->>'stato' = 'inviato'
+     order by t.analisi->'svincolo'->>'inviato_at' desc limit 1;
+  end if;
 
   return jsonb_build_object('telefono', nullif(trim(v_tel), ''), 'azione', v_azione,
     'ordine', case when v_o.id is not null then jsonb_build_object('id', v_o.id, 'numero', v_o.numero, 'tracking', coalesce(v_o.tracking, '[]'::jsonb),
