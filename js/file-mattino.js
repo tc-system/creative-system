@@ -1,6 +1,10 @@
 /**
  * T&C Factory — Stampe del giorno (id scheda: 'file')
  *
+ * Ogni box è un giorno di ordini, da mezzanotte a mezzanotte: "Ordini di Domenica 20 Dicembre" (richiesta 2026-12-21).
+ * La cartella nel bucket ha la data del giorno dopo, quando si stampano (2026-12-21); gli ordini arrivati tra mezzanotte
+ * e le 5 stanno già nella cartella del giorno seguente, che il giro successivo completa.
+ *
  * DDT, file di stampa e fogli DTF che lo script del mattino carica ogni giorno nel bucket privato
  * file-mattino (AAAA-MM-GG/..., con la sottocartella DTF). Qui si elencano per giorno e si scaricano
  * con un link firmato. La pulizia della domenica cancella le cartelle delle settimane precedenti e tiene la settimana in corso (sql/file-mattino.sql).
@@ -46,9 +50,17 @@ function fmPeso(byte) {
   return `${Math.max(1, Math.round(byte / 1024))} KB`;
 }
 
+// Il giorno degli ordini di una cartella: quello prima della sua data
+function fmGiornoOrdini(g) {
+  const d = new Date(`${g}T12:00:00`);
+  d.setDate(d.getDate() - 1);
+  return d;
+}
+
+// "Ordini di Domenica 20 Dicembre"
 function fmGiorno(g) {
-  const s = new Date(`${g}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  const s = fmGiornoOrdini(g).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  return `Ordini di ${s.replace(/(^|\s)\p{L}/gu, x => x.toUpperCase())}`;
 }
 
 // Elenco di una cartella: i file con il loro peso, le sottocartelle a parte
@@ -453,8 +465,8 @@ function fmApriGiorno(giorno) {
 
 const fmGiorniFa = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv-SE'); };
 
-// "Oggi" o "Ieri" accanto alla data
-const fmQuandoGiorno = (g) => g === fmGiorniFa(0) ? 'Oggi' : g === fmGiorniFa(1) ? 'Ieri' : '';
+// "Oggi" o "Ieri" accanto alla data, secondo il giorno degli ordini
+const fmQuandoGiorno = (g) => { const o = fmGiornoOrdini(g).toLocaleDateString('sv-SE'); return o === fmGiorniFa(0) ? 'Oggi' : o === fmGiorniFa(1) ? 'Ieri' : ''; };
 
 const fmTuttoFatto = (c) => c.tot > 0 && c.fatti === c.tot && c.ddtFatti === c.ddtTot;
 
