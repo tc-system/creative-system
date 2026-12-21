@@ -1,7 +1,7 @@
 // T&C Factory — Mail a GLS sempre in Bozze (Riccardo 2026-12-18: «le invio io manualmente»)
 //
 // Il gestionale non scrive mai da solo a GLS: prepara la mail in mail_bozze (Mail → Bozze, da riccardo@tcfactory.it
-// a lucca@gls-italy.com) e la invia una persona. Se c'è già da inviare una bozza a GLS con lo stesso oggetto
+// a lucca@gls-italy.com; all'invio _shared/mail.ts aggiunge sempre gessica.bartoli@gls-italy.com) e la invia una persona. Se c'è già da inviare una bozza a GLS con lo stesso oggetto
 // (che contiene il tracking e il tipo: sollecito, correzione…) si riusa quella, così due giri non ne preparano due.
 // allegati: file nello storage ({ bucket, percorso, nome, tipo }), il gestionale li aggiunge aprendo la bozza.
 // dopo_invio: cosa fare quando la bozza parte (mail-send, dopoInvioBozza), es. { disconoscimento: <id pratica> }.
