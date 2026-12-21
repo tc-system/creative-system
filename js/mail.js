@@ -860,7 +860,7 @@ function renderMailReader() {
   const risposta = daRispondere ? `
     <form class="mail-reply" onsubmit="event.preventDefault();sendMailReply()">
       <label for="mail-bozza">Rispondi a <strong>${escapeHtml(daRispondere.da_nome || daRispondere.da_email)}</strong>
-        <span>${escapeHtml(daRispondere.da_email)}</span></label>
+        <span>${escapeHtml(mailConGls(daRispondere.da_email))}</span></label>
       ${mailModelliChips('useReplyTemplate')}
       ${ordini}
       ${bozzaCervello && MailBox.bozza === MailFirme.applica(bozzaCervello, f.casella_id) ? `<small class="mail-reply-note">Risposta suggerita dal cervello: controllala prima di inviare.</small>` : ''}
@@ -1411,7 +1411,7 @@ async function sendMailReply() {
   if (!testo || testo === MailFirme.di(MailBox.aperto.casella_id)) { showToast('Scrivi la risposta', 'error'); document.getElementById('mail-bozza')?.focus(); return; }
   const casella = mailCasella(MailBox.aperto.casella_id);
   const nAll = MailAllegati.risposta.length;
-  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${mailAncheGls(m.da_email)}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${notaSollecitoGls(testo)}`, { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la risposta a ${mailConGls(m.da_email).replace(', ', ' e a ')}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${notaSollecitoGls(testo)}`, { ok: 'Invia' }))) return;
 
   const k = MailBox.chiave(MailBox.aperto);
   MailBox.invio = true;
@@ -1456,9 +1456,25 @@ async function sendMailReply() {
 
 const MailNuova = { casella: null, ordini: [], ordine: null, cerca: '', modello: null, richiesta: null, bozza: null, _timer: null };   // richiesta: ordine di cui si chiedono i dati mancanti; bozza: id in mail_bozze
 
-// Ogni mail a GLS va anche a lei: la aggiunge mail-send (_shared/mail.ts), qui si dice solo prima di inviare
+// Ogni mail a GLS va anche a lei: la aggiunge mail-send (_shared/mail.ts). Qui si vedono sempre tutti e due gli
+// indirizzi (elenco bozze, campo A, risposta, conferma); nel database e a mail-send va solo il primo
 const GLS_SEMPRE = 'gessica.bartoli@gls-italy.com';
-const mailAncheGls = (a) => /@gls-italy\.com$/i.test((a || '').trim()) && a.trim().toLowerCase() !== GLS_SEMPRE ? ` e a ${GLS_SEMPRE}` : '';
+const mailSoloPrimo = (a) => {
+  const tutti = (a || '').split(',').map(x => x.trim()).filter(Boolean);
+  const altri = tutti.filter(x => x.toLowerCase() !== GLS_SEMPRE);
+  return altri.length && altri.every(x => /@gls-italy\.com$/i.test(x)) ? altri.join(', ') : tutti.join(', ');
+};
+const mailConGls = (a) => {
+  const primo = mailSoloPrimo(a);
+  return /@gls-italy\.com$/i.test(primo) && primo.toLowerCase() !== GLS_SEMPRE ? `${primo}, ${GLS_SEMPRE}` : primo;
+};
+// Campo A della mail nuova: con GLS mostra i due indirizzi, su tutta la riga così si leggono interi
+function mostraDestinatari() {
+  const el = document.getElementById('mc-a');
+  if (!el) return;
+  el.value = mailConGls(el.value);
+  el.closest('.form-group').classList.toggle('mc-a-largo', el.value.includes(','));
+}
 
 // ── Bozze preparate per la persona collegata (mail_bozze): si controllano e si inviano da "Nuova mail" ──
 const MailBozze = {
@@ -1501,7 +1517,7 @@ function renderMailBozzeList(list) {
   const tutte = !MailBox.casella && !MailBox.gruppo;
   list.innerHTML = bozze.map(b => {
     const on = b.filo && `${b.casella_id}|${b.filo}` === aperto;
-    const chi = b.a_nome || b.a || 'Senza destinatario';
+    const chi = mailConGls(b.a).includes(',') ? mailConGls(b.a) : (b.a_nome || b.a || 'Senza destinatario');
     const anteprima = (b.testo || '').replace(/\s+/g, ' ').trim().slice(0, 220);
     return `
     <button type="button" class="mail-row ${on ? 'is-open' : ''}" onclick="openMailBozza('${b.id}')" ${on ? 'aria-current="true"' : ''}>
@@ -1576,7 +1592,7 @@ async function saveMailCompose(btn) {
   if (!testo.trim() || testo.trim() === MailFirme.di(MailNuova.casella).trim()) { showToast('Scrivi il testo prima di salvarlo', 'error'); return; }
   btn.disabled = true;
   const { data, error } = await supabaseClient.rpc('tc_mail_bozza_salva', {
-    p_id: MailNuova.bozza, p_casella: MailNuova.casella, p_a: document.getElementById('mc-a').value, p_a_nome: document.getElementById('mc-a-nome').value,
+    p_id: MailNuova.bozza, p_casella: MailNuova.casella, p_a: mailSoloPrimo(document.getElementById('mc-a').value), p_a_nome: document.getElementById('mc-a-nome').value,
     p_oggetto: document.getElementById('mc-oggetto').value, p_testo: testo, p_filo: null,
   });
   btn.disabled = false;
@@ -1617,7 +1633,7 @@ function openMailCompose(bozza = null) {
         <div class="form-group">${mailModelliChips('useComposeTemplate')}</div>
         <div class="mail-form-row">
           <div class="form-group"><label class="form-label" for="mc-a">A</label>
-            <input id="mc-a" type="email" class="form-input" required placeholder="cliente@esempio.it" autocomplete="off"></div>
+            <input id="mc-a" type="email" multiple onchange="mostraDestinatari()" class="form-input" required placeholder="cliente@esempio.it" autocomplete="off"></div>
           <div class="form-group"><label class="form-label" for="mc-a-nome">Nome <span class="mail-form-opt">facoltativo</span></label>
             <input id="mc-a-nome" type="text" class="form-input" maxlength="120" autocomplete="off"></div>
         </div>
@@ -1643,6 +1659,7 @@ function openMailCompose(bozza = null) {
   MailBox.dopoInvio = null;
   if (bozza) {
     document.getElementById('mc-a').value = bozza.a;
+    mostraDestinatari();
     document.getElementById('mc-a-nome').value = bozza.a_nome || '';
     document.getElementById('mc-oggetto').value = bozza.oggetto;
     setTimeout(() => document.getElementById('mc-testo')?.focus(), 50);
@@ -1720,7 +1737,7 @@ function pickComposeOrder(id) {
   MailNuova.ordine = MailNuova.ordine?.id === id ? null : o;
   if (MailNuova.ordine) {
     const a = document.getElementById('mc-a'), n = document.getElementById('mc-a-nome');
-    if (o.email) a.value = o.email;
+    if (o.email) { a.value = o.email; mostraDestinatari(); }
     n.value = o.indirizzo?.nome || o.cliente || '';
   }
   renderComposeOrders();
@@ -1743,14 +1760,14 @@ async function useComposeTemplate(id, giaScelto = false) {
 }
 
 async function sendMailCompose() {
-  const a = document.getElementById('mc-a').value.trim();
+  const a = mailSoloPrimo(document.getElementById('mc-a').value);
   const aNome = document.getElementById('mc-a-nome').value.trim();
   const oggetto = document.getElementById('mc-oggetto').value.trim();
   const testo = document.getElementById('mc-testo').value.trim();
   const casella = mailCasella(MailNuova.casella);
   if (!testo || testo === MailFirme.di(MailNuova.casella)) { showToast('Scrivi il testo della mail', 'error'); return; }
   const nAll = MailAllegati.nuova.length;
-  if (!(await uiConfirm(`Inviare la mail a ${a}${mailAncheGls(a)} da ${casella?.indirizzo || 'la casella del negozio'}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?`, { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la mail a ${mailConGls(a).replace(', ', ' e a ')} da ${casella?.indirizzo || 'la casella del negozio'}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?`, { ok: 'Invia' }))) return;
   const btn = document.getElementById('mc-send');
   btn.disabled = true; btn.lastChild.textContent = ' Invio…';
   try {
