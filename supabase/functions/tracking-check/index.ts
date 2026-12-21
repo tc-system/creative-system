@@ -172,12 +172,36 @@ function anomalieIndirizzo(dest: Row | null, ind: Row | null): string[] {
   return out;
 }
 
+// Quante volte la pagina pubblica ha risposto in questo giro: l'esito va in gls_pagina_stato e
+// l'avviso, se non risponde da più di un'ora, arriva da _tc_problemi.
+let pagina = { ok: 0, ko: 0, errore: '' };
+
+async function salvaStatoPagina(db: SupabaseClient, p: typeof pagina) {
+  if (!p.ok && !p.ko) return;
+  const ora = new Date().toISOString();
+  const { error } = await db.from('gls_pagina_stato').update(p.ok
+    ? { ultimo_at: ora, ultimo_ok_at: ora, errore_da: null, errore: null }
+    : { ultimo_at: ora, errore: p.errore }).eq('id', 1);
+  if (error) throw new Error(error.message);
+  // L'inizio del guasto si segna una volta sola
+  if (!p.ok) await db.from('gls_pagina_stato').update({ errore_da: ora }).eq('id', 1).is('errore_da', null);
+}
+
 // Pagina pubblica di tracking, in inglese
 async function leggiPagina(numero: string): Promise<Evento[] | null> {
   const sede = numero.slice(0, 2), sped = numero.slice(2);
   const url = `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&diretto=yes&numsped=${sped}&locpartenza=${sede}&lang=en`;
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15_000) });
-  const html = await res.text();
+  let res: Response, html: string;
+  try {
+    res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15_000) });
+    html = await res.text();
+  } catch (e) {
+    pagina.ko++;
+    pagina.errore = e instanceof Error && e.name === 'TimeoutError' ? 'nessuna risposta in 15 secondi' : 'connessione non riuscita';
+    throw e;
+  }
+  if (res.ok) pagina.ok++;
+  else { pagina.ko++; pagina.errore = `errore ${res.status}`; }
   const righe = entita(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, '\n'))
     .split('\n').map(r => r.trim()).filter(Boolean);
   const inizio = righe.indexOf('RESULTS OF SHIPMENT');
@@ -653,6 +677,7 @@ Deno.serve(async (req) => {
   const { data: tipo } = await db.from('task_tipi').select('id').eq('nome', 'Problema di consegna').maybeSingle();
 
   const fine = Date.now() + TIME_BUDGET_MS;
+  pagina = { ok: 0, ko: 0, errore: '' };
   const conteggio: Record<string, number> = {};
   const avvisi: Row[] = [];
   const avvisiSped = await preparaAvvisi(db);
@@ -724,6 +749,7 @@ Deno.serve(async (req) => {
   let esterne = 0, esterneControllate = 0;
   try { esterne = await elencoGls(db); } catch (e) { console.error('Elenco GLS', e); }
   try { esterneControllate = await controllaEsterne(db, fine + 30_000); } catch (e) { console.error('Esterne', e); }
+  await salvaStatoPagina(db, pagina).catch(e => console.error('Stato pagina GLS', e));
 
   // Registro delle automazioni: una riga solo per i giri che hanno scritto a qualcuno
   if (avvisi.length) {
@@ -734,5 +760,5 @@ Deno.serve(async (req) => {
       output: avvisi.map(a => `${a.ordine} (${a.negozio}) · ${a.problema} · ${a.a} · ${a.esito}${a.errore ? `: ${a.errore}` : ''}`).join('\n'),
     });
   }
-  return reply({ success: true, conteggio, avvisi: avvisi.length, risposte_partiti: partiti, esterne, esterne_controllate: esterneControllate });
+  return reply({ success: true, conteggio, avvisi: avvisi.length, risposte_partiti: partiti, esterne, esterne_controllate: esterneControllate, pagina_gls: pagina });
 });
