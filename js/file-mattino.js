@@ -16,6 +16,7 @@
  * per pezzo, in ordine di arrivo, al massimo 20 pagine. Nei giorni prima le stampe identiche erano su una pagina
  * sola: le copie di ogni pagina arrivano dallo script del mattino in "<nome>.copie.json" e si leggono qui.
  * Ogni giorno è un box che si apre e si chiude (all'inizio sono tutti chiusi) e conta i file già stampati sul totale.
+ * Anche da chiuso ogni giorno ha i box dei negozi con stampati/totale: un clic apre il giorno su quel negozio (2026-12-21).
  * Un giorno tutto stampato e vecchio di almeno 3 giorni ha il cestino: si elimina a mano (sql/file-mattino-elimina.sql).
  * Ogni DDT ha una casella: i DDT scelti di un giorno si stampano insieme in un PDF solo, in ordine di numerazione.
  * Ordini annullati o rimborsati dopo il giro delle 5 (sql/annullati-stampati.sql): se il foglio non è ancora stampato
@@ -519,28 +520,33 @@ function fmRenderGiorno(g) {
         <span class="fm-data">${fmGiorno(g.giorno)}${quando ? `<span class="fm-quando">${quando}</span>` : ''}</span>
         <span class="fm-conta ${fmTuttoFatto(tutti) ? 'is-fatto' : ''}"><b>${tutti.fatti}/${tutti.tot}</b> stampati</span>
       </button></h2>${elimina}</div>`;
-  if (!aperto) return `<section class="fm-giorno" aria-labelledby="fm-${g.giorno}">${testa}</section>`;
   const box = (n) => {
     const c = fmConta([...n.file, ...n.gruppi.flatMap(s => s.file)]);
-    return `<button type="button" role="tab" aria-selected="${n === scelto}" class="tag-sezione ${n === scelto ? 'active' : ''}" style="--tag:${coloreNegozio(n.id) || '#64748b'};"
+    const attivo = aperto && n === scelto;
+    return `<button type="button" id="fm-${g.giorno}-${n.id}" ${aperto ? `role="tab" aria-selected="${attivo}"` : 'aria-expanded="false"'} class="tag-sezione ${attivo ? 'active' : ''}" style="--tag:${coloreNegozio(n.id) || '#64748b'};"
             onclick="fmScegliNegozio('${g.giorno}', '${n.id}')"><span class="tag-sezione-dot"></span><span class="tag-sezione-nome">${escapeHtml(n.nome)}${c.ddtTot ? `<small class="fm-box-ddt">DDT ${c.ddtFatti}/${c.ddtTot}</small>` : ''}</span><span class="tag-sezione-n" title="Stampati / da stampare in tutto">${c.fatti}/${c.tot}</span></button>`;
   };
+  const boxNegozi = `
+        <div class="tag-sezioni fm-negozi" role="${aperto ? 'tablist' : 'group'}" aria-label="Negozi">
+          ${negozi.map(box).join('')}
+        </div>`;
+  if (!aperto) return `<section class="fm-giorno" aria-labelledby="fm-${g.giorno}">${testa}${boxNegozi}</section>`;
   return `
     <section class="fm-giorno is-aperto" aria-labelledby="fm-${g.giorno}">
       ${testa}
       ${fmBarraScelti(g.giorno)}
       ${comuni.length ? lista(comuni) : ''}${cartelle(altre)}
-      ${scelto ? `
-        <div class="tag-sezioni fm-negozi" role="tablist" aria-label="Negozi">
-          ${negozi.map(box).join('')}
-        </div>
+      ${scelto ? `${boxNegozi}
         <div class="fm-negozio" role="tabpanel">${conFile(scelto) ? `${scelto.file.length ? lista(scelto.file) : ''}${cartelle(scelto.gruppi)}` : `<div class="empty-list">Nessun file di ${escapeHtml(scelto.nome)} in questo giorno.</div>`}</div>` : ''}
     </section>`;
 }
 
+// Dal giorno chiuso lo apre già su quel negozio
 function fmScegliNegozio(giorno, id) {
   FileMattino.negozio[giorno] = id;
+  FileMattino.aperti[giorno] = true;
   renderFileMattino();
+  document.getElementById(`fm-${giorno}-${id}`)?.focus({ preventScroll: true });
 }
 
 async function fmScarica(btn) {
