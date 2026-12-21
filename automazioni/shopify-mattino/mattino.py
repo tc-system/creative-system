@@ -916,7 +916,7 @@ def incorpora_profilo(pdf, profilo):
     tmp.replace(pdf)
 
 
-MAX_PAGINE_PDF = 20   # un PDF di stampa non supera le 20 pagine: se serve se ne fanno più d'uno
+ORDINI_PER_FILE = 10   # DDT e PDF di stampa a gruppi di 10 ordini, quanti che siano i calzini (richiesta utente 2026-12-21)
 # Calzini col file di Customily stampato solo nella metà alta (metà bassa vuota): due nello stesso PDF
 # vanno in una pagina sola, il secondo capovolto nella metà bassa
 DUE_PER_PAGINA = ('alzati e fattura',)
@@ -1048,13 +1048,13 @@ def scarica_file_stampa(url):
             time.sleep(5 * (k + 1))
 
 
-def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None, unico=False, riserva=None):
+def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None, riserva=None, blocchi=()):
     """I file di stampa in ordine di arrivo degli ordini, una pagina per ogni pezzo: 5 calzini uguali = 5 pagine.
     I calzini di DUE_PER_PAGINA (grafica solo nella metà alta) vanno a due per pagina, il secondo capovolto.
-    Si fanno PDF di al massimo MAX_PAGINE_PDF pagine; un ordine non si divide tra due PDF se ci sta intero.
+    blocchi = [(nome senza estensione o None, [ordini])]: un PDF per blocco, con tutte le pagine dei suoi ordini. Senza nome
+    si chiama col primo e l'ultimo ordine che ha pagine; un blocco senza pagine non ha PDF.
     Con il profilo (Textile della SC-F500) le grafiche sono convertite e il profilo è incorporato nel PDF.
     alla_libreria(voce, dati): riceve il file originale di Customily, per la libreria dei calzini.
-    unico: un PDF solo, senza limite di pagine, chiamato "<prefisso>.pdf" (Flash Sale e scorte, accanto al suo DDT).
     riserva(voce): il file della libreria per quel calzino, o None: si usa se quello di Customily non va.
     Un file che non riesce non ferma l'ordine: gli altri suoi calzini si stampano.
     Ritorna ([(file, pagine, ordini)], indici delle voci non riuscite)."""
@@ -1126,24 +1126,15 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
             if not per_ordine or per_ordine[-1][0] != ordine:
                 per_ordine.append([ordine, []])
             per_ordine[-1][1].extend([(f, str(numero_ordine(ordine)))] * max(1, int(pezzi or 1)))
-        # Gruppi di al massimo MAX_PAGINE_PDF pagine: (ordini, pagine)
-        gruppi = [([o for o, _ in per_ordine], [x for _, p in per_ordine for x in p])] if unico and per_ordine else []
-        for ordine, pagine in ([] if unico else per_ordine):
-            # Un ordine che sta in un PDF non si divide; uno più lungo di MAX_PAGINE_PDF riempie quello aperto
-            if gruppi and len(gruppi[-1][1]) + len(pagine) > MAX_PAGINE_PDF and len(pagine) <= MAX_PAGINE_PDF:
-                gruppi.append(([], []))
-            while pagine:
-                if not gruppi or len(gruppi[-1][1]) == MAX_PAGINE_PDF:
-                    gruppi.append(([], []))
-                spazio = MAX_PAGINE_PDF - len(gruppi[-1][1])
-                gruppi[-1][0].append(ordine)
-                gruppi[-1][1].extend(pagine[:spazio])
-                pagine = pagine[spazio:]
-        nomi = [f'{prefisso}.pdf' if unico else nome_pdf_stampa(prefisso, ordini) for ordini, _ in gruppi]
-        for n_gruppo, (ordini, pagine) in enumerate(gruppi):
-            nome = nomi[n_gruppo]
-            if nomi.count(nome) > 1:   # un ordine solo diviso in più PDF: "Ciucciami - 6373 parte 1.pdf"
-                nome = f'{Path(nome).stem} parte {nomi[:n_gruppo].count(nome) + 1}.pdf'
+        pagine_di = dict(per_ordine)
+        gruppi = []   # (nome, ordini, pagine)
+        for nome, ordini in blocchi:
+            ordini = [o for o in ordini if o in pagine_di]
+            if ordini:
+                gruppi.append((f'{nome}.pdf' if nome else nome_pdf_stampa(prefisso, ordini), ordini, [x for o in ordini for x in pagine_di[o]]))
+        if sum(len(x[1]) for x in gruppi) != len(per_ordine):
+            raise RuntimeError('ordini rimasti fuori dai gruppi dei file di stampa')
+        for nome, ordini, pagine in gruppi:
             tmp_pdf = nome_libero(cartella, f'{prefisso}.part')
             pagine = accoppia(pagine, meta_sopra, tmp)
             try:
@@ -1219,7 +1210,8 @@ def recupero_calzini(cartella, nome, voci, negozio, profilo):
         def riserva(k):
             riga = voci[k][5] and voci[k][5][0]
             return libreria.file(negozio, riga) if riga and not libreria_calzini.personalizzata(riga) else None
-        creati, falliti = crea_pdf_stampa(cartella, nome, voci, [], profilo, unico=True, riserva=riserva)
+        blocchi = [(f'{nome} {intervallo(b)}', b) for b in a_gruppi(list(dict.fromkeys(v[0] for v in voci)))]
+        creati, falliti = crea_pdf_stampa(cartella, nome, voci, [], profilo, riserva=riserva, blocchi=blocchi)
         return [x[0] for x in creati], recupero_calzini(cartella, nome, [voci[k] for k in falliti], negozio, profilo) if falliti else None
     return riprova
 
@@ -1284,12 +1276,19 @@ def numero_ordine(nome):
     return int(cifre) if cifre else 0
 
 
-def nome_pdf_stampa(negozio, ordini):
-    """Es. "Ciucciami - 6373-6425.pdf"; con un solo ordine "Ciucciami - 6373.pdf"."""
+def a_gruppi(x):
+    return [x[k:k + ORDINI_PER_FILE] for k in range(0, len(x), ORDINI_PER_FILE)]
+
+
+def intervallo(ordini):
+    """Primo e ultimo ordine, es. "6373-6425"; con un solo ordine "6373"."""
     numeri = sorted({numero_ordine(o) for o in ordini})
-    if len(numeri) == 1:
-        return f'{negozio} - {numeri[0]}.pdf'
-    return f'{negozio} - {numeri[0]}-{numeri[-1]}.pdf'
+    return f'{numeri[0]}' if len(numeri) == 1 else f'{numeri[0]}-{numeri[-1]}'
+
+
+def nome_pdf_stampa(negozio, ordini):
+    """Es. "Ciucciami - 6373-6425.pdf"."""
+    return f'{negozio} - {intervallo(ordini)}.pdf'
 
 
 def conferma_pdf(temporaneo, finale, pagine_attese):
@@ -1694,7 +1693,7 @@ def giro(args, applica, reg):
                 elif serve_file(n['id'], l['title']):
                     senza_file[n['id']].append(senza_file_motivo(o, l))
 
-    # PDF per negozio da al massimo 20 pagine: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine, ordini)]
+    # PDF per negozio a gruppi di ORDINI_PER_FILE ordini: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine, ordini)]
     falliti_stampa = set()
     pdf_stampa = {}
     profilo_stampa = None
@@ -1719,7 +1718,47 @@ def giro(args, applica, reg):
     # Ordini con Flash Sale o calzini dalla scorta: i loro calzini da stampare in un PDF a parte, accanto al loro DDT
     speciali = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini if ordine_speciale(o)}
     pdf_speciali = {}
-    nome_speciali = {(i, c): coppia_libera(c, f'{p} - {SPECIALI}') for i, p in NEGOZI_FILE_STAMPA.items() for c in cartelle}
+    dtf_a_mano = {n['id']: [] for n in negozi}
+
+    def problemi_ddt(i, o):
+        """Le righe della fascia in cima al DDT; vuoto se l'ordine è a posto."""
+        nome, righe = o['name'], []
+        if o in non_pagati[i]:
+            righe.append(f'ORDINE NON PAGATO ({stato_pagamento(o)}): NON SPEDIRE')
+        testi = [t for t in richieste.get((i, nome), []) if t]
+        if nome in esclusi[i] or (i, nome) in da_fermare:
+            righe.append('DA MODIFICARE, file di stampa non generato: ' + (' / '.join(testi) or "c'è una richiesta di modifica"))
+        elif (i, nome) in richieste:
+            righe.append('DA MODIFICARE: ' + ' / '.join(testi))
+        trovati = []
+        for x in senza_file[i] + dtf_a_mano[i] + avvisi_stampa[i]:
+            if x.startswith((f'{nome},', f'{nome}:')):
+                x = x[len(nome) + 1:].strip().split('. Personalizzazione: ')[0].split(', mettere il file in ')[0].split(' [errore ')[0]
+                trovati.append(x if ': controllare la grafica ' in x else f'FILE MANCANTE: {x}')
+        if (i, nome) in falliti_stampa:
+            trovati.append("FILE DI STAMPA NON ANCORA RIUSCITO: esce più tardi, stamattina stessa")
+        return righe + trovati
+
+    def con_calzini(i, o):
+        return any(not libreria_calzini.e_flash_sale(l) and (url_file_stampa(l) or libreria_calzini.e_calzino(i, l) or serve_file(i, l['title']))
+                   and not (i in NEGOZI_DTF and capo_dtf(l)) for l in righe_ddt(o))
+
+    # Gruppi di 10 ordini, gli stessi per il PDF di stampa e per il suo DDT: blocchi_stampa[negozio, cartella, speciali] = [(nome, ordini)].
+    # Nei 10 contano anche gli ordini senza pagine col problema scritto sul DDT (non pagati, da modificare, file mancante);
+    # quelli più vecchi di tutti, es. un non pagato di giorni fa, stanno in "DDT altri ordini"
+    blocchi_stampa = {}
+    for n, _, _, _, ordini in per_negozio:
+        i = n['id']
+        for dove in cartelle:
+            qui = sorted([o for o in ordini + non_pagati[i] if cartella_di(i, o['name']) == dove], key=lambda o: o['createdAt'])
+            blocchi_stampa[i, dove, True] = [(coppia_libera(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - {SPECIALI} {intervallo(b)}"), b)
+                                             for b in a_gruppi([o['name'] for o in qui if ordine_speciale(o)])]
+            stampati = {v[1] for v in voci_stampa if v[0] == i}
+            normali = [o for o in qui if not ordine_speciale(o)]
+            primo = min((numero_ordine(o['name']) for o in normali if o['name'] in stampati), default=None)
+            blocchi_stampa[i, dove, False] = [(None, b) for b in a_gruppi([
+                o['name'] for o in normali if o['name'] in stampati
+                or (primo is not None and numero_ordine(o['name']) >= primo and con_calzini(i, o) and problemi_ddt(i, o))])]
     for i, prefisso in ([] if args.gruppi else NEGOZI_FILE_STAMPA.items()):
         for dove, unico in [(c, u) for c in cartelle for u in (False, True)]:
             voci = [v[1:] for v in voci_stampa if v[0] == i and ((i, v[1]) in speciali) == unico and cartella_di(i, v[1]) == dove]
@@ -1733,7 +1772,7 @@ def giro(args, applica, reg):
             def riserva(k, voci=voci, i=i):
                 riga = voci[k][5] and voci[k][5][0]
                 return libreria.file(i, riga) if riga and not libreria_calzini.personalizzata(riga) else None
-            nome = nome_speciali[i, dove] if unico else prefisso
+            nome = f'{prefisso} - {SPECIALI}' if unico else prefisso
             falliti = list(range(len(voci)))
             for tentativo in range(3):   # un PDF non riuscito si rifà subito
                 avvisi = []
@@ -1742,7 +1781,8 @@ def giro(args, applica, reg):
                         profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
                     if not profilo_stampa and not unico:
                         avvisi.append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
-                    creati, falliti = crea_pdf_stampa(dove, nome, voci, avvisi, profilo_stampa or None, alla_libreria, unico=unico, riserva=riserva)
+                    creati, falliti = crea_pdf_stampa(dove, nome, voci, avvisi, profilo_stampa or None, alla_libreria, riserva=riserva,
+                                                      blocchi=blocchi_stampa[i, dove, unico])
                     avvisi_stampa[i] += avvisi
                     if creati:
                         (pdf_speciali if unico else pdf_stampa).setdefault(i, []).extend(creati)
@@ -1768,7 +1808,6 @@ def giro(args, applica, reg):
     # 4b. Fogli DTF: grafiche delle t-shirt, nomi e bandiere, in una cartellina dentro quella del giorno.
     # Esclusi gli ordini da modificare, come per i file di stampa
     dtf_creati = {}
-    dtf_a_mano = {n['id']: [] for n in negozi}
     for n, _, _, _, ordini in per_negozio:
         if n['id'] not in NEGOZI_DTF:
             continue
@@ -1840,38 +1879,22 @@ def giro(args, applica, reg):
     # DDT divisi (richiesta utente 2026-12-10): accanto a ogni PDF di stampa il suo DDT, con gli stessi ordini nello
     # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Niente più "DDT ordini con problemi" (2026-12-21): gli ordini con un
     # problema stanno al loro posto tra gli altri, col problema scritto in cima al DDT.
-    # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini.pdf"
-    # Ogni ordine con prodotti Flash Sale o calzini dalla scorta sta a parte in "Ciucciami - Flash Sale e scorte DDT.pdf",
-    # accanto a "Ciucciami - Flash Sale e scorte.pdf" coi suoi calzini da stampare (2026-12-19; prima «DDT Flash Sale» coi misti nelle Keywords)
+    # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini 6373-6390.pdf"
+    # Ogni ordine con prodotti Flash Sale o calzini dalla scorta sta a parte in "Ciucciami - Flash Sale e scorte 6373-6390 DDT.pdf",
+    # accanto a "Ciucciami - Flash Sale e scorte 6373-6390.pdf" coi suoi calzini da stampare (2026-12-19; prima «DDT Flash Sale» coi misti nelle Keywords)
     cache = {}
-    def problemi_ddt(i, o):
-        """Le righe della fascia in cima al DDT; vuoto se l'ordine è a posto."""
-        nome, righe = o['name'], []
-        if o in non_pagati[i]:
-            righe.append(f'ORDINE NON PAGATO ({stato_pagamento(o)}): NON SPEDIRE')
-        testi = [t for t in richieste.get((i, nome), []) if t]
-        if nome in esclusi[i] or (i, nome) in da_fermare:
-            righe.append('DA MODIFICARE, file di stampa non generato: ' + (' / '.join(testi) or "c'è una richiesta di modifica"))
-        elif (i, nome) in richieste:
-            righe.append('DA MODIFICARE: ' + ' / '.join(testi))
-        trovati = []
-        for x in senza_file[i] + dtf_a_mano[i] + avvisi_stampa[i]:
-            if x.startswith((f'{nome},', f'{nome}:')):
-                x = x[len(nome) + 1:].strip().split('. Personalizzazione: ')[0].split(', mettere il file in ')[0].split(' [errore ')[0]
-                trovati.append(x if ': controllare la grafica ' in x else f'FILE MANCANTE: {x}')
-        if (i, nome) in falliti_stampa:
-            trovati.append("FILE DI STAMPA NON ANCORA RIUSCITO: esce più tardi, stamattina stessa")
-        return righe + trovati
-
     def gruppo_di(i, o):
-        """Il PDF di stampa accanto a cui va il DDT di un ordine rimasto senza pagine: quello col suo numero.
-        None (DDT altri ordini) se non ha calzini o è più vecchio di tutti, es. un non pagato di giorni fa."""
-        if not any(not libreria_calzini.e_flash_sale(l) and (url_file_stampa(l) or libreria_calzini.e_calzino(i, l) or serve_file(i, l['title']))
-                   and not (i in NEGOZI_DTF and capo_dtf(l)) for l in righe_ddt(o)):
-            return None
-        prima = [k for k, (f, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, []))
-                 if nomi_gruppo and f.parent == cartella_di(i, o['name']) and min(map(numero_ordine, nomi_gruppo)) <= numero_ordine(o['name'])]
-        return prima[-1] if prima else None
+        """Il PDF di stampa accanto a cui va il DDT di un ordine rimasto senza pagine: quello del suo gruppo di 10.
+        None (DDT altri ordini) se non sta in nessun gruppo o il gruppo non ha pagine."""
+        dove = cartella_di(i, o['name'])
+        if args.gruppi:   # PDF già fatti: quello col suo numero
+            if not con_calzini(i, o):
+                return None
+            prima = [k for k, (f, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, []))
+                     if nomi_gruppo and f.parent == dove and min(map(numero_ordine, nomi_gruppo)) <= numero_ordine(o['name'])]
+            return prima[-1] if prima else None
+        blocco = next((set(b) for _, b in blocchi_stampa.get((i, dove, False), []) if o['name'] in b), set())
+        return next((k for k, (_, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, [])) if blocco & set(nomi_gruppo)), None)
 
     def scrivi_ddt(dove, nome, voci):
         """voci = [(negozio, shop, ordine)]. Torna le pagine scritte."""
@@ -1892,12 +1915,9 @@ def giro(args, applica, reg):
     for n, shop, ordini, dove in [(n, shop, ordini, c) for n, _, shop, _, ordini in per_negozio for c in cartelle]:
         i = n['id']
         resto = {o['name']: o for o in ordini + non_pagati[i] if cartella_di(i, o['name']) == dove}
-        # Flash Sale e calzini dalla scorta (2026-12-19): tutti in un DDT, accanto al PDF dei loro calzini da stampare
-        spec = sorted([o for o in resto.values() if ordine_speciale(o)], key=lambda o: o['createdAt'])
-        if spec:
-            for o in spec:
-                resto.pop(o['name'])
-            pagine_ddt += scrivi_ddt(dove, f"{nome_speciali.get((i, dove), n['nome'] + ' - ' + SPECIALI)} DDT.pdf", [(n, shop, o) for o in spec])
+        # Flash Sale e calzini dalla scorta (2026-12-19): in DDT a parte, accanto al PDF dei loro calzini da stampare
+        for nome, blocco in blocchi_stampa[i, dove, True]:
+            pagine_ddt += scrivi_ddt(dove, f'{nome} DDT.pdf', [(n, shop, resto.pop(x)) for x in blocco])
         con_pagine = {x for _, _, nomi_gruppo in pdf_stampa.get(i, []) for x in nomi_gruppo}
         aggiunti = {}   # ordini col problema, senza pagine nel PDF di stampa: al loro posto tra gli altri
         for o in resto.values():
@@ -1909,12 +1929,12 @@ def giro(args, applica, reg):
             nomi_ddt = list(nomi_gruppo) + aggiunti.get(k, [])
             if aggiunti.get(k):
                 nomi_ddt.sort(key=lambda x: numero_ordine(x))
-            voci = [(n, shop, resto.pop(x)) for x in nomi_ddt if x in resto]   # un ordine diviso in due PDF: DDT nel primo
+            voci = [(n, shop, resto.pop(x)) for x in nomi_ddt if x in resto]
             if voci:
                 pagine_ddt += scrivi_ddt(dove, f'{finale.stem} DDT.pdf', voci)
-        if resto:
-            pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini.pdf",
-                                     [(n, shop, o) for o in sorted(resto.values(), key=lambda o: o['createdAt'])])
+        for blocco in a_gruppi(sorted(resto.values(), key=lambda o: o['createdAt'])):
+            pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini {intervallo([o['name'] for o in blocco])}.pdf",
+                                     [(n, shop, o) for o in blocco])
 
     # 6. Tag: per tutti i DDT salvati. Un file non riuscito non rimanda l'ordine a domani: si riprova dopo il giro
     taggati, saltati = 0, []
