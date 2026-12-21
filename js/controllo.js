@@ -4061,14 +4061,18 @@ const DDT_CAMPI_NASCOSTI = ['stampa nome', 'stampe', 'cosa vuoi personalizzare?'
 const DDT_INIZI_NASCOSTI = ['stampa nome (', 'stampa nome alto (', 'stampa nome basso (', 'stampa logo ', 'stampa bandiera (', 'scegli il font', 'image-swatches'];
 const DDT_MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 
-function ddtHtml(o, shop, exchange = false) {
+// rinvio (js/rinvio.js): { motivo, testi } → tutte le righe, con segnata quella da rinviare e il motivo accanto a EXCHANGE
+function ddtHtml(o, shop, exchange = false, rinvio = null) {
   const e = escapeHtml;
   const indirizzo = (a) => !a ? [] : [a.name, a.company, a.address1, a.address2,
     [a.zip, a.city, a.provinceCode].filter(Boolean).join(' '), a.countryCodeV2 === 'IT' ? 'Italia' : a.country].filter(Boolean);
   const aggiunta = (l) => l.title === 'Stampa Nome' || (l.customAttributes || []).some(a => a.key.startsWith('_gpo_parent') || a.key.startsWith('_customily-upsell-id'));
   const spedibili = o.lineItems.nodes.filter(l => l.requiresShipping && !aggiunta(l));
   const aperte = spedibili.filter(l => l.unfulfilledQuantity > 0);
-  const righe = aperte.length ? aperte : spedibili;   // ordine già evaso: tutte le righe
+  const soloAperte = aperte.length && !rinvio;
+  const righe = soloAperte ? aperte : spedibili;   // ordine già evaso: tutte le righe
+  const scelte = rinvio ? rinvioRighe(righe, rinvio.testi) : [];
+  const nuovaTaglia = rinvio ? rinvioTaglie(rinvio.testi)?.a || '' : '';
   const visibile = (a) => { const k = a.key.trim().toLowerCase(); return !k.startsWith('_') && !DDT_CAMPI_NASCOSTI.includes(k) && !DDT_INIZI_NASCOSTI.some(x => k.startsWith(x)); };
   const link = (v) => /^https?:\/\//.test(v || '');
   const d = new Date(o.createdAt);
@@ -4079,15 +4083,16 @@ function ddtHtml(o, shop, exchange = false) {
   const annullo = o.cancelledAt || o.displayFinancialStatus === 'VOIDED' ? 'ANNULLATO' : o.displayFinancialStatus === 'REFUNDED' ? 'RIMBORSATO' : '';
   const sa = shop.billingAddress || {};
   const sede = [sa.address1, [sa.zip, sa.city, sa.provinceCode].filter(Boolean).join(' '), sa.countryCodeV2 === 'IT' ? 'Italia' : sa.country].filter(Boolean).join(', ');
-  const riga = (l) => {
+  const riga = (l, i) => {
     const attr = (l.customAttributes || []).filter(visibile);
-    return `<tr>
+    return `<tr${rinvio ? ` class="scelta${scelte.includes(i) ? ' si' : ''}" onclick="segna(event, this)"` : ''}>
       <td class="img">${l.image?.url ? `<img src="${e(l.image.url)}" alt="">` : ''}</td>
-      <td><div>${e(l.title)}</div>${l.variantTitle ? `<div>${e(l.variantTitle)}</div>` : ''}
+      <td>${rinvio ? '<strong class="rinvia">DA RINVIARE</strong>' : ''}<div>${e(l.title)}</div>${l.variantTitle ? `<div>${e(l.variantTitle)}</div>` : ''}
         ${attr.filter(a => !link(a.value)).map(a => `<div>${e(a.key)}: ${e(a.value)}</div>`).join('')}
         ${attr.some(a => link(a.value)) ? `<div class="loghi">${attr.filter(a => link(a.value)).map(a => `<a href="${e(a.value)}" target="_blank" rel="noopener"><img src="${e(a.value)}" alt=""><span>${e(a.key.slice(0, 14))}</span></a>`).join('')}</div>` : ''}
+        ${rinvio ? `<label class="nuova"><span></span> <input value="${e(nuovaTaglia)}" maxlength="60"></label>` : ''}
       </td>
-      <td class="q">${aperte.length ? l.unfulfilledQuantity : l.quantity} di ${l.quantity}</td>
+      <td class="q">${rinvio && l.quantity > 1 ? `<input class="pz" type="number" min="1" max="${l.quantity}" value="1" aria-label="Pezzi da rinviare">` : rinvio ? 1 : soloAperte ? l.unfulfilledQuantity : l.quantity} di ${l.quantity}</td>
     </tr>`;
   };
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>DDT ${e(o.name)}</title>
@@ -4123,12 +4128,25 @@ function ddtHtml(o, shop, exchange = false) {
   footer { text-align: center; margin-top: 9mm; }
   footer p { margin: 0; }
   footer .grazie { margin-bottom: 9mm; }
-  @media print { body { background: #fff; } .bar { display: none; } .page { margin: 0; } }
+  .motivi { flex-wrap: wrap; top: 53px; padding-top: 0; }
+  .bar.motivi button { background: #333; color: #fff; padding: 8px 14px; font-size: 12px; }
+  .bar.motivi button.on { background: #fff; color: #000; }
+  .motivi input { font: 600 12px/1 inherit; padding: 8px 14px; border: 0; border-radius: 999px; width: 170px; }
+  .scelta { cursor: pointer; } .scelta td { padding: 8px 6px; } tbody:has(.si) .scelta:not(.si) td { opacity: 0.35; }
+  .scelta.si { background: #e8e8e8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .rinvia { display: none; padding: 1px 7px; background: #000; color: #fff; font-size: 11px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .scelta.si .rinvia { display: inline-block; }
+  .nuova { display: none; font-weight: 700; } .cambio .scelta.si .nuova { display: block; }
+  .nuova input, .pz { font: inherit; font-weight: 700; border: 1px solid #999; border-radius: 6px; padding: 2px 6px; background: #fff; }
+  .nuova input { width: 150px; } .pz { width: 48px; text-align: center; }
+  .scelta:not(.si) .pz { pointer-events: none; }
+  @media print { body { background: #fff; } .bar { display: none; } .page { margin: 0; } .nuova input, .pz { border: 0; padding: 0; background: none; } .pz { width: 20px; appearance: textfield; -moz-appearance: textfield; } .pz::-webkit-inner-spin-button { display: none; } }
 </style></head><body>
 <div class="bar"><button onclick="print()">Stampa</button><button onclick="close()">Chiudi</button></div>
+${rinvio ? `<div class="bar motivi">${RINVIO_MOTIVI.map(m => `<button type="button" onclick="motivo(this.textContent)">${m}</button>`).join('')}<input placeholder="Altro motivo" maxlength="40" oninput="motivo(this.value, true)" aria-label="Altro motivo"></div>` : ''}
 <div class="page">
   ${annullo ? `<div class="fascia">ORDINE ${annullo}: NON SPEDIRE</div>` : pagato ? '' : `<div class="fascia">ORDINE NON PAGATO (${e(String(o.displayFinancialStatus || '').toLowerCase().replace(/_/g, ' '))}): NON SPEDIRE</div>`}
-  <header><div class="neg"><h1>${e((shop.name || '').toUpperCase())}</h1>${exchange ? '<strong class="exchange">EXCHANGE</strong>' : ''}</div><div>Ordine ${e(o.name)}<br>${giorno} ${DDT_MESI[mese - 1]} ${anno}</div></header>
+  <header><div class="neg"><h1>${e((shop.name || '').toUpperCase())}</h1>${rinvio ? '<strong class="exchange" id="exchange"></strong>' : exchange ? '<strong class="exchange">EXCHANGE</strong>' : ''}</div><div>Ordine ${e(o.name)}<br>${giorno} ${DDT_MESI[mese - 1]} ${anno}</div></header>
   <section class="ind">
     <div><h2>SPEDISCI A</h2>${indirizzo(o.shippingAddress).map(x => `<p>${e(x)}</p>`).join('')}</div>
     <div><h2>DESTINATARIO FATTURA</h2>${indirizzo(o.billingAddress).map(x => `<p>${e(x)}</p>`).join('')}</div>
@@ -4143,7 +4161,19 @@ function ddtHtml(o, shop, exchange = false) {
     <p class="grazie">Grazie per aver acquistato da noi!</p>
     ${[shop.name, sede, shop.contactEmail, shop.primaryDomain?.host].filter(Boolean).map(x => `<p>${e(x)}</p>`).join('')}
   </footer>
-</div></body></html>`;
+</div>
+${rinvio ? `<script>
+  function motivo(m, scritto) {
+    m = m.trim().toUpperCase();
+    document.getElementById('exchange').textContent = 'EXCHANGE' + (m ? ' - ' + m : '');
+    document.querySelectorAll('.motivi button').forEach(b => b.classList.toggle('on', b.textContent === m));
+    if (!scritto) document.querySelector('.motivi input').value = '';
+    document.body.classList.toggle('cambio', m.startsWith('CAMBIO'));
+    document.querySelectorAll('.nuova span').forEach(s => { s.textContent = m === 'CAMBIO TAGLIA' ? 'NUOVA TAGLIA:' : 'NUOVO ARTICOLO:'; });
+  }
+  function segna(ev, riga) { if (!ev.target.closest('a, label') && !(riga.classList.contains('si') && ev.target.closest('input'))) riga.classList.toggle('si'); }
+  motivo(${JSON.stringify(rinvio.motivo || '')});
+<\/script>` : ''}</body></html>`;
 }
 
 // Elenco articoli: si chiude cliccando altrove, come su Shopify
@@ -4151,7 +4181,7 @@ document.addEventListener('click', (ev) => {
   document.querySelectorAll('.ctrl-art[open]').forEach(d => { if (!d.contains(ev.target)) d.open = false; });
 });
 
-async function apriDdt(id) {
+async function apriDdt(id, rinvio = null) {
   // La finestra si apre subito, nel clic: dopo l'attesa il browser la bloccherebbe
   const w = window.open('', '_blank');
   if (!w) { uiAlert('Il browser ha bloccato la finestra del DDT: consenti i popup per cs.pngs.it.'); return; }
@@ -4164,7 +4194,7 @@ async function apriDdt(id) {
     }
     if (!data?.success) throw new Error(data?.error || 'DDT non disponibile');
     w.document.open();
-    w.document.write(ddtHtml(data.ordine, data.negozio, data.exchange));
+    w.document.write(ddtHtml(data.ordine, data.negozio, data.exchange, rinvio));
     w.document.close();
   } catch (e) {
     w.document.body.textContent = `DDT non disponibile: ${e.message}`;
