@@ -58,6 +58,8 @@ html.dark .fm-giorno { box-shadow: 0 2px 6px rgba(0, 0, 0, .3), 0 18px 40px -16p
 @media (max-width: 600px) { .fm-giorno { padding: 0 14px; } .fm-giorno.is-aperto { padding-bottom: 14px; } .fm-giorno h2 { font-size: 1rem; } }
 .fm-giorno h3 { margin: 18px 0 8px; }
 .fm-negozi { margin: 18px 0 12px; }
+.fm-testata + .fm-negozi { margin: 0; padding-bottom: 20px; }   /* giorno chiuso */
+.fm-scelti[hidden] + .fm-negozi { margin-top: 0; }   /* aprendo il giorno i box restano dove sono */
 .fm-negozio { margin-top: 0; padding: 0; border-radius: 0; background: none; }
 .fm-lista { display: flex; flex-direction: column; gap: 8px; }
 .fm-file, .fm-lista .fm-file:first-child {
