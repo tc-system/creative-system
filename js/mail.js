@@ -1411,7 +1411,7 @@ async function sendMailReply() {
   if (!testo || testo === MailFirme.di(MailBox.aperto.casella_id)) { showToast('Scrivi la risposta', 'error'); document.getElementById('mail-bozza')?.focus(); return; }
   const casella = mailCasella(MailBox.aperto.casella_id);
   const nAll = MailAllegati.risposta.length;
-  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${notaSollecitoGls(testo)}`, { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la risposta a ${m.da_email}${mailAncheGls(m.da_email)}${casella ? ` da ${casella.indirizzo}` : ''}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?${notaSollecitoGls(testo)}`, { ok: 'Invia' }))) return;
 
   const k = MailBox.chiave(MailBox.aperto);
   MailBox.invio = true;
@@ -1455,6 +1455,10 @@ async function sendMailReply() {
 // ─────────────────────────────────────────────
 
 const MailNuova = { casella: null, ordini: [], ordine: null, cerca: '', modello: null, richiesta: null, bozza: null, _timer: null };   // richiesta: ordine di cui si chiedono i dati mancanti; bozza: id in mail_bozze
+
+// Ogni mail a GLS va anche a lei: la aggiunge mail-send (_shared/mail.ts), qui si dice solo prima di inviare
+const GLS_SEMPRE = 'gessica.bartoli@gls-italy.com';
+const mailAncheGls = (a) => /@gls-italy\.com$/i.test((a || '').trim()) && a.trim().toLowerCase() !== GLS_SEMPRE ? ` e a ${GLS_SEMPRE}` : '';
 
 // ── Bozze preparate per la persona collegata (mail_bozze): si controllano e si inviano da "Nuova mail" ──
 const MailBozze = {
@@ -1746,7 +1750,7 @@ async function sendMailCompose() {
   const casella = mailCasella(MailNuova.casella);
   if (!testo || testo === MailFirme.di(MailNuova.casella)) { showToast('Scrivi il testo della mail', 'error'); return; }
   const nAll = MailAllegati.nuova.length;
-  if (!(await uiConfirm(`Inviare la mail a ${a} da ${casella?.indirizzo || 'la casella del negozio'}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?`, { ok: 'Invia' }))) return;
+  if (!(await uiConfirm(`Inviare la mail a ${a}${mailAncheGls(a)} da ${casella?.indirizzo || 'la casella del negozio'}${nAll ? ` con ${nAll === 1 ? '1 allegato' : `${nAll} allegati`}` : ''}?`, { ok: 'Invia' }))) return;
   const btn = document.getElementById('mc-send');
   btn.disabled = true; btn.lastChild.textContent = ' Invio…';
   try {
