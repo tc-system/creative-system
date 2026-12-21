@@ -447,12 +447,13 @@ function renderFileMattino() {
   root.innerHTML = `<div class="fm-giorni">${fmRenderAnnullati()}${giorni.map(fmRenderGiorno).join('')}</div>`;
 }
 
-// Quante righe sono già stampate o scaricate, sul totale; i DDT col loro bottone si contano a parte, le anteprime no
+// Quanti file sono già stampati o scaricati, sul totale: una riga con PDF e DDT vale 2 (2026-12-21), le anteprime no.
+// ddtFatti/ddtTot = la parte dei soli DDT col loro bottone
 function fmConta(file) {
   const fatti = (l) => l.filter(f => FileMattino.stampe[f.percorso]).length;
   const righe = file.filter(f => !/ - anteprima\.\w+$/.test(f.nome));
   const ddt = file.filter(f => f.ddt).map(f => f.ddt);
-  return { fatti: fatti(righe), tot: righe.length, ddtFatti: fatti(ddt), ddtTot: ddt.length };
+  return { fatti: fatti(righe) + fatti(ddt), tot: righe.length + ddt.length, ddtFatti: fatti(ddt), ddtTot: ddt.length };
 }
 
 const fmAperto = (giorno) => !!FileMattino.aperti[giorno];
@@ -468,7 +469,7 @@ const fmGiorniFa = (n) => { const d = new Date(); d.setDate(d.getDate() - n); re
 // "Oggi" o "Ieri" accanto alla data, secondo il giorno degli ordini
 const fmQuandoGiorno = (g) => { const o = fmGiornoOrdini(g).toLocaleDateString('sv-SE'); return o === fmGiorniFa(0) ? 'Oggi' : o === fmGiorniFa(1) ? 'Ieri' : ''; };
 
-const fmTuttoFatto = (c) => c.tot > 0 && c.fatti === c.tot && c.ddtFatti === c.ddtTot;
+const fmTuttoFatto = (c) => c.tot > 0 && c.fatti === c.tot;
 
 // Elimina i file di un giorno finito; il database ricontrolla da sé che sia tutto stampato e di almeno 3 giorni fa
 async function fmEliminaGiorno(giorno, btn) {
