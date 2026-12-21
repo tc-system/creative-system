@@ -189,6 +189,12 @@ async function viaMacMini(db: SupabaseClient, casella: Row, pass: string, a: str
   throw new Error('Il Mac mini non ha confermato l\'invio: controllare in Inviata prima di riprovare');
 }
 
+// Ogni mail a GLS va anche a Gessica Bartoli (Riccardo 2026-12-21): a chiunque di GLS si scriva, dal gestionale
+// parte sempre a tutti e due. Copiata in js/mail.js (GLS_SEMPRE) per dirlo prima dell'invio.
+export const GLS_SEMPRE = 'gessica.bartoli@gls-italy.com';
+export const destinatari = (a: string): string[] =>
+  /@gls-italy\.com$/i.test(a.trim()) && a.trim().toLowerCase() !== GLS_SEMPRE ? [a.trim(), GLS_SEMPRE] : [a];
+
 // Invio dalla casella del negozio: SMTP, copia in Inviata, riga "out" in mail_messaggi
 async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, allegati: Allegato[] = []) {
   const pass = Deno.env.get(`MAIL_PASSWORD_${casella.id.toUpperCase()}`);
@@ -201,9 +207,10 @@ async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, a
   const c = await componi(db, casella, m.testo, firma);
   m = { ...m, oggetto: casella.interna ? m.oggetto : senzaTcFactory(m.oggetto, casella.nome) };
 
+  const tutti = destinatari(m.a);
   const raw: Uint8Array = await new MailComposer({
     from: { name: casella.nome, address: casella.indirizzo },
-    to: m.aNome ? { name: m.aNome, address: m.a } : m.a,
+    to: [m.aNome ? { name: m.aNome, address: m.a } : m.a, ...tutti.slice(1)],
     subject: m.oggetto,
     text: c.testo,
     ...(c.html ? { html: c.html } : {}),
@@ -222,7 +229,7 @@ async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, a
   });
   passo('preparazione');
   // Prima strada: il Mac mini in sede (connessione dell'ufficio, Aruba la accetta). Riserva: invio diretto con riprove.
-  const relay = await viaMacMini(db, casella, pass, m.a, raw);
+  const relay = await viaMacMini(db, casella, pass, tutti.join(','), raw);
   if (relay === 'inviata') ms.via_mac_mini = 1;
   else {
     if (relay) ms.mac_mini_ripiego = 1;
@@ -231,7 +238,7 @@ async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, a
     const attese = [3000, 8000, 15000];
     for (let tentativo = 0; ; tentativo++) {
       try {
-        await smtp.sendMail({ envelope: { from: casella.indirizzo, to: m.a }, raw });
+        await smtp.sendMail({ envelope: { from: casella.indirizzo, to: tutti }, raw });
         if (tentativo) ms.riprove_smtp = tentativo;   // quante volte Aruba ha rifiutato prima di accettare
         break;
       } catch (e) {
@@ -246,7 +253,7 @@ async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, a
 
   const { data: riga } = await db.from('mail_messaggi').insert({
     casella_id: casella.id, direzione: 'out', message_id: messageId, in_reply_to: m.inReplyTo || null,
-    riferimenti: m.riferimenti || null, da_email: casella.indirizzo, da_nome: casella.nome, a: m.a,
+    riferimenti: m.riferimenti || null, da_email: casella.indirizzo, da_nome: casella.nome, a: tutti.join(', '),
     oggetto: m.oggetto, ricevuto_at: new Date().toISOString(), testo: c.testo, invio: { ms },
     allegati: allegati.map(a => ({ nome: a.nome, tipo: a.tipo || null, dimensione: a.contenuto.length })),
   }).select('id').maybeSingle();
