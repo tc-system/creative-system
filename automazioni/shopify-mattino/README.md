@@ -2,6 +2,8 @@
 
 Ogni mattina crea la cartella del giorno, i PDF dei DDT e un PDF dei file di stampa per ogni negozio con Customily (Ciucciami, Box Factory Lab, Bienjugado; file 23x43), chiamato "Negozio - primo-ultimo ordine.pdf" (es. "Ciucciami - 6373-6425.pdf"), poi mette il tag sugli ordini salvati.
 
+Una cartella per giorno di ordini, da mezzanotte a mezzanotte (dal 2026-12-21): la cartella `2026-12-21` ha gli ordini di domenica 20 e nel gestionale si chiama "Ordini di Domenica 20 Dicembre". Gli ordini già arrivati tra mezzanotte e le 5 escono con lo stesso giro ma nella cartella di domani, che il giro dopo completa senza sovrascrivere (se il nome c'è già, `-2`). Un ordine più vecchio, es. pagato solo ora, esce con quelli del giorno. I fogli DTF restano unici per giro.
+
 DDT divisi (dal 2026-12-11): accanto a ogni PDF di stampa c'è il suo DDT con gli stessi ordini nello stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con un problema (non pagati, file mancanti, da modificare) stanno al loro posto tra gli altri, col problema scritto in cima al DDT (dal 2026-12-21; prima erano in "DDT ordini con problemi.pdf"). Un ordine non passa MAI al giorno dopo: il giro aspetta i file di Customily in ritardo, riprova, usa la libreria dei calzini; quello che manca ancora si riprova da solo ogni 5 minuti la mattina stessa (registro `mattino-recupero`) ed esce in "<negozio> - Calzini recuperati.pdf". Il DDT di un non pagato esce una volta sola; quando viene pagato l'ordine esce come gli altri. Gli altri ordini senza file di stampa (solo DTF, Ronin Tape, Asteroidi...) sono in "<negozio> - DDT altri ordini.pdf".
 
 ```
@@ -20,7 +22,6 @@ Regole:
 - Il tag `auto-stampato` si mette solo dopo aver riaperto e controllato i PDF.
 - Sul DDT si nascondono solo i campi di servizio (`CAMPI_NASCOSTI`); nome, posizione e loghi restano visibili.
 - Gli ordini da modificare hanno il DDT con la fascia rossa e restano fuori dal PDF di stampa.
-- Se il file di Customily non è ancora pronto, l'ordine passa interamente al giorno dopo.
 - Il giro non cancella e non sovrascrive nulla.
 - Il giro gira tutti i giorni, sabato e domenica compresi; festivi e chiusure del Planner (`tc_mattino_attivo`, `sql/mattino-weekend.sql`) lo fermano subito e al rientro fa tutto in un'unica sessione.
 - Ogni esecuzione, con il suo output, si legge in Centro di controllo → Automazioni.

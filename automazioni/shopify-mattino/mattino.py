@@ -1213,6 +1213,7 @@ def aspetta_file(righe, reg):
 def recupero_calzini(cartella, nome, voci, negozio, profilo):
     """La funzione che riprova questi calzini (per recupera): un PDF con quelli riusciti, e di nuovo sé stessa per gli altri."""
     def riprova():
+        cartella.mkdir(parents=True, exist_ok=True)
         libreria = libreria_calzini.Libreria()   # riletta: nel frattempo qualcuno può aver messo il file a mano
 
         def riserva(k):
@@ -1223,7 +1224,7 @@ def recupero_calzini(cartella, nome, voci, negozio, profilo):
     return riprova
 
 
-def recupera(cartella, lavori, minuti=MINUTI_TRA_RECUPERI, ore=ORE_RECUPERO):
+def recupera(base, lavori, minuti=MINUTI_TRA_RECUPERI, ore=ORE_RECUPERO):
     """Dopo il giro: quello che non è riuscito si riprova la mattina stessa finché non esce, mai domani.
     lavori = [(cosa, funzione)]: la funzione torna (file creati, funzione per quello che manca ancora o None)."""
     reg = Registro('mattino-recupero')
@@ -1234,12 +1235,12 @@ def recupera(cartella, lavori, minuti=MINUTI_TRA_RECUPERI, ore=ORE_RECUPERO):
         restano = []
         for cosa, funzione in lavori:
             try:
-                cartella.mkdir(parents=True, exist_ok=True)
                 creati, ancora = funzione()
                 if creati:
                     reg.scrivi(f"{cosa}: fatto {', '.join(p.name for p in creati)}")
-                    for x in carica_nel_gestionale(cartella, reg, solo=set(creati)):
-                        reg.scrivi(f'ATTENZIONE: non caricato nel gestionale: {x}')
+                    for c in sorted({base / p.relative_to(base).parts[0] for p in creati}):
+                        for x in carica_nel_gestionale(c, reg, solo=set(creati)):
+                            reg.scrivi(f'ATTENZIONE: non caricato nel gestionale: {x}')
                 if ancora:
                     restano.append((cosa, ancora))
             except Exception as e:
@@ -1251,14 +1252,31 @@ def recupera(cartella, lavori, minuti=MINUTI_TRA_RECUPERI, ore=ORE_RECUPERO):
     reg.chiudi('errore' if lavori else 'ok')
 
 
+# File già nel gestionale prima del giro, per cartella: gli ordini arrivati dopo mezzanotte sono usciti col giro di ieri
+GIA_NEL_GESTIONALE = {}
+
+
+def occupato(p):
+    return p.exists() or p.name in GIA_NEL_GESTIONALE.get(p.parent, ())
+
+
 def nome_libero(cartella, nome):
-    """Non sovrascrive mai: se si rilancia nello stesso giorno aggiunge un numero."""
+    """Non sovrascrive mai, né qui né nel gestionale: se il nome c'è già aggiunge un numero."""
     p = cartella / nome
     n = 2
-    while p.exists():
+    while occupato(p):
         p = cartella / f'{Path(nome).stem}-{n}{Path(nome).suffix}'
         n += 1
     return p
+
+
+def coppia_libera(cartella, nome):
+    """Nome senza estensione libero sia per il PDF di stampa sia per il suo DDT, che devono restare accanto."""
+    libero, n = nome, 2
+    while occupato(cartella / f'{libero}.pdf') or occupato(cartella / f'{libero} DDT.pdf'):
+        libero = f'{nome}-{n}'
+        n += 1
+    return libero
 
 
 def numero_ordine(nome):
@@ -1467,7 +1485,7 @@ def main():
             invia_esito(False, {}, f'{type(e).__name__}: {str(e)[:300]}')
         raise
     if applica and not args.rigenera and args.recuperi:
-        recupera(args.cartella / dt.datetime.now(ROMA).date().isoformat(), args.recuperi)
+        recupera(args.cartella, args.recuperi)
     return codice
 
 
@@ -1540,6 +1558,26 @@ def giro(args, applica, reg):
         if problemi[n['id']]:
             errori += [f"{n['nome']} {x}" for x in problemi[n['id']]]
             errori_negozio[n['id']] = errori[-1]
+
+    # 2b. Una cartella per giorno degli ordini, da mezzanotte a mezzanotte (richiesta utente 2026-12-21): quella di oggi ha gli
+    # ordini di ieri ("Ordini di Domenica 20 Dicembre" nel gestionale). Quelli arrivati dopo mezzanotte aprono già la cartella
+    # di domani, che il prossimo giro completa. Un ordine più vecchio, es. pagato solo ora, esce con quelli di oggi
+    mezzanotte = dt.datetime.combine(oggi, dt.time(), ROMA)
+    dopo = set() if fascia else {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini + non_pagati[n['id']]
+                                 if leggi_data(o['createdAt']) >= mezzanotte}
+    cartella_dopo = args.cartella / (oggi + dt.timedelta(days=1)).isoformat()
+    cartelle = [cartella] + ([cartella_dopo] if dopo else [])
+
+    def cartella_di(i, nome):
+        return cartella_dopo if (i, nome) in dopo else cartella
+    GIA_NEL_GESTIONALE.clear()
+    for c in cartelle:
+        c.mkdir(parents=True, exist_ok=True)
+        if not fascia and not os.environ.get('CS_PREFISSO_GESTIONALE'):
+            try:
+                GIA_NEL_GESTIONALE[c] = {f['nome'] for f in chiama_file_mattino('elenca', giorno=c.name)['file']}
+            except Exception as e:
+                reg.scrivi(f'ATTENZIONE: file già nel gestionale non letti per {c.name} ({type(e).__name__}: {str(e)[:100]})')
 
     # 3. Richieste di modifica collegate ai DDT. Il riepilogo riporta solo quelle sugli ordini di questo PDF:
     # le richieste su ordini già stampati o senza numero d'ordine restano nei task del Centro di controllo
@@ -1681,9 +1719,10 @@ def giro(args, applica, reg):
     # Ordini con Flash Sale o calzini dalla scorta: i loro calzini da stampare in un PDF a parte, accanto al loro DDT
     speciali = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini if ordine_speciale(o)}
     pdf_speciali = {}
+    nome_speciali = {(i, c): coppia_libera(c, f'{p} - {SPECIALI}') for i, p in NEGOZI_FILE_STAMPA.items() for c in cartelle}
     for i, prefisso in ([] if args.gruppi else NEGOZI_FILE_STAMPA.items()):
-        for unico in (False, True):
-            voci = [v[1:] for v in voci_stampa if v[0] == i and ((i, v[1]) in speciali) == unico]
+        for dove, unico in [(c, u) for c in cartelle for u in (False, True)]:
+            voci = [v[1:] for v in voci_stampa if v[0] == i and ((i, v[1]) in speciali) == unico and cartella_di(i, v[1]) == dove]
             if not voci:
                 continue
 
@@ -1694,7 +1733,7 @@ def giro(args, applica, reg):
             def riserva(k, voci=voci, i=i):
                 riga = voci[k][5] and voci[k][5][0]
                 return libreria.file(i, riga) if riga and not libreria_calzini.personalizzata(riga) else None
-            nome = f'{prefisso} - {SPECIALI}' if unico else prefisso
+            nome = nome_speciali[i, dove] if unico else prefisso
             falliti = list(range(len(voci)))
             for tentativo in range(3):   # un PDF non riuscito si rifà subito
                 avvisi = []
@@ -1703,10 +1742,10 @@ def giro(args, applica, reg):
                         profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
                     if not profilo_stampa and not unico:
                         avvisi.append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
-                    creati, falliti = crea_pdf_stampa(cartella, nome, voci, avvisi, profilo_stampa or None, alla_libreria, unico=unico, riserva=riserva)
+                    creati, falliti = crea_pdf_stampa(dove, nome, voci, avvisi, profilo_stampa or None, alla_libreria, unico=unico, riserva=riserva)
                     avvisi_stampa[i] += avvisi
                     if creati:
-                        (pdf_speciali if unico else pdf_stampa)[i] = creati
+                        (pdf_speciali if unico else pdf_stampa).setdefault(i, []).extend(creati)
                     break
                 except Exception as e:
                     if tentativo < 2:
@@ -1719,7 +1758,7 @@ def giro(args, applica, reg):
                     problemi[i].append(errori[-1])
             if falliti:
                 args.recuperi.append((f"{nomi[i]}: {', '.join(f'{voci[k][0]} {voci[k][1]}' for k in falliti)}",
-                                      recupero_calzini(cartella, f'{prefisso} - {RECUPERATI}', [voci[k] for k in falliti], i, profilo_stampa or None)))
+                                      recupero_calzini(dove, f'{prefisso} - {RECUPERATI}', [voci[k] for k in falliti], i, profilo_stampa or None)))
     try:
         if not args.gruppi:
             libreria.salva()
@@ -1830,13 +1869,13 @@ def giro(args, applica, reg):
         if not any(not libreria_calzini.e_flash_sale(l) and (url_file_stampa(l) or libreria_calzini.e_calzino(i, l) or serve_file(i, l['title']))
                    and not (i in NEGOZI_DTF and capo_dtf(l)) for l in righe_ddt(o)):
             return None
-        prima = [k for k, (_, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, []))
-                 if nomi_gruppo and min(map(numero_ordine, nomi_gruppo)) <= numero_ordine(o['name'])]
+        prima = [k for k, (f, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, []))
+                 if nomi_gruppo and f.parent == cartella_di(i, o['name']) and min(map(numero_ordine, nomi_gruppo)) <= numero_ordine(o['name'])]
         return prima[-1] if prima else None
 
-    def scrivi_ddt(nome, voci):
+    def scrivi_ddt(dove, nome, voci):
         """voci = [(negozio, shop, ordine)]. Torna le pagine scritte."""
-        finale = nome_libero(cartella, nome)
+        finale = nome_libero(dove, nome)
         tmp = finale.with_suffix('.part')
         c = canvas.Canvas(str(tmp), pagesize=A4)
         for n, shop, o in voci:
@@ -1850,29 +1889,31 @@ def giro(args, applica, reg):
 
     file_ddt = []
     pagine_ddt = 0
-    for n, _, shop, _, ordini in per_negozio:
+    for n, shop, ordini, dove in [(n, shop, ordini, c) for n, _, shop, _, ordini in per_negozio for c in cartelle]:
         i = n['id']
-        resto = {o['name']: o for o in ordini + non_pagati[i]}
+        resto = {o['name']: o for o in ordini + non_pagati[i] if cartella_di(i, o['name']) == dove}
         # Flash Sale e calzini dalla scorta (2026-12-19): tutti in un DDT, accanto al PDF dei loro calzini da stampare
         spec = sorted([o for o in resto.values() if ordine_speciale(o)], key=lambda o: o['createdAt'])
         if spec:
             for o in spec:
                 resto.pop(o['name'])
-            pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - {SPECIALI} DDT.pdf", [(n, shop, o) for o in spec])
+            pagine_ddt += scrivi_ddt(dove, f"{nome_speciali.get((i, dove), n['nome'] + ' - ' + SPECIALI)} DDT.pdf", [(n, shop, o) for o in spec])
         con_pagine = {x for _, _, nomi_gruppo in pdf_stampa.get(i, []) for x in nomi_gruppo}
         aggiunti = {}   # ordini col problema, senza pagine nel PDF di stampa: al loro posto tra gli altri
         for o in resto.values():
             if o['name'] not in con_pagine and problemi_ddt(i, o):
                 aggiunti.setdefault(gruppo_di(i, o), []).append(o['name'])
         for k, (finale, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, [])):
+            if finale.parent != dove:
+                continue
             nomi_ddt = list(nomi_gruppo) + aggiunti.get(k, [])
             if aggiunti.get(k):
                 nomi_ddt.sort(key=lambda x: numero_ordine(x))
             voci = [(n, shop, resto.pop(x)) for x in nomi_ddt if x in resto]   # un ordine diviso in due PDF: DDT nel primo
             if voci:
-                pagine_ddt += scrivi_ddt(f'{finale.stem} DDT.pdf', voci)
+                pagine_ddt += scrivi_ddt(dove, f'{finale.stem} DDT.pdf', voci)
         if resto:
-            pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini.pdf",
+            pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini.pdf",
                                      [(n, shop, o) for o in sorted(resto.values(), key=lambda o: o['createdAt'])])
 
     # 6. Tag: per tutti i DDT salvati. Un file non riuscito non rimanda l'ordine a domani: si riprova dopo il giro
@@ -1922,7 +1963,10 @@ def giro(args, applica, reg):
     # 7. Copia nella scheda "File del mattino": dopo tag ed esito, così un problema qui non ferma la stampa
     tutto_caricato = False
     try:
-        non_caricati = carica_nel_gestionale(cartella, reg)
+        non_caricati = []
+        for c in cartelle:   # quello che c'era già (giro di ieri) non si ricarica
+            gia = GIA_NEL_GESTIONALE.get(c, ())
+            non_caricati += carica_nel_gestionale(c, reg, solo={p for p in c.rglob('*') if p.parent != c or p.name not in gia})
         errori += [f"File del mattino non caricato nel gestionale: {x}" for x in non_caricati]
         tutto_caricato = not non_caricati
     except Exception as e:
@@ -1933,7 +1977,7 @@ def giro(args, applica, reg):
     pagine_stampa = sum(pag for _, pag, _ in tutti_pdf)
     mb_stampa = sum(f.stat().st_size for f, _, _ in tutti_pdf if f.exists()) // 1024 ** 2
     reg.scrivi(f"--- {dt.datetime.now(ROMA):%Y-%m-%d %H:%M} {'giro vero' if applica else 'rigenerazione, nessun tag' if fascia else 'prova, nessun tag'}")
-    reg.scrivi(f"Cartella: {cartella}")
+    reg.scrivi(f"Cartella: {cartella}" + (f"; {len(dopo)} ordini dopo mezzanotte in {cartella_dopo.name}: {', '.join(sorted(x for _, x in dopo))}" if dopo else ''))
     reg.scrivi(f"DDT: {n_ordini} ordini, {len(file_ddt)} PDF, {pagine_ddt} pagine, {sum(f.stat().st_size for f in file_ddt) // 1024} KB")
     reg.scrivi(f"DTF: {sum(len(v) for v in dtf_creati.values())} fogli, {sum(len(v) for v in dtf_a_mano.values())} pezzi da fare a mano")
     reg.scrivi(f"Stampa: {pagine_stampa} pagine, {mb_stampa} MB"
@@ -1955,8 +1999,9 @@ def giro(args, applica, reg):
                 reg.scrivi(f"    {titolo}: {', '.join(voci)}")
     # Server: il disco non è di nessuno, i file stanno nel gestionale. Si cancella solo se è arrivato tutto
     if os.environ.get('CS_CANCELLA_DOPO_CARICAMENTO') and tutto_caricato:
-        shutil.rmtree(cartella)
-        reg.scrivi(f'Cartella locale {cartella.name} cancellata: i file sono nel gestionale')
+        for c in cartelle:
+            shutil.rmtree(c)
+            reg.scrivi(f'Cartella locale {c.name} cancellata: i file sono nel gestionale')
     codice = 1 if errori or any(avvisi_stampa.values()) or avvisi_mail or bloccati else 0
     stato = ('errore' if codice else 'ok') if applica else 'prova'
     return codice, stato, {'ordini': n_ordini, 'pagine_stampa': pagine_stampa, 'tag': taggati}
