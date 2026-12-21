@@ -68,12 +68,20 @@ PREFISSO_FUN = 'Calzini Padel Fun - '
 PAGINA_STAMPA = (23 * cm, 43 * cm)
 MAIL_VECCHIA_DOPO_MINUTI = 30
 # Solo gli ordini pagati hanno file di stampa e tag. Gli altri finiscono lo stesso nel PDF dei DDT,
-# con la fascia "ORDINE NON PAGATO", e senza tag ripassano ogni mattina finché non vengono pagati
+# con la fascia "ORDINE NON PAGATO", una volta sola: tornano, come ordini normali, quando vengono pagati
 PAGAMENTI_DA_STAMPARE = {'PAID', 'PARTIALLY_REFUNDED'}
 STATI_PAGAMENTO = {'PENDING': 'in sospeso', 'AUTHORIZED': 'autorizzato, non incassato', 'PARTIALLY_PAID': 'pagato in parte',
                    'REFUNDED': 'rimborsato', 'VOIDED': 'annullato', 'EXPIRED': 'scaduto', 'UNPAID': 'non pagato'}
 # Customily genera il file qualche tempo dopo l'ordine: entro queste ore un file mancante non è un problema
 ORE_ATTESA_FILE = 6
+# Un ordine non passa MAI al giorno dopo (richiesta utente 2026-12-21). Il file di Customily arriva in ritardo sugli ordini
+# appena fatti: il giro lo aspetta, poi riprova, poi usa la libreria dei calzini. Quello che manca ancora si riprova
+# da solo la mattina stessa (recupera) ed esce in "<negozio> - Calzini recuperati.pdf"
+MINUTI_ATTESA_FILE = 20      # il controllo delle 5:30 (sql/automazione-mattino-esito.sql) deve trovare il giro finito
+TENTATIVI = 4
+MINUTI_TRA_RECUPERI = 5
+ORE_RECUPERO = 4
+RECUPERATI = 'Calzini recuperati'
 # Campi di servizio da non stampare sul DDT: tutti gli altri restano visibili, così non si perde nulla.
 # Il nome da stampare, la sua posizione e i loghi non sono in questi elenchi.
 CAMPI_NASCOSTI = {'stampa nome', 'stampe', 'cosa vuoi personalizzare?', 'quante bandiere vuoi stampare?'}
@@ -143,10 +151,13 @@ def chiama_file_mattino(azione, **parametri):
     return d
 
 
-def carica_nel_gestionale(cartella, reg):
+def carica_nel_gestionale(cartella, reg, solo=None):
     """Copia la cartella del giorno (con la sottocartella DTF) nella scheda "File del mattino".
-    I file restano anche qui: se il caricamento non riesce si stampa come sempre dalla cartella condivisa."""
+    I file restano anche qui: se il caricamento non riesce si stampa come sempre dalla cartella condivisa.
+    solo: carica soltanto questi file, gli altri nel gestionale non si toccano."""
     file = sorted(p for p in cartella.rglob('*') if p.is_file() and not p.name.startswith('.') and p.suffix != '.part')
+    if solo is not None:
+        file = [p for p in file if p in solo]
     if not file:
         return []
     # Mattine di prova del server: in prova-server/, che la scheda non mostra
@@ -1024,70 +1035,97 @@ def scrivi_pdf_stampa(destinazione, pagine, profilo=None):
         incorpora_profilo(Path(destinazione), profilo)
 
 
-def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None, unico=False):
+def scarica_file_stampa(url):
+    """Il file di Customily, riprovando: un errore di un momento non deve lasciare fuori un calzino."""
+    for k in range(TENTATIVI):
+        try:
+            r = requests.get(url, timeout=120)
+            r.raise_for_status()
+            return r.content
+        except requests.RequestException:
+            if k == TENTATIVI - 1:
+                raise
+            time.sleep(5 * (k + 1))
+
+
+def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None, unico=False, riserva=None):
     """I file di stampa in ordine di arrivo degli ordini, una pagina per ogni pezzo: 5 calzini uguali = 5 pagine.
     I calzini di DUE_PER_PAGINA (grafica solo nella metà alta) vanno a due per pagina, il secondo capovolto.
     Si fanno PDF di al massimo MAX_PAGINE_PDF pagine; un ordine non si divide tra due PDF se ci sta intero.
     Con il profilo (Textile della SC-F500) le grafiche sono convertite e il profilo è incorporato nel PDF.
     alla_libreria(voce, dati): riceve il file originale di Customily, per la libreria dei calzini.
     unico: un PDF solo, senza limite di pagine, chiamato "<prefisso>.pdf" (Flash Sale e scorte, accanto al suo DDT).
-    Ritorna ([(file, pagine)], ordini non riusciti)."""
+    riserva(voce): il file della libreria per quel calzino, o None: si usa se quello di Customily non va.
+    Un file che non riesce non ferma l'ordine: gli altri suoi calzini si stampano.
+    Ritorna ([(file, pagine, ordini)], indici delle voci non riuscite)."""
     W, H = PAGINA_STAMPA
-    falliti = set()
+    falliti = []
     gia_scaricate = {}   # impronta del PNG → file: la stessa grafica si converte e si incorpora una volta sola
     per_ordine = []      # [ordine, [file, ...]] nell'ordine delle voci (= ordine di arrivo)
     trasformazioni = {}
     meta_sopra = set()   # file di DUE_PER_PAGINA con la metà bassa vuota
     creati = []
     with tempfile.TemporaryDirectory() as tmp:
+        def prepara(i, ordine, titolo, url, ritocco):
+            """Il PNG pronto per la pagina; la stessa grafica si prepara una volta sola."""
+            if isinstance(url, Path):   # file nostro sul NAS (calzini Fun senza nome)
+                dati = url.read_bytes()
+            else:
+                dati = scarica_file_stampa(url)
+                if alla_libreria and not ritocco:
+                    try:
+                        alla_libreria(i, dati)
+                    except Exception as e:   # la libreria non deve mai fermare la stampa
+                        problemi.append(f'{ordine}, {titolo}: libreria calzini non aggiornata ({type(e).__name__}: {str(e)[:60]})')
+            if prefisso.startswith('Bienjugado') and 'chiquita' in titolo.lower():
+                dati = nomi_bienjugado.togli_riga(dati)   # riga bianca a metà nel file di Customily
+            if ritocco:   # scritta "BELLO <testo> MA LA FIGA!?" sopra lo sfondo di Customily
+                dati, _, avvisi = bello.componi(dati, ritocco[1], ritocco[0])
+                problemi.extend(f'{ordine}, {titolo}: {a}' for a in avvisi)
+            f = Path(tmp) / f'{i}.png'
+            f.write_bytes(dati)
+            # Impronta sui pixel, non sui byte: Customily rigenera il PNG a ogni ordine (metadati e
+            # compressione diversi), ma la stessa grafica ha gli stessi pixel
+            with Image.open(f) as im:
+                w, h = im.size
+                impronta = hashlib.sha256(f'{im.mode}{im.size}'.encode() + im.tobytes()).hexdigest()
+            if impronta in gia_scaricate:
+                f.unlink()
+                f = gia_scaricate[impronta]
+            else:
+                if abs(w / h - W / H) > 0.01:
+                    raise ValueError(f'formato {w}x{h}, non 23x43')
+                a_dpi_stampa(f)
+                with Image.open(f) as im:
+                    solo_sopra = any(t in titolo.lower() for t in DUE_PER_PAGINA) and meta_bassa_vuota(im)
+                if profilo:
+                    converti_al_profilo(f, profilo, trasformazioni)
+                gia_scaricate[impronta] = f
+                if solo_sopra:
+                    meta_sopra.add(f)
+            return f
+
         for i, (ordine, titolo, url, pezzi, *resto) in enumerate(voci):
             ritocco = resto[0] if resto else None
-            try:
-                if isinstance(url, Path):   # file nostro sul NAS (calzini Fun senza nome)
-                    dati = url.read_bytes()
-                else:
-                    r = requests.get(url, timeout=120)
-                    r.raise_for_status()
-                    dati = r.content
-                    if alla_libreria and not ritocco:
-                        try:
-                            alla_libreria(i, dati)
-                        except Exception as e:   # la libreria non deve mai fermare la stampa
-                            problemi.append(f'{ordine}, {titolo}: libreria calzini non aggiornata ({type(e).__name__}: {str(e)[:60]})')
-                if prefisso == 'Bienjugado' and 'chiquita' in titolo.lower():
-                    dati = nomi_bienjugado.togli_riga(dati)   # riga bianca a metà nel file di Customily
-                if ritocco:   # scritta "BELLO <testo> MA LA FIGA!?" sopra lo sfondo di Customily
-                    dati, _, avvisi = bello.componi(dati, ritocco[1], ritocco[0])
-                    problemi.extend(f'{ordine}, {titolo}: {a}' for a in avvisi)
-                f = Path(tmp) / f'{i}.png'
-                f.write_bytes(dati)
-                # Impronta sui pixel, non sui byte: Customily rigenera il PNG a ogni ordine (metadati e
-                # compressione diversi), ma la stessa grafica ha gli stessi pixel
-                with Image.open(f) as im:
-                    w, h = im.size
-                    impronta = hashlib.sha256(f'{im.mode}{im.size}'.encode() + im.tobytes()).hexdigest()
-                if impronta in gia_scaricate:
-                    f.unlink()
-                    f = gia_scaricate[impronta]
-                else:
-                    if abs(w / h - W / H) > 0.01:
-                        raise ValueError(f'formato {w}x{h}, non 23x43')
-                    a_dpi_stampa(f)
-                    with Image.open(f) as im:
-                        solo_sopra = any(t in titolo.lower() for t in DUE_PER_PAGINA) and meta_bassa_vuota(im)
-                    if profilo:
-                        converti_al_profilo(f, profilo, trasformazioni)
-                    gia_scaricate[impronta] = f
-                    if solo_sopra:
-                        meta_sopra.add(f)
-                if not per_ordine or per_ordine[-1][0] != ordine:
-                    per_ordine.append([ordine, []])
-                per_ordine[-1][1].extend([(f, str(numero_ordine(ordine)))] * max(1, int(pezzi or 1)))
-            except Exception as e:
-                falliti.add(ordine)
-                problemi.append(f'{ordine}, {titolo}: file di stampa non riuscito ({type(e).__name__}: {str(e)[:80]})')
-        # Un ordine con un file non riuscito resta fuori del tutto, come prima: non si stampa a metà
-        per_ordine = [x for x in per_ordine if x[0] not in falliti]
+            errore = None
+            for giro_file in range(2):   # il file suo, poi quello della libreria
+                if errore is not None:
+                    url = riserva(i) if riserva and not ritocco else None
+                    if url is None:
+                        break
+                try:
+                    f = prepara(i, ordine, titolo, url, ritocco)
+                    errore = None
+                    break
+                except Exception as e:
+                    errore = e
+            if errore is not None:
+                falliti.append(i)
+                problemi.append(f'{ordine}, {titolo}: non ancora riuscito, esce in "{RECUPERATI}" appena pronto [errore {type(errore).__name__}: {str(errore)[:80]}]')
+                continue
+            if not per_ordine or per_ordine[-1][0] != ordine:
+                per_ordine.append([ordine, []])
+            per_ordine[-1][1].extend([(f, str(numero_ordine(ordine)))] * max(1, int(pezzi or 1)))
         # Gruppi di al massimo MAX_PAGINE_PDF pagine: (ordini, pagine)
         gruppi = [([o for o, _ in per_ordine], [x for _, p in per_ordine for x in p])] if unico and per_ordine else []
         for ordine, pagine in ([] if unico else per_ordine):
@@ -1116,7 +1154,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
                 creati.append((finale, len(pagine), ordini))
             except Exception:
                 tmp_pdf.unlink(missing_ok=True)
-                for f, _, _ in creati:   # tutto o niente: con un PDF mancante gli ordini passano a domani
+                for f, _, _ in creati:   # tutto o niente: chi chiama rifà tutti i PDF
                     f.unlink(missing_ok=True)
                 raise
     return creati, falliti
@@ -1154,24 +1192,63 @@ def file_fun(l):
     return next((f for f in file if f.stem.lower() in parti), None)
 
 
-def file_pronti(o, ora, errori, rimandati, salta_capi_dtf=False):
-    """Un ordine col file non pronto passa tutto a domani, così non finisce stampato a metà."""
-    ore = (ora - leggi_data(o['createdAt'])).total_seconds() / 3600
-    for l in righe_ddt(o):
-        url = url_file_stampa(l)
-        if not url or (salta_capi_dtf and capo_dtf(l)):
-            continue
+def aspetta_file(righe, reg):
+    """righe = [(ordine, titolo, url)] degli ordini recenti: aspetta (al massimo MINUTI_ATTESA_FILE) che Customily abbia
+    finito i file. Quelli che mancano ancora non fermano nulla: ci pensano riserva e recupera."""
+    def pronto(url):
         try:
-            stato = requests.head(url, timeout=30).status_code
-        except requests.RequestException as e:
-            stato = type(e).__name__
-        if stato != 200:
-            if ore <= ORE_ATTESA_FILE:
-                rimandati.append(f"{o['name']}: file non ancora pronto, l'ordine passa a domani")
-            else:
-                errori.append(f"{o['name']}, {l['title']}: file di stampa non disponibile ({stato}), l'ordine passa a domani")
+            return requests.head(url, timeout=30).status_code == 200
+        except requests.RequestException:
             return False
-    return True
+    fine = time.time() + MINUTI_ATTESA_FILE * 60
+    mancano = [x for x in righe if not pronto(x[2])]
+    if mancano:
+        reg.scrivi('Aspetto i file di Customily: ' + '; '.join(f'{o}, {t}' for o, t, _ in mancano))
+    while mancano and time.time() < fine:
+        time.sleep(30)
+        mancano = [x for x in mancano if not pronto(x[2])]
+    return mancano
+
+
+def recupero_calzini(cartella, nome, voci, negozio, profilo):
+    """La funzione che riprova questi calzini (per recupera): un PDF con quelli riusciti, e di nuovo sé stessa per gli altri."""
+    def riprova():
+        libreria = libreria_calzini.Libreria()   # riletta: nel frattempo qualcuno può aver messo il file a mano
+
+        def riserva(k):
+            riga = voci[k][5] and voci[k][5][0]
+            return libreria.file(negozio, riga) if riga and not libreria_calzini.personalizzata(riga) else None
+        creati, falliti = crea_pdf_stampa(cartella, nome, voci, [], profilo, unico=True, riserva=riserva)
+        return [x[0] for x in creati], recupero_calzini(cartella, nome, [voci[k] for k in falliti], negozio, profilo) if falliti else None
+    return riprova
+
+
+def recupera(cartella, lavori, minuti=MINUTI_TRA_RECUPERI, ore=ORE_RECUPERO):
+    """Dopo il giro: quello che non è riuscito si riprova la mattina stessa finché non esce, mai domani.
+    lavori = [(cosa, funzione)]: la funzione torna (file creati, funzione per quello che manca ancora o None)."""
+    reg = Registro('mattino-recupero')
+    reg.scrivi('Da recuperare: ' + '; '.join(c for c, _ in lavori))
+    fine = time.time() + ore * 3600
+    while lavori and time.time() < fine:
+        time.sleep(minuti * 60)
+        restano = []
+        for cosa, funzione in lavori:
+            try:
+                cartella.mkdir(parents=True, exist_ok=True)
+                creati, ancora = funzione()
+                if creati:
+                    reg.scrivi(f"{cosa}: fatto {', '.join(p.name for p in creati)}")
+                    for x in carica_nel_gestionale(cartella, reg, solo=set(creati)):
+                        reg.scrivi(f'ATTENZIONE: non caricato nel gestionale: {x}')
+                if ancora:
+                    restano.append((cosa, ancora))
+            except Exception as e:
+                reg.scrivi(f'{cosa}: ancora no ({type(e).__name__}: {str(e)[:100]})')
+                restano.append((cosa, funzione))
+        lavori = restano
+    for cosa, _ in lavori:
+        reg.scrivi(f'ATTENZIONE: {cosa}: non riuscito, da fare a mano')
+    reg.chiudi('errore' if lavori else 'ok')
 
 
 def nome_libero(cartella, nome):
@@ -1382,7 +1459,6 @@ def main():
     try:
         codice, stato, riepilogo = giro(args, applica, reg)
         reg.chiudi(stato, riepilogo)
-        return codice
     except Exception as e:
         reg.scrivi(traceback.format_exc())
         reg.chiudi('errore' if applica else 'prova')
@@ -1390,6 +1466,9 @@ def main():
             # Senza esito scatterebbe comunque il controllo delle 5:30: così il motivo arriva subito
             invia_esito(False, {}, f'{type(e).__name__}: {str(e)[:300]}')
         raise
+    if applica and not args.rigenera and args.recuperi:
+        recupera(args.cartella / dt.datetime.now(ROMA).date().isoformat(), args.recuperi)
+    return codice
 
 
 def giro(args, applica, reg):
@@ -1423,10 +1502,10 @@ def giro(args, applica, reg):
             avvisi_mail.append(f"{ca['indirizzo']}: {ca.get('ultimo_errore') or 'non controllata di recente'}")
 
     # 2. Ordini di ogni negozio
-    # Per negozio, per il riepilogo a checklist: problemi, rimandati e non pagati
+    args.recuperi = []   # quello che non riesce si riprova dopo il giro (recupera)
+    # Per negozio, per il riepilogo a checklist: problemi e non pagati
     negozi = sorted(dati['negozi'], key=lambda x: x['nome'])
     problemi = {n['id']: [] for n in negozi}
-    rimandati = {n['id']: [] for n in negozi}
     non_pagati = {n['id']: [] for n in negozi}
     avvisi_stampa = {n['id']: [] for n in negozi}
     per_negozio = []
@@ -1435,15 +1514,25 @@ def giro(args, applica, reg):
             s = Shopify(n)
             info = s.chiama(NEGOZIO)
             ordini = []
-            trovati = s.ordini_da_stampare(fascia)
+            for tentativo in range(3):   # Shopify giù per un momento: gli ordini non possono aspettare domani
+                try:
+                    trovati = s.ordini_da_stampare(fascia)
+                    break
+                except Exception:
+                    if tentativo == 2:
+                        raise
+                    time.sleep(60)
             anche = [x for x in (getattr(args, 'anche', None) or []) if x not in {o['name'] for o in trovati}]
             if fascia and anche:   # rimandati del giro prima e non pagati: fuori dalla fascia o senza tag
                 trovati += [o for o in s.ordini_per_nome(anche)
                             if TAG_AUTOMAZIONE in {t.lower() for t in o['tags']} or o['displayFinancialStatus'] not in PAGAMENTI_DA_STAMPARE]
             for o in sorted(trovati, key=lambda o: o['createdAt']):
                 if o['displayFinancialStatus'] not in PAGAMENTI_DA_STAMPARE:
-                    non_pagati[n['id']].append(o)
-                elif n['id'] not in NEGOZI_FILE_STAMPA or file_pronti(o, ora, problemi[n['id']], rimandati[n['id']], n['id'] in NEGOZI_DTF):
+                    # Il DDT di un non pagato esce una volta sola, al primo giro dopo l'ordine (richiesta utente 2026-12-21).
+                    # Quando viene pagato rientra qui come un ordine normale, coi suoi file
+                    if fascia or ora - leggi_data(o['createdAt']) < dt.timedelta(hours=24):
+                        non_pagati[n['id']].append(o)
+                else:
                     ordini.append(o)
             per_negozio.append((n, s, info['shop'], {x['handle'] for x in info['currentAppInstallation']['accessScopes']}, ordini))
         except Exception as e:
@@ -1508,6 +1597,13 @@ def giro(args, applica, reg):
     # 4. File di stampa: esclusi gli ordini con articoli o scritte da modificare o da annullare, per non stampare un file sbagliato
     voci_stampa = []
     libreria = libreria_calzini.Libreria()
+    if not fascia:
+        # Solo i calzini recenti che la libreria non può sostituire
+        aspetta_file([(o['name'], l['title'], url_file_stampa(l)) for n, _, _, _, ordini in per_negozio if n['id'] in NEGOZI_FILE_STAMPA
+                      for o in ordini if (n['id'], o['name']) not in da_fermare
+                      and (ora - leggi_data(o['createdAt'])).total_seconds() < ORE_ATTESA_FILE * 3600
+                      for l in righe_ddt(o) if url_file_stampa(l) and not (n['id'] in NEGOZI_DTF and capo_dtf(l))
+                      and (libreria_calzini.personalizzata(l) or not libreria.file(n['id'], l))], reg)
     senza_file = {n['id']: [] for n in negozi}
     esclusi = {n['id']: [] for n in negozi}
     for n, _, _, _, ordini in per_negozio:
@@ -1594,21 +1690,36 @@ def giro(args, applica, reg):
             def alla_libreria(k, dati, voci=voci, i=i):
                 riga, data = voci[k][5]
                 libreria.registra(i, riga, voci[k][0], data, dati)
-            try:
-                if profilo_stampa is None:
-                    profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
-                if not profilo_stampa and not unico:
-                    avvisi_stampa[i].append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
-                creati, falliti = crea_pdf_stampa(cartella, f'{prefisso} - {SPECIALI}' if unico else prefisso, voci, avvisi_stampa[i],
-                                                  profilo_stampa or None, alla_libreria, unico=unico)
-                falliti_stampa |= {(i, x) for x in falliti}
-                if creati:
-                    (pdf_speciali if unico else pdf_stampa)[i] = creati
-            except Exception as e:
-                falliti_stampa |= {(i, v[0]) for v in voci}
-                errori.append(f"{nomi[i]}: PDF dei file di stampa{f' {SPECIALI}' if unico else ''} non riuscito ({type(e).__name__}: {str(e)[:100]})")
-                errori_negozio[i] = errori[-1]
-                problemi[i].append(errori[-1])
+
+            def riserva(k, voci=voci, i=i):
+                riga = voci[k][5] and voci[k][5][0]
+                return libreria.file(i, riga) if riga and not libreria_calzini.personalizzata(riga) else None
+            nome = f'{prefisso} - {SPECIALI}' if unico else prefisso
+            falliti = list(range(len(voci)))
+            for tentativo in range(3):   # un PDF non riuscito si rifà subito
+                avvisi = []
+                try:
+                    if profilo_stampa is None:
+                        profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
+                    if not profilo_stampa and not unico:
+                        avvisi.append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
+                    creati, falliti = crea_pdf_stampa(cartella, nome, voci, avvisi, profilo_stampa or None, alla_libreria, unico=unico, riserva=riserva)
+                    avvisi_stampa[i] += avvisi
+                    if creati:
+                        (pdf_speciali if unico else pdf_stampa)[i] = creati
+                    break
+                except Exception as e:
+                    if tentativo < 2:
+                        reg.scrivi(f'{nome}: PDF non riuscito, riprovo ({type(e).__name__}: {str(e)[:100]})')
+                        time.sleep(10)
+                        continue
+                    falliti_stampa |= {(i, v[0]) for v in voci}
+                    errori.append(f"{nomi[i]}: PDF dei file di stampa{f' {SPECIALI}' if unico else ''} non riuscito, si riprova da solo ({type(e).__name__}: {str(e)[:100]})")
+                    errori_negozio[i] = errori[-1]
+                    problemi[i].append(errori[-1])
+            if falliti:
+                args.recuperi.append((f"{nomi[i]}: {', '.join(f'{voci[k][0]} {voci[k][1]}' for k in falliti)}",
+                                      recupero_calzini(cartella, f'{prefisso} - {RECUPERATI}', [voci[k] for k in falliti], i, profilo_stampa or None)))
     try:
         if not args.gruppi:
             libreria.salva()
@@ -1640,14 +1751,34 @@ def giro(args, applica, reg):
                 sotto.mkdir(exist_ok=True)
                 if os.environ.get('CS_CARTELLA_STAMPARE'):
                     avvisi_stampa[n['id']].append(f'fogli DTF NON in "1. Stampare" (NAS non raggiungibile): sono nella cartella del giorno, "{sotto.name}"')
-            creati, a_mano, falliti = dtf.crea_fogli(sotto, NEGOZI_DTF[n['id']], voci, dtf.Libreria(args.cartella / dtf.CARTELLA_LIBRERIA),
-                                                     anteprime=sotto.is_relative_to(cartella))
+            def fogli(dove, voci=voci, n=n):
+                dove.mkdir(parents=True, exist_ok=True)
+                prima = set(dove.iterdir())
+                try:
+                    return dtf.crea_fogli(dove, NEGOZI_DTF[n['id']], voci, dtf.Libreria(args.cartella / dtf.CARTELLA_LIBRERIA),
+                                          anteprime=dove.is_relative_to(cartella))
+                except Exception:   # niente fogli a metà: si rifanno tutti
+                    for p in set(dove.iterdir()) - prima:
+                        if p.name.startswith(NEGOZI_DTF[n['id']]):
+                            p.unlink(missing_ok=True)
+                    raise
+            riparo = cartella / f"{NEGOZI_DTF[n['id']]} - DTF"
+            try:
+                creati, a_mano, _ = fogli(sotto)
+            except Exception as e:   # es. il NAS che non lascia scrivere: subito nella cartella del giorno
+                reg.scrivi(f"{n['nome']}: fogli DTF non riusciti, riprovo nella cartella del giorno ({type(e).__name__}: {str(e)[:100]})")
+                try:
+                    creati, a_mano, _ = fogli(riparo)
+                except Exception:
+                    args.recuperi.append((f"{n['nome']}: fogli DTF", lambda fogli=fogli, riparo=riparo: (
+                        [p for p, _ in fogli(riparo)[0]], None)))
+                    raise
+                avvisi_stampa[n['id']].append(f'fogli DTF NON in "1. Stampare": sono nella cartella del giorno, "{riparo.name}"')
             dtf_creati[n['id']] = creati
             dtf_a_mano[n['id']] = a_mano
-            falliti_stampa |= {(n['id'], o) for o in falliti}
         except Exception as e:
             falliti_stampa |= {(n['id'], v[0]) for v in voci}
-            errori.append(f"{n['nome']}: fogli DTF non riusciti ({type(e).__name__}: {str(e)[:100]})")
+            errori.append(f"{n['nome']}: fogli DTF non riusciti, si riprova da solo ({type(e).__name__}: {str(e)[:100]})")
             errori_negozio[n['id']] = errori[-1]
             problemi[n['id']].append(errori[-1])
 
@@ -1657,7 +1788,7 @@ def giro(args, applica, reg):
     for n in negozi:
         i = n['id']
         ordini = ordini_di.get(i)
-        fare = [(x, True) for x in problemi[i] + avvisi_stampa[i] + dtf_a_mano[i] + senza_file[i] + rimandati[i]]
+        fare = [(x, True) for x in problemi[i] + avvisi_stampa[i] + dtf_a_mano[i] + senza_file[i]]
         for num in esclusi[i]:
             testi = '; '.join(t for t in richieste.get((i, num), []) if t)
             fare.append((f"{num}: file non generato, c'è una richiesta di modifica" + (f" ({testi})" if testi else ''), True))
@@ -1687,10 +1818,10 @@ def giro(args, applica, reg):
         trovati = []
         for x in senza_file[i] + dtf_a_mano[i] + avvisi_stampa[i]:
             if x.startswith((f'{nome},', f'{nome}:')):
-                x = x[len(nome) + 1:].strip().split('. Personalizzazione: ')[0].split(', mettere il file in ')[0]
+                x = x[len(nome) + 1:].strip().split('. Personalizzazione: ')[0].split(', mettere il file in ')[0].split(' [errore ')[0]
                 trovati.append(x if ': controllare la grafica ' in x else f'FILE MANCANTE: {x}')
         if (i, nome) in falliti_stampa:
-            trovati.append("FILE DI STAMPA NON RIUSCITO: l'ordine ripassa domani")
+            trovati.append("FILE DI STAMPA NON ANCORA RIUSCITO: esce più tardi, stamattina stessa")
         return righe + trovati
 
     def gruppo_di(i, o):
@@ -1744,14 +1875,11 @@ def giro(args, applica, reg):
             pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini.pdf",
                                      [(n, shop, o) for o in sorted(resto.values(), key=lambda o: o['createdAt'])])
 
-    # 6. Tag: solo per i DDT salvati e con i file di stampa a posto. Chi resta fuori ripassa domani
+    # 6. Tag: per tutti i DDT salvati. Un file non riuscito non rimanda l'ordine a domani: si riprova dopo il giro
     taggati, saltati = 0, []
     fatti = {}
     for n, s, _, permessi, ordini in per_negozio:
         for o in ordini:
-            if (n['id'], o['name']) in falliti_stampa:
-                saltati.append(f"{n['nome']} {o['name']}: file di stampa non riuscito")
-                continue
             if not applica:
                 saltati.append(f"{n['nome']} {o['name']}: {'rigenerato' if fascia else 'prova'}, tag non messo")
                 continue
@@ -1768,7 +1896,7 @@ def giro(args, applica, reg):
                 errori.append(f"{n['nome']} {o['name']}: tag non messo ({str(e)[:80]})")
                 errori_negozio[n['id']] = errori[-1]
 
-    # 6b. Scorte: si tolgono dal foglio solo i calzini degli ordini col tag messo; chi ripassa domani li riprende allora
+    # 6b. Scorte: si tolgono dal foglio solo i calzini degli ordini col tag messo
     if prese:
         reg.scrivi('Dalla scorta: ' + '; '.join(f"{o} {h} {t} x{k}" for o, v in prese.items() for h, t, k in v))
     da_scalare = [{'ordine': o, 'h': h, 't': t, 'n': k} for o, v in prese.items() if o in fatti.get(NEGOZIO_SCORTE, []) for h, t, k in v]
@@ -1812,7 +1940,7 @@ def giro(args, applica, reg):
                + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_stampa.items()))
                + ''.join(f" ({nomi[i]} {SPECIALI}: {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_speciali.items())))
     conta = lambda d: sum(len(v) for v in d.values())
-    reg.scrivi(f"Non pagati (solo DDT): {conta(non_pagati)}, rimandati a domani: {conta(rimandati)}")
+    reg.scrivi(f"Non pagati (solo DDT): {conta(non_pagati)}")
     reg.scrivi(f"Da modificare: {len(richieste)}, righe senza file: {conta(senza_file)}")
     reg.scrivi(f"Tag messi: {taggati}, non messi: {len(saltati)}, tempo: {time.time() - inizio:.0f} s")
     for x in errori + [x for v in avvisi_stampa.values() for x in v] + avvisi_mail + bloccati:

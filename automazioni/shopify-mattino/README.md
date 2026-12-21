@@ -2,7 +2,7 @@
 
 Ogni mattina crea la cartella del giorno, i PDF dei DDT e un PDF dei file di stampa per ogni negozio con Customily (Ciucciami, Box Factory Lab, Bienjugado; file 23x43), chiamato "Negozio - primo-ultimo ordine.pdf" (es. "Ciucciami - 6373-6425.pdf"), poi mette il tag sugli ordini salvati.
 
-DDT divisi (dal 2026-12-11): accanto a ogni PDF di stampa c'è il suo DDT con gli stessi ordini nello stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con un problema (non pagati, file mancanti, da modificare) stanno al loro posto tra gli altri, col problema scritto in cima al DDT (dal 2026-12-21; prima erano in "DDT ordini con problemi.pdf"). Gli altri ordini senza file di stampa (solo DTF, Ronin Tape, Asteroidi...) sono in "<negozio> - DDT altri ordini.pdf".
+DDT divisi (dal 2026-12-11): accanto a ogni PDF di stampa c'è il suo DDT con gli stessi ordini nello stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con un problema (non pagati, file mancanti, da modificare) stanno al loro posto tra gli altri, col problema scritto in cima al DDT (dal 2026-12-21; prima erano in "DDT ordini con problemi.pdf"). Un ordine non passa MAI al giorno dopo: il giro aspetta i file di Customily in ritardo, riprova, usa la libreria dei calzini; quello che manca ancora si riprova da solo ogni 5 minuti la mattina stessa (registro `mattino-recupero`) ed esce in "<negozio> - Calzini recuperati.pdf". Il DDT di un non pagato esce una volta sola; quando viene pagato l'ordine esce come gli altri. Gli altri ordini senza file di stampa (solo DTF, Ronin Tape, Asteroidi...) sono in "<negozio> - DDT altri ordini.pdf".
 
 ```
 python3 -m venv .venv
@@ -16,7 +16,7 @@ Per Box Factory Lab crea i fogli TIF (CMYK + SPOT, al massimo 57x100 cm) con le 
 
 Regole:
 - Entrano gli ordini non evasi, non annullati e senza i tag `stampato` e `auto-stampato`.
-- Gli ordini non pagati hanno solo il DDT, con la fascia rossa "ORDINE NON PAGATO": niente file di stampa, fogli DTF né tag, così ripassano ogni mattina finché non vengono pagati.
+- Gli ordini non pagati hanno solo il DDT, con la fascia rossa "ORDINE NON PAGATO": niente file di stampa, fogli DTF né tag. Il DDT esce una volta sola, al primo giro dopo l'ordine; quando vengono pagati escono come gli altri, coi file.
 - Il tag `auto-stampato` si mette solo dopo aver riaperto e controllato i PDF.
 - Sul DDT si nascondono solo i campi di servizio (`CAMPI_NASCOSTI`); nome, posizione e loghi restano visibili.
 - Gli ordini da modificare hanno il DDT con la fascia rossa e restano fuori dal PDF di stampa.
