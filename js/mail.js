@@ -1172,8 +1172,12 @@ async function loadThreadOrders(k, f) {
 }
 
 // Per ogni ordine: DDT e, se è partito, i tracking cliccabili (pagina del corriere)
+// Merce sbagliata, difettosa o da cambiare e pacco già partito: anche «Exchange» (js/rinvio.js).
+// Se il cliente non cita il numero, vale l'ordine della riga dell'elenco
 function renderMailDdt() {
-  return MailBox.ordiniCitati.map(o => {
+  const rinvio = rinvioServe(MailBox.aperto, MailBox.conversazione);
+  const ordini = MailBox.ordiniCitati.length || !rinvio || !MailBox.aperto?.ordine ? MailBox.ordiniCitati : [MailBox.aperto.ordine];
+  return ordini.map(o => {
     const tracking = (o.tracking || []).filter(t => t.numero || t.url).map(t => {
       const url = t.url || (/gls/i.test(t.corriere || '') && t.numero ? glsUrl(t.numero) : '');
       const testo = `${Icons.truck(13)} <span class="td-mono">${escapeHtml(t.numero || 'Tracking')}</span>`;
@@ -1183,7 +1187,7 @@ function renderMailDdt() {
     }).join('');
     const numero = mailLinkOrdine(o);
     return `<span class="mail-ddt-gruppo">
-      ${numero}<button type="button" class="btn btn-primary btn-sm mail-ddt" onclick="apriDdt('${o.id}')" title="Apri il DDT dell'ordine ${escapeHtml(o.numero)}">DDT</button>${tracking}
+      ${numero}<button type="button" class="btn btn-primary btn-sm mail-ddt" onclick="apriDdt('${o.id}')" title="Apri il DDT dell'ordine ${escapeHtml(o.numero)}">DDT</button>${rinvio && (o.tracking || []).length ? `<button type="button" class="btn btn-primary btn-sm mail-ddt" onclick="apriRinvio('${o.id}')" title="Anteprima dell'ordine ${escapeHtml(o.numero)} con segnato l'articolo da rinviare">Exchange</button>` : ''}${tracking}
     </span>`;
   }).join('');
 }
