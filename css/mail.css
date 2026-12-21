@@ -330,6 +330,7 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 .mail-form { gap: 14px; overflow-y: auto; max-height: calc(100vh - 140px); }
 .mail-form-hint { font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; }
 .mail-form-opt { font-weight: 450; color: var(--text-muted); font-size: 0.74rem; margin-left: 4px; }
+.mc-a-largo { grid-column: 1 / -1; }   /* mail a GLS: due indirizzi, si leggono interi */
 .mail-form-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
 .mail-form-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .mail-form-actions .btn { gap: 6px; }
