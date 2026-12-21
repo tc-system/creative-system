@@ -5,7 +5,7 @@ Senza --applica è una prova: crea i PDF ma non scrive nulla su Shopify.
 Il tag si mette solo dopo aver riaperto e controllato i PDF salvati.
 
 Uso:  python mattino.py --cartella "/Users/Shared/Creative System" [--applica] [--env percorso/.env]
-Esce con codice 1 se qualcosa non è andato: il riepilogo in cima a "DDT ordini con problemi.pdf" dice cosa.
+Esce con codice 1 se qualcosa non è andato: il registro dice cosa, e ogni DDT ha il suo problema scritto in cima.
 """
 import argparse
 import datetime as dt
@@ -640,27 +640,37 @@ def disegna_riga(c, x, y, pezzi, sfondo):
     c.setFont('Noto', CORPO)
 
 
-def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, ordinati=False, prefisso='', exchange=False):
+def righe_problemi(problemi, largo, massimo=4):
+    """Problemi dell'ordine per la fascia in cima al DDT: ognuno ha almeno una riga, le altre vanno ai primi."""
+    spezzati = [simpleSplit(' '.join(p.split()), 'NotoB', 8, largo) for p in problemi]
+    righe, restano = [], massimo
+    for k, pezzi in enumerate(spezzati[:massimo]):
+        quante = max(1, restano - (min(len(spezzati), massimo) - k - 1))
+        presi = pezzi[:quante]
+        if len(pezzi) > quante:
+            presi[-1] = presi[-1][:max(0, len(presi[-1]) - 3)].rstrip() + '…'
+        righe += presi
+        restano -= len(presi)
+    return righe
+
+
+def disegna_ddt(c, o, shop, problemi, cache, articoli=False, ordinati=False, prefisso='', exchange=False):
     """Stessa impaginazione del documento di trasporto di Shopify."""
     W, H = A4
     SX, DX = 84, 519
     CENTRO = 302
 
     def fascia():
-        if not richieste and not non_pagato:
+        righe = righe_problemi(problemi, DX - SX - 16)
+        if not righe:
             return
-        righe = []
-        if non_pagato:
-            righe.append(f'ORDINE NON PAGATO ({stato_pagamento(o)}): NON SPEDIRE')
-        if richieste:
-            righe += simpleSplit('DA MODIFICARE: ' + ' / '.join(richieste), 'NotoB', 8.5, DX - SX - 16)[:3 - len(righe)]
-        alto = 10 + 11 * len(righe)
+        alto = 8 + 10 * len(righe)
         c.setFillColorRGB(0.8, 0.1, 0.1)
-        c.rect(SX, H - 16 - alto, DX - SX, alto, stroke=0, fill=1)
+        c.rect(SX, H - 14 - alto, DX - SX, alto, stroke=0, fill=1)
         c.setFillColorRGB(1, 1, 1)
-        c.setFont('NotoB', 8.5)
+        c.setFont('NotoB', 8)
         for i, r in enumerate(righe):
-            c.drawString(SX + 8, H - 16 - 14 - i * 11, r)
+            c.drawString(SX + 8, H - 14 - 12 - i * 10, r)
         c.setFillColorRGB(0, 0, 0)
 
     def testata():
@@ -804,70 +814,6 @@ def disegna_ddt(c, o, shop, richieste, cache, non_pagato=False, articoli=False, 
         if r:
             c.drawCentredString(CENTRO, y, r)
             y -= 14
-    c.showPage()
-
-
-def disegna_riepilogo(c, oggi, generale, blocchi):
-    """Prima pagina: le cose da fare divise per negozio, ognuna con la sua casella da spuntare."""
-    W, H = A4
-    X, LARGO = 70, W - 140
-    ROSSO, GRIGIO = (0.8, 0.1, 0.1), (0.45, 0.45, 0.45)
-    y = [H - 70]
-
-    def spazio(serve):
-        if y[0] - serve < 60:
-            c.showPage()
-            y[0] = H - 70
-
-    def righe(testo, font, corpo, rientro):
-        return simpleSplit(testo, font, corpo, LARGO - rientro) or ['']
-
-    def scrivi(testo, font='Noto', corpo=9.5, passo=13, rientro=0, colore=(0, 0, 0)):
-        for r in righe(testo, font, corpo, rientro):
-            spazio(passo)
-            c.setFont(font, corpo)
-            c.setFillColorRGB(*colore)
-            c.drawString(X + rientro, y[0], r)
-            y[0] -= passo
-        c.setFillColorRGB(0, 0, 0)
-
-    def casella(testo, urgente):
-        r = righe(testo, 'Noto', 10, 20)
-        spazio(13 * len(r) + 6)
-        c.setStrokeColorRGB(0, 0, 0)
-        c.setLineWidth(0.9)
-        c.rect(X + 1, y[0] - 2, 10, 10)
-        scrivi(testo, corpo=10, rientro=20, colore=ROSSO if urgente else (0, 0, 0))
-        y[0] -= 6
-
-    def intestazione(nome, quanti):
-        spazio(70)   # Il nome del negozio non resta da solo in fondo alla pagina
-        y[0] -= 16
-        c.setFont('NotoB', 13)
-        c.drawString(X, y[0], nome)
-        if quanti:
-            c.setFont('Noto', 10)
-            c.setFillColorRGB(*GRIGIO)
-            c.drawRightString(X + LARGO, y[0], quanti)
-            c.setFillColorRGB(0, 0, 0)
-        c.setLineWidth(0.6)
-        c.line(X, y[0] - 6, X + LARGO, y[0] - 6)
-        y[0] -= 24
-
-    scrivi(f'File non generati del {data_lunga(oggi)}', 'NotoB', 17.5, 22)
-    if generale:
-        intestazione('Generale', '')
-        for testo, urgente in generale:
-            casella(testo, urgente)
-    for nome, quanti, fare, info in blocchi:
-        intestazione(nome, quanti)
-        if not fare:
-            scrivi('Tutti i file generati', colore=GRIGIO, passo=16)
-        for testo, urgente in fare:
-            casella(testo, urgente)
-        for titolo, voci in info:
-            if voci:
-                scrivi(f"{titolo}: {', '.join(voci)}", corpo=9, passo=12, colore=GRIGIO)
     c.showPage()
 
 
@@ -1387,7 +1333,7 @@ def main():
     ap.add_argument('--gruppi', action='append', help="con --rigenera: rifà SOLO i DDT, accanto a questi PDF di stampa già fatti "
                     "(es. \"Ciucciami - 7909-7921.pdf\"; si ripete). I file di stampa e i fogli DTF non si toccano")
     ap.add_argument('--problemi', action='append', default=[], help="con --gruppi: ordini rimasti fuori dai file al giro "
-                    "(es. CIC-7944, richiesta di modifica nel frattempo chiusa): vanno nel DDT ordini con problemi")
+                    "(es. CIC-7944, richiesta di modifica nel frattempo chiusa): sul DDT hanno il problema scritto in cima")
     ap.add_argument('--anche', action='append', default=[], help="con --rigenera: anche questi ordini (nome), fuori dalla fascia")
     ap.add_argument('--dopo-mac', action='store_true', help="server: aspetta il giro del Mac in sede e ne sistema i file (DDT divisi, "
                     "numeri sui calzini); se il Mac non parte entro le 5:15 fa il giro al suo posto")
@@ -1705,9 +1651,7 @@ def giro(args, applica, reg):
             errori_negozio[n['id']] = errori[-1]
             problemi[n['id']].append(errori[-1])
 
-    # 5. PDF dei DDT, con il riepilogo in prima pagina: SOLO i file non generati, ognuno col perché accanto.
-    # Niente "stampare...", note o altro: quelle stanno sui DDT e nel registro
-    generale = []
+    # 5. PDF dei DDT. I file non generati, ognuno col perché accanto, vanno nel registro
     ordini_di = {n['id']: ordini for n, _, _, _, ordini in per_negozio}
     blocchi = []
     for n in negozi:
@@ -1724,36 +1668,48 @@ def giro(args, applica, reg):
         blocchi.append((n['nome'], quanti, fare, []))
 
     # DDT divisi (richiesta utente 2026-12-10): accanto a ogni PDF di stampa il suo DDT, con gli stessi ordini nello
-    # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Gli ordini con qualcosa da guardare (Calzini - Custom, non pagati,
-    # file mancanti, da modificare) stanno tutti in un unico "DDT ordini con problemi.pdf", col riepilogo in prima pagina.
+    # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Niente più "DDT ordini con problemi" (2026-12-21): gli ordini con un
+    # problema stanno al loro posto tra gli altri, col problema scritto in cima al DDT.
     # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini.pdf"
     # Ogni ordine con prodotti Flash Sale o calzini dalla scorta sta a parte in "Ciucciami - Flash Sale e scorte DDT.pdf",
     # accanto a "Ciucciami - Flash Sale e scorte.pdf" coi suoi calzini da stampare (2026-12-19; prima «DDT Flash Sale» coi misti nelle Keywords)
     cache = {}
-    def file_mancanti(i, o):
-        inizio = (f"{o['name']},", f"{o['name']}:")
-        return ((i, o['name']) in falliti_stampa or o['name'] in esclusi[i]
-                or any(x.startswith(inizio) for x in senza_file[i])
-                or any(x.startswith(inizio) and ': controllare la grafica ' not in x for x in dtf_a_mano[i]))
-
-    def precedenza(i, o):
-        if any(' '.join(l['title'].lower().split()) == 'calzini - custom' for l in righe_ddt(o)):
-            return 0
+    def problemi_ddt(i, o):
+        """Le righe della fascia in cima al DDT; vuoto se l'ordine è a posto."""
+        nome, righe = o['name'], []
         if o in non_pagati[i]:
-            return 1
-        return 2 if file_mancanti(i, o) else 3
+            righe.append(f'ORDINE NON PAGATO ({stato_pagamento(o)}): NON SPEDIRE')
+        testi = [t for t in richieste.get((i, nome), []) if t]
+        if nome in esclusi[i] or (i, nome) in da_fermare:
+            righe.append('DA MODIFICARE, file di stampa non generato: ' + (' / '.join(testi) or "c'è una richiesta di modifica"))
+        elif (i, nome) in richieste:
+            righe.append('DA MODIFICARE: ' + ' / '.join(testi))
+        trovati = []
+        for x in senza_file[i] + dtf_a_mano[i] + avvisi_stampa[i]:
+            if x.startswith((f'{nome},', f'{nome}:')):
+                x = x[len(nome) + 1:].strip().split('. Personalizzazione: ')[0].split(', mettere il file in ')[0]
+                trovati.append(x if ': controllare la grafica ' in x else f'FILE MANCANTE: {x}')
+        if (i, nome) in falliti_stampa:
+            trovati.append("FILE DI STAMPA NON RIUSCITO: l'ordine ripassa domani")
+        return righe + trovati
 
-    def scrivi_ddt(nome, voci, riepilogo=False, parole=None):
+    def gruppo_di(i, o):
+        """Il PDF di stampa accanto a cui va il DDT di un ordine rimasto senza pagine: quello col suo numero.
+        None (DDT altri ordini) se non ha calzini o è più vecchio di tutti, es. un non pagato di giorni fa."""
+        if not any(not libreria_calzini.e_flash_sale(l) and (url_file_stampa(l) or libreria_calzini.e_calzino(i, l) or serve_file(i, l['title']))
+                   and not (i in NEGOZI_DTF and capo_dtf(l)) for l in righe_ddt(o)):
+            return None
+        prima = [k for k, (_, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, []))
+                 if nomi_gruppo and min(map(numero_ordine, nomi_gruppo)) <= numero_ordine(o['name'])]
+        return prima[-1] if prima else None
+
+    def scrivi_ddt(nome, voci):
         """voci = [(negozio, shop, ordine)]. Torna le pagine scritte."""
         finale = nome_libero(cartella, nome)
         tmp = finale.with_suffix('.part')
         c = canvas.Canvas(str(tmp), pagesize=A4)
-        if parole:
-            c.setKeywords(parole)
-        if riepilogo:
-            disegna_riepilogo(c, oggi, generale, blocchi)
         for n, shop, o in voci:
-            disegna_ddt(c, o, shop, richieste.get((n['id'], o['name']), []), cache, o in non_pagati[n['id']], n['id'] in NEGOZI_DDT_ARTICOLI,
+            disegna_ddt(c, o, shop, problemi_ddt(n['id'], o), cache, n['id'] in NEGOZI_DDT_ARTICOLI,
                         n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''), (n['id'], o['name']) in exchange)
         pagine = c.getPageNumber() - 1
         c.save()
@@ -1763,28 +1719,30 @@ def giro(args, applica, reg):
 
     file_ddt = []
     pagine_ddt = 0
-    con_problemi = []
-    for k, (n, _, shop, _, ordini) in enumerate(per_negozio):
+    for n, _, shop, _, ordini in per_negozio:
         i = n['id']
-        tutti = ordini + non_pagati[i]
-        da_guardare = [o for o in tutti if precedenza(i, o) < 3]
-        con_problemi += [(precedenza(i, o), k, o['createdAt'], n, shop, o) for o in da_guardare]
-        resto = {o['name']: o for o in tutti if o not in da_guardare}
+        resto = {o['name']: o for o in ordini + non_pagati[i]}
         # Flash Sale e calzini dalla scorta (2026-12-19): tutti in un DDT, accanto al PDF dei loro calzini da stampare
         spec = sorted([o for o in resto.values() if ordine_speciale(o)], key=lambda o: o['createdAt'])
         if spec:
             for o in spec:
                 resto.pop(o['name'])
             pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - {SPECIALI} DDT.pdf", [(n, shop, o) for o in spec])
-        for finale, _, nomi_gruppo in pdf_stampa.get(i, []):
-            voci = [(n, shop, resto.pop(x)) for x in nomi_gruppo if x in resto]   # un ordine diviso in due PDF: DDT nel primo
+        con_pagine = {x for _, _, nomi_gruppo in pdf_stampa.get(i, []) for x in nomi_gruppo}
+        aggiunti = {}   # ordini col problema, senza pagine nel PDF di stampa: al loro posto tra gli altri
+        for o in resto.values():
+            if o['name'] not in con_pagine and problemi_ddt(i, o):
+                aggiunti.setdefault(gruppo_di(i, o), []).append(o['name'])
+        for k, (finale, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, [])):
+            nomi_ddt = list(nomi_gruppo) + aggiunti.get(k, [])
+            if aggiunti.get(k):
+                nomi_ddt.sort(key=lambda x: numero_ordine(x))
+            voci = [(n, shop, resto.pop(x)) for x in nomi_ddt if x in resto]   # un ordine diviso in due PDF: DDT nel primo
             if voci:
                 pagine_ddt += scrivi_ddt(f'{finale.stem} DDT.pdf', voci)
         if resto:
             pagine_ddt += scrivi_ddt(f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini.pdf",
                                      [(n, shop, o) for o in sorted(resto.values(), key=lambda o: o['createdAt'])])
-    # In cima i Calzini - Custom, poi i non pagati, poi quelli senza tutti i file; per negozio e in ordine di data
-    pagine_ddt += scrivi_ddt('DDT ordini con problemi.pdf', [x[3:] for x in sorted(con_problemi, key=lambda x: x[:3])], riepilogo=True)
 
     # 6. Tag: solo per i DDT salvati e con i file di stampa a posto. Chi resta fuori ripassa domani
     taggati, saltati = 0, []
@@ -1859,8 +1817,8 @@ def giro(args, applica, reg):
     reg.scrivi(f"Tag messi: {taggati}, non messi: {len(saltati)}, tempo: {time.time() - inizio:.0f} s")
     for x in errori + [x for v in avvisi_stampa.values() for x in v] + avvisi_mail + bloccati:
         reg.scrivi(f'ATTENZIONE: {x}')
-    # Lo stesso contenuto del riepilogo in prima pagina del PDF
-    for nome, quanti, fare, info in ([('Generale', '', generale, [])] if generale else []) + blocchi:
+    # I file non generati (le righe "[ ]" le legge anche il server: righe_riepilogo)
+    for nome, quanti, fare, info in blocchi:
         reg.scrivi(f"\n{nome}{f' ({quanti})' if quanti else ''}")
         for testo, _ in fare:
             reg.scrivi(f'[ ] {testo}')
