@@ -248,7 +248,7 @@ function renderCassaPage() {
             }).join('')}
           </tbody>
           <tfoot><tr>
-            <td colspan="${hasClients ? 5 : 4}" class="cell-main">Totale (${moves.length})</td>
+            <td colspan="${hasClients ? 3 : 2}" class="cell-main">Totale (${moves.length})</td><td class="hide-sm"></td><td class="hide-sm"></td>
             <td class="num">${euro(sum(moves))}</td><td></td>
           </tr></tfoot>
         </table>

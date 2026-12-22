@@ -213,8 +213,8 @@ html.tocco button, html.tocco a, html.tocco [role="button"], html.tocco label, h
 .oc-azioni .arch-btn { height: 44px; min-width: 44px; padding: 0 10px; }
 @media (max-width: 400px) { .oc-azioni .arch-btn span { display: none; } }
 
-/* Tablet in verticale: schede su due colonne */
-@media (min-width: 641px) and (max-width: 1024px) {
+/* Tablet: schede su due colonne in verticale, tre in orizzontale */
+@media (min-width: 641px) {
   .list-shell .order-rows:has(> .order-card) { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; align-items: start; }
   .order-rows:has(> .order-card) > :not(.order-card) { grid-column: 1 / -1; }
 }
@@ -437,4 +437,89 @@ html.tocco .com-negozio-btn.is-drag { touch-action: none; transform-origin: cent
   html .mail-riga .mail-riga-azione { justify-content: flex-end; align-self: center; }
   html .mail-riga .mail-riga-azione .btn { padding: 0 14px; }
   html .mail-riga:active { transform: scale(0.99); }
+}
+
+/* ───────────────────────────────────────────────
+   10. PRODOTTI: una scheda per prodotto (telefono una colonna, tablet due), si apre toccandola
+   ─────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  html .kl-card:not(.kl-empty) { background: none; padding: 0; box-shadow: none; overflow: visible; }
+  html .kl-tbl { border-collapse: separate; border-spacing: 0; margin-top: 0; }
+  html .kl-tbl thead { display: none; }
+  html .kl-tbl, html .kl-tbl tbody { display: block; }
+  html .kl-tbl tbody { display: grid; gap: 8px; }
+  html .kl-tbl tbody tr {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
+    padding: 12px 40px 12px 16px; border: 0; border-radius: 18px; cursor: pointer; filter: none;
+    background: var(--bg-card); box-shadow: 0 1px 2px rgba(20, 24, 40, 0.06), 0 8px 18px -12px rgba(20, 24, 40, 0.3);
+  }
+  html .kl-tbl tbody tr::after {   /* freccia: si apre toccando */
+    content: ''; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px; margin-top: -4px;
+    border-right: 2px solid var(--text-muted); border-top: 2px solid var(--text-muted); transform: rotate(45deg);
+  }
+  html .kl-tbl tbody tr:active { transform: scale(0.99); }
+  html .kl-tbl td, html .kl-tbl td:first-child, html .kl-tbl td:last-child {
+    display: block; padding: 0; border: 0; border-radius: 0; background: none !important; box-shadow: none; white-space: normal; font-size: 0.88rem;
+  }
+  html .kl-tbl td.full { grid-column: 1 / -1; width: auto; max-width: none; min-width: 0; }
+  html .kl-tbl .kl-name { white-space: normal; font-size: 0.98rem; }
+  html .kl-tbl td { text-align: left !important; }
+  html .kl-tbl td[data-l]:not([data-l=""])::before { content: attr(data-l) ' '; color: var(--muted, var(--text-muted)); font-size: 12px; }
+  html .kl-tbl td:last-child:has(.btn-x) { display: none; }   /* la scheda intera apre il prodotto */
+  .kl-toolbar { flex-wrap: wrap; }
+}
+@media (min-width: 701px) and (max-width: 1024px) {
+  html .kl-tbl tbody { grid-template-columns: 1fr 1fr; }
+}
+
+/* ───────────────────────────────────────────────
+   11. TABELLE SUL TABLET: le colonne secondarie (già tolte sul telefono) si tolgono anche qui,
+   così la tabella sta nello schermo; quelle ancora troppo larghe si scorrono col dito
+   ─────────────────────────────────────────────── */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .data-table.cards-sm .hide-sm { display: none; }
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+}
+
+/* Tabelle di numeri (Centro di controllo: spedizioni, margini, costi…): sul telefono e sul tablet
+   si scorrono di lato col dito con la prima colonna ferma, come nei fogli di calcolo */
+@media (max-width: 1024px) {
+  html .cv-scroll, html .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  html .cv-scroll > table { min-width: 100%; }
+  html .cv-scroll > table :is(th, td):first-child {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--bg-card, #fff);
+    box-shadow: 8px 0 10px -8px rgba(20, 24, 40, 0.18);
+  }
+  html .cv-scroll > table thead th:first-child { z-index: 3; }
+  html .cv-scroll > table :is(th, td) { white-space: nowrap; }
+  html .cv-scroll > table :is(th, td):first-child { white-space: normal; min-width: 110px; max-width: 150px; }
+}
+
+/* ───────────────────────────────────────────────
+   12. BRAND → INSTAGRAM / FACEBOOK: sul telefono come WhatsApp. Prima la lista,
+   toccando una persona la conversazione a tutto schermo con la freccia per tornare
+   ─────────────────────────────────────────────── */
+.soc-indietro { display: none; }
+.soc-thread-head { flex-direction: row !important; align-items: center; gap: 8px; }
+.soc-thread-chi { display: flex; flex-direction: column; min-width: 0; }
+.soc-thread-chi small { color: var(--text-secondary); font-size: 12px; }
+@media (max-width: 640px) {
+  html .soc-box {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100dvh - 300px - env(safe-area-inset-bottom)); min-height: 420px;
+  }
+  html .soc-box .soc-list { border-right: 0; }
+  html .soc-box:not(.has-sel) .soc-thread { display: none; }
+  html .soc-box.has-sel .soc-list { display: none; }
+  .soc-indietro { display: inline-flex; flex: none; width: 40px; height: 40px; margin-left: -8px; }
+  .soc-row { min-height: 64px; padding: 12px 14px; }
+  .soc-msg { max-width: 85%; }
+  .soc-reply textarea { min-height: 48px; }
+  .soc-reply .ctrl-btn { min-height: 48px; padding: 0 18px; }
+}
+
+/* Etichette lunghe nelle schede (es. «Manca il numero civico…» negli ordini Shopify): vanno a capo */
+@media (max-width: 1024px) {
+  html .td-tag, html .ctrl-prob { white-space: normal; max-width: 100%; height: auto; text-align: left; flex-shrink: 1; }
 }

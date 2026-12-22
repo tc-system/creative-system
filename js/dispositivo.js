@@ -5,6 +5,7 @@
 //   telefono  ≤ 640px                → barra in basso, schede a una colonna
 //   tablet    641–1180px             → in verticale (≤ 860) barra in basso, in orizzontale navbar a icone
 //   computer  > 1180px               → tutto come prima
+// Ordini e righe a schede (compatto): fino a 1024px, e sui tablet touch fino a 1366px
 // Sul <html> mette le classi dev-telefono / dev-tablet / dev-computer e tocco (schermo touch),
 // così il CSS (css/mobile.css) e il codice sanno sempre dove sono. Girando il tablet o
 // allargando la finestra la pagina si ridisegna da sola.
@@ -12,8 +13,8 @@
 const Disp = {
   Q_TELEFONO: '(max-width: 640px)',
   Q_TABLET:   '(min-width: 641px) and (max-width: 1180px)',
-  // Ordini a schede invece che a tabella: telefono e tablet in verticale
-  Q_COMPATTO: '(max-width: 1024px)',
+  // Ordini a schede invece che a tabella: schermi fino a 1024px e tablet touch fino a 1366px (iPad Pro in orizzontale)
+  Q_COMPATTO: '(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)',
   Q_TOCCO:    '(pointer: coarse)',
 
   _mq(q) { return !!window.matchMedia?.(q).matches; },
