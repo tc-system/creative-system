@@ -5193,7 +5193,7 @@ async function openCalEventDialog(eventId, dateStr) {
 
         <div id="cal-users-group" class="form-group" style="display:${isChiusura?'none':'block'}">
           <label class="form-label">${isFerie ? 'Chi è in ferie' : 'Coinvolti'}</label>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <div class="cal-utenti" style="display:flex;flex-wrap:wrap;gap:10px;">
             ${users.map(u => {
               const sel = (ev?.user_ids || []).includes(u.nickname);
               return `<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:0.85rem;">

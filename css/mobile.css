@@ -571,3 +571,14 @@ html.tocco [draggable="true"] { -webkit-user-drag: none; -webkit-touch-callout: 
   html .fm-file .fm-azioni .btn { min-height: 44px; }
   html .fm-file input[type="checkbox"] { width: 26px; height: 26px; }
 }
+
+/* 15. Planner: persone coinvolte come pillole da toccare */
+html:is(.tocco,.dev-telefono) .cal-utenti { gap: 8px !important; }
+html:is(.tocco,.dev-telefono) .cal-utenti > label {
+  min-height: 40px; padding: 0 14px 0 10px; border-radius: 999px;
+  background: var(--bg-secondary, rgba(0,0,0,.05)); font-size: .9rem !important;
+}
+html:is(.tocco,.dev-telefono) .cal-utenti > label:has(input:checked) {
+  background: color-mix(in srgb, var(--brand-gold, #f5b700) 22%, transparent); font-weight: 700;
+}
+html:is(.tocco,.dev-telefono) .cal-utenti input[type="checkbox"] { width: 20px; height: 20px; }
