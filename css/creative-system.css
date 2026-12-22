@@ -1060,6 +1060,11 @@ html.dark .pay-data { color: #4ADE80; }
 .list-shell .order-row-item { padding-left: 12px; padding-right: 12px; }
 .list-shell .orc-hdr, .list-shell .orc-hdr .sort-hdr { letter-spacing: 0.04em !important; }
 .list-shell .orc-pills .stage-pill { padding-left: 10px; padding-right: 10px; }
+/* Colonne INTERNA/ESTERNA strette (finestra non a tutto schermo): un nome lungo come ARTI GRAFICHE
+   va a capo dentro la sua colonna invece di coprire Evasione */
+.list-shell .order-row-item .orc-pills { min-width: 0; }
+.list-shell .order-row-item .orc-pills .stage-cell { min-width: 0; max-width: 100%; }
+.list-shell .order-row-item .orc-pills .stage-pill { white-space: normal; max-width: 100%; line-height: 1.15; text-align: center; }
 .evas-trk { width: 150px; }
 
 /* Colonna ORDINE: maglietta delle bozze (colorata se ci sono, grigia e ferma se no) */
@@ -1111,6 +1116,8 @@ html.dark .file-quick-btn.bozze-btn { color: #8DB6F0; }
 .app-toolbar:has(.ordini-tb) .toolbar-title { flex: 0 0 auto; }
 .ordini-tb { flex-wrap: nowrap; }
 @media (max-width: 1250px) { .app-toolbar:has(.ordini-tb) .toolbar-clock { display: none; } }
+/* …e quando la barra laterale aperta lascia poco spazio (classe messa da js/dispositivo.js) */
+html.spazio-stretto:not(.compatto) .app-toolbar:has(.ordini-tb) .toolbar-clock { display: none; }
 @media (max-width: 700px) { .ordini-tb { flex-wrap: wrap; } }
 .ordini-tb-cerca input:focus, .ordini-tb-cerca input:focus-visible { outline: none !important; box-shadow: none !important; border: none !important; background: none !important; }
 
