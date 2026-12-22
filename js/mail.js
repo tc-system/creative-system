@@ -1479,6 +1479,62 @@ function mostraDestinatari() {
 }
 
 // ── Bozze preparate per la persona collegata (mail_bozze): si controllano e si inviano da "Nuova mail" ──
+// Suggerimenti del campo A: indirizzi già usati (ricevute e inviate), si completa l'ultimo dopo la virgola
+const MailRubrica = { lista: [], scelto: -1, _timer: null, _q: '' };
+function suggerisciDestinatari(v) {
+  const q = (v || '').split(',').pop().trim();
+  MailRubrica._q = q;
+  clearTimeout(MailRubrica._timer);
+  if (q.length < 2) { chiudiDestinatari(); return; }
+  MailRubrica._timer = setTimeout(async () => {
+    try {
+      const r = await MailBox._rpc('tc_mail_rubrica', { p_cerca: q });
+      if (q !== MailRubrica._q) return;
+      const gia = (document.getElementById('mc-a')?.value || '').toLowerCase().split(',').map(x => x.trim());
+      MailRubrica.lista = (r.indirizzi || []).filter(x => !gia.slice(0, -1).includes(x.email));
+      MailRubrica.scelto = MailRubrica.lista.length ? 0 : -1;
+      renderDestinatari();
+    } catch (e) { console.error('Rubrica', e); }
+  }, 200);
+}
+function renderDestinatari() {
+  const box = document.getElementById('mc-a-sugg'), inp = document.getElementById('mc-a');
+  if (!box) return;
+  const l = MailRubrica.lista;
+  box.hidden = !l.length;
+  inp?.setAttribute('aria-expanded', String(!!l.length));
+  box.innerHTML = l.map((x, i) => `<button type="button" role="option" aria-selected="${i === MailRubrica.scelto}" class="mail-sugg-row ${i === MailRubrica.scelto ? 'is-on' : ''}"
+      onmousedown="event.preventDefault();sceltaDestinatario(${i})">
+      <strong>${escapeHtml(x.nome || x.email)}</strong>${x.nome ? `<span>${escapeHtml(x.email)}</span>` : ''}</button>`).join('');
+}
+function chiudiDestinatari() {
+  MailRubrica.lista = []; MailRubrica.scelto = -1;
+  renderDestinatari();
+}
+function tastiDestinatari(e) {
+  const l = MailRubrica.lista;
+  if (!l.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    MailRubrica.scelto = (MailRubrica.scelto + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length;
+    renderDestinatari();
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && MailRubrica.scelto >= 0) {
+    e.preventDefault();
+    sceltaDestinatario(MailRubrica.scelto);
+  } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); chiudiDestinatari(); }
+}
+function sceltaDestinatario(i) {
+  const x = MailRubrica.lista[i], inp = document.getElementById('mc-a');
+  if (!x || !inp) return;
+  const prima = inp.value.split(',').slice(0, -1).map(s => s.trim()).filter(Boolean);
+  inp.value = [...prima, x.email].join(', ');
+  mostraDestinatari();
+  const nome = document.getElementById('mc-a-nome');
+  if (nome && !nome.value.trim() && !prima.length && x.nome && !/@gls-italy\.com$/i.test(x.email)) nome.value = x.nome;
+  chiudiDestinatari();
+  inp.focus();
+}
+
 const MailBozze = {
   lista: [],
   async load() {
@@ -1634,8 +1690,10 @@ function openMailCompose(bozza = null) {
         </div>
         <div class="form-group">${mailModelliChips('useComposeTemplate')}</div>
         <div class="mail-form-row">
-          <div class="form-group"><label class="form-label" for="mc-a">A</label>
-            <input id="mc-a" type="email" multiple onchange="mostraDestinatari()" class="form-input" required placeholder="cliente@esempio.it" autocomplete="off"></div>
+          <div class="form-group mail-sugg-box"><label class="form-label" for="mc-a">A</label>
+            <input id="mc-a" type="email" multiple onchange="mostraDestinatari()" oninput="suggerisciDestinatari(this.value)" onkeydown="tastiDestinatari(event)" onblur="setTimeout(chiudiDestinatari, 150)"
+              class="form-input" required placeholder="cliente@esempio.it" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="mc-a-sugg" aria-expanded="false">
+            <div class="mail-sugg" id="mc-a-sugg" role="listbox" hidden></div></div>
           <div class="form-group"><label class="form-label" for="mc-a-nome">Nome <span class="mail-form-opt">facoltativo</span></label>
             <input id="mc-a-nome" type="text" class="form-input" maxlength="120" autocomplete="off"></div>
         </div>
