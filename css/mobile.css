@@ -559,3 +559,15 @@ html.tocco [draggable="true"] { -webkit-user-drag: none; -webkit-touch-callout: 
   .modal-overlay > .modal > .modal-footer > .btn { flex: 1 1 auto; min-height: 46px; justify-content: center; margin: 0 !important; }
   .modal-overlay > .modal > .modal-footer > .btn-primary { flex: 1 1 100%; order: 10; min-height: 50px; font-size: 1rem; }
 }
+
+/* ───────────────────────────────────────────────
+   14. STAMPE DEL GIORNO: riga del file sul telefono. Nome sopra; peso, Stampa e spunta sulla stessa riga
+   ─────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  html .fm-file { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
+  html .fm-file .fm-file-nome { grid-column: 1 / -1; grid-row: 1; font-weight: 700; }
+  html .fm-file .fm-file-peso { grid-column: 1; grid-row: 2; align-self: center; }
+  html .fm-file .fm-azioni { grid-column: 2; grid-row: 2; flex-direction: row; align-items: center; }
+  html .fm-file .fm-azioni .btn { min-height: 44px; }
+  html .fm-file input[type="checkbox"] { width: 26px; height: 26px; }
+}
