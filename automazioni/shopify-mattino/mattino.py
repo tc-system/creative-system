@@ -103,8 +103,6 @@ NEGOZI_DDT_ARTICOLI = {'bienjugado'}
 # Bienjugado e Box Factory Lab: articoli in ordine di tipo (t-shirt, short, felpe, pantaloni, resto, calzini)
 # e una casella da spuntare accanto alla quantità
 NEGOZI_DDT_ORDINATI = {'bienjugado', 'boxfactorylab'}
-# Prefisso del numero d'ordine nelle integrazioni Qapla' (una per negozio): il codice a barre del DDT è «BJ-6373»
-PREFISSI_QAPLA = {'bienjugado': 'BJ-', 'ciucciamilcalzino': 'CIC-', 'boxfactorylab': 'BFL-', 'asteroidi': 'AS-'}
 ORDINE_ARTICOLI = ORDINE.replace('product{handle}', 'product{handle tags productType}')
 NEGOZIO = '{shop{name contactEmail primaryDomain{host} billingAddress{address1 address2 zip city provinceCode country countryCodeV2}} currentAppInstallation{accessScopes{handle}}}'
 AGGIUNGI_TAG = 'mutation($id:ID!,$tags:[String!]!){tagsAdd(id:$id,tags:$tags){userErrors{message}}}'
@@ -665,7 +663,7 @@ def righe_problemi(problemi, largo, massimo=4):
     return righe
 
 
-def disegna_ddt(c, o, shop, problemi, cache, articoli=False, ordinati=False, prefisso='', exchange=False):
+def disegna_ddt(c, o, shop, problemi, cache, articoli=False, ordinati=False, exchange=False):
     """Stessa impaginazione del documento di trasporto di Shopify."""
     W, H = A4
     SX, DX = 84, 519
@@ -696,13 +694,9 @@ def disegna_ddt(c, o, shop, problemi, cache, articoli=False, ordinati=False, pre
             c.setFillColorRGB(0, 0, 0)
         c.setFont('Noto', CORPO)
         c.drawRightString(DX, H - 73, f"Ordine {o['name']}")
-        # Codice a barre col prefisso Qapla' del negozio e il numero senza "#": sparato in QUICK stampa l'etichetta
-        # Il nome Shopify può contenere già il prefisso (#BJ-1234): si toglie e si rimette una volta sola
-        numero = o['name'].lstrip('#').strip()
-        lettere = prefisso.rstrip('-')
-        if lettere:
-            numero = re.sub(rf'^(?:{re.escape(lettere)}[-\s]?)+', '', numero, flags=re.I).lstrip('-# ')
-        codice = prefisso + numero if numero else ''
+        # Codice a barre = il numero d'ordine così come lo dà Shopify (#BJ-1234 → «BJ-1234»), senza ricomporlo:
+        # sparato in QUICK di Qapla' stampa l'etichetta
+        codice = o['name'].lstrip('#').strip()
         if codice:
             barre = Code128(codice, barHeight=20, barWidth=1, humanReadable=False)
             barre.drawOn(c, DX - barre.width + barre.rquiet, H - 99)
@@ -1903,7 +1897,7 @@ def giro(args, applica, reg):
         c = canvas.Canvas(str(tmp), pagesize=A4)
         for n, shop, o in voci:
             disegna_ddt(c, o, shop, problemi_ddt(n['id'], o), cache, n['id'] in NEGOZI_DDT_ARTICOLI,
-                        n['id'] in NEGOZI_DDT_ORDINATI, PREFISSI_QAPLA.get(n['id'], ''), (n['id'], o['name']) in exchange)
+                        n['id'] in NEGOZI_DDT_ORDINATI, exchange=(n['id'], o['name']) in exchange)
         pagine = c.getPageNumber() - 1
         c.save()
         conferma_pdf(tmp, finale, pagine)
