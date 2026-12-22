@@ -729,7 +729,8 @@ function renderMailList() {
     const tel = f.telefono ? `<a class="mail-riga-tel" href="tel:${escapeHtml(f.telefono.replace(/[^\d+]/g, ''))}">${escapeHtml(f.telefono)}</a>` : '';
     const contesto = f.contesto || '';
     return `
-    <div class="mail-riga ${nonLetta ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}" data-k="${escapeHtml(k)}">
+    <div class="mail-riga ${nonLetta ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}" data-k="${escapeHtml(k)}"
+      onclick="if(window.Disp?.telefono() && !event.target.closest('a, button, input, select, label'))openMailThread(${i})">
       <span class="mail-riga-punto">${nonLetta ? '<i title="Da leggere" aria-label="Da leggere"></i>' : ''}</span>
       <span class="mail-riga-data"><time datetime="${f.ultima_at}">${mailFmtDataRiga(f.ultima_at)}</time></span>
       <span class="mail-riga-nome">

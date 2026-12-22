@@ -311,6 +311,19 @@ function comTrascinaInizio(ev) {
   const r = btn.getBoundingClientRect();
   // Punto in cui si è preso il bottone: resta sotto il puntatore per tutto il trascinamento
   Comun.trascina = { btn, x0: ev.clientX, y0: ev.clientY, presaX: ev.clientX - r.left, presaY: ev.clientY - r.top, mosso: false };
+  // Col dito: si scorre la pagina come sempre; per spostare il negozio si tiene premuto un attimo (come le app del telefono)
+  if (ev.pointerType === 'touch') {
+    const t = Comun.trascina;
+    t.attesa = true;
+    t.timer = setTimeout(() => {
+      if (Comun.trascina !== t) return;
+      t.attesa = false;
+      navigator.vibrate?.(12);
+      t.btn.classList.add('is-drag');
+    }, 380);
+    t.blocca = (e) => { if (!t.attesa) e.preventDefault(); };   // trascinando non scorre la pagina
+    btn.addEventListener('touchmove', t.blocca, { passive: false });
+  }
   try { btn.setPointerCapture(ev.pointerId); } catch { /* evento senza puntatore reale */ }
   btn.addEventListener('pointermove', comTrascinaMuovi);
   btn.addEventListener('pointerup', comTrascinaFine);
@@ -320,6 +333,8 @@ function comTrascinaInizio(ev) {
 function comTrascinaMuovi(ev) {
   const t = Comun.trascina;
   if (!t) return;
+  // Dito che si muove prima di aver tenuto premuto: è uno scorrimento, niente trascinamento
+  if (t.attesa) { if (Math.hypot(ev.clientX - t.x0, ev.clientY - t.y0) > 8) comTrascinaFine(); return; }
   if (!t.mosso && Math.hypot(ev.clientX - t.x0, ev.clientY - t.y0) < 6) return;
   if (!t.mosso) { t.mosso = true; t.btn.classList.add('is-drag'); document.body.classList.add('com-dragging'); }
   const bar = t.btn.parentElement;
@@ -349,6 +364,9 @@ function comTrascinaMuovi(ev) {
 function comTrascinaFine() {
   const t = Comun.trascina;
   if (!t) return;
+  clearTimeout(t.timer);
+  if (t.blocca) t.btn.removeEventListener('touchmove', t.blocca);
+  if (!t.mosso) t.btn.classList.remove('is-drag');
   t.btn.removeEventListener('pointermove', comTrascinaMuovi);
   t.btn.removeEventListener('pointerup', comTrascinaFine);
   t.btn.removeEventListener('pointercancel', comTrascinaFine);
