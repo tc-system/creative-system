@@ -628,6 +628,7 @@ function loadControlExtras() {
   if (Ctrl.view === 'uso') loadUsoMac();
   if (Ctrl.view === 'costi') loadControlCosti();
   if (Ctrl.view === 'costivivi') loadCostiVivi();
+  if (Ctrl.view === 'questionario') loadQuestionarioRisultati();
 }
 
 async function setControlDay(iso) {
@@ -654,7 +655,7 @@ function renderControlPage() {
   }
 
   // Competenze, Team e Uso dei Mac tolte dalla barra il 2026-12-14 (il codice e le automazioni restano)
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi'], ['questionario', 'Questionario']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
@@ -670,6 +671,7 @@ function renderControlPage() {
     : Ctrl.view === 'costi' ? renderControlCosti()
     : Ctrl.view === 'margini' ? renderMargini()
     : Ctrl.view === 'costivivi' ? renderCostiVivi()
+    : Ctrl.view === 'questionario' ? renderQuestionarioRisultati()
     : renderControlMyDay();
 
   root.innerHTML = `
@@ -4541,6 +4543,8 @@ async function inviaSocial(ev) {
 }
 
 function setSocialFiltro(f) { CtrlSocial.filtro = f; socialRidisegna(); }
+// Telefono: dalla conversazione si torna alla lista (sul computer stanno affiancate)
+function chiudiSocial() { CtrlSocial.sel = null; CtrlSocial.msgs = null; socialRidisegna(); }
 
 // fisso = { negozio, piattaforma }: solo quel negozio e quel canale (pagina Comunicazione), senza filtro
 function renderCommsSocial(fisso = null) {
@@ -4571,8 +4575,11 @@ function renderCommsSocial(fisso = null) {
   const scaduta = ultimoCliente && Date.now() - new Date(ultimoCliente.at).getTime() > 24 * 3600_000;
   const thread = !sel ? `<div class="soc-empty">Scegli una conversazione</div>` : `
     <div class="soc-thread-head">
-      <strong>${escapeHtml(sel.utente_nome || 'Cliente')}</strong>
-      <small>${SOCIAL_ICONA[sel.social_account?.piattaforma] || ''} · ${escapeHtml(negozio(sel))}</small>
+      <button type="button" class="btn-icon soc-indietro" onclick="chiudiSocial()" aria-label="Torna alle conversazioni">${Icons.chevronLeft ? Icons.chevronLeft(20) : '‹'}</button>
+      <span class="soc-thread-chi">
+        <strong>${escapeHtml(sel.utente_nome || 'Cliente')}</strong>
+        <small>${SOCIAL_ICONA[sel.social_account?.piattaforma] || ''} · ${escapeHtml(negozio(sel))}</small>
+      </span>
     </div>
     <div class="soc-thread-body">
       ${CtrlSocial.msgs === null ? '<div class="soc-empty">Caricamento…</div>'
@@ -4591,7 +4598,7 @@ function renderCommsSocial(fisso = null) {
 
   return `
     ${errori.map(a => `<div class="glass-card page-card soc-alert"><strong>${escapeHtml(a.username)}</strong>: ${escapeHtml(a.ultimo_errore)}</div>`).join('')}
-    <section class="glass-card page-card soc-box">
+    <section class="glass-card page-card soc-box ${sel ? 'has-sel' : ''}">
       <div class="soc-list">
         <div class="soc-list-head">
           ${fisso ? `<span class="soc-list-title">${lista.length} conversazioni · ${lista.filter(c => c.da_leggere).length} da leggere</span>` : `<select class="ctrl-assign" aria-label="Filtro" onchange="setSocialFiltro(this.value || null)">

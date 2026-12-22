@@ -13,8 +13,8 @@
 // Ordine chiesto da Riccardo il 2026-12-14; Corrispettivi è una scheda dentro Cassa
 const NAV_ITEMS = [
   // Solo admin: non compare agli altri e non è tra le schede da dare negli account
-  { id: 'controllo',    label: 'Centro di controllo', subtitle: 'Cervello, collegamenti, automazioni e team', icon: () => Icons.zap(19), allowed: () => TCAuth.isAdmin(), soloAdmin: true },
-  { id: 'file',         label: 'Stampe del giorno', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
+  { id: 'controllo',    label: 'Centro di controllo', breve: 'Controllo', subtitle: 'Cervello, collegamenti, automazioni e team', icon: () => Icons.zap(19), allowed: () => TCAuth.isAdmin(), soloAdmin: true },
+  { id: 'file',         label: 'Stampe del giorno', breve: 'Stampe', subtitle: 'DDT, file di stampa e fogli DTF di ogni mattina', icon: () => Icons.download(19) },
   { id: 'ordini',       label: 'Ordini',        subtitle: 'Lista e avanzamento ordini',    icon: () => Icons.package(19) },
   { id: 'comunicazione', label: 'Brand', subtitle: 'Mail, social, WhatsApp, Shopify e spedizioni di ogni brand', icon: () => Icons.messageCircle(19) },
   { id: 'analisi',      label: 'Analisi',       subtitle: 'Analytics, report e ADV dei negozi', icon: () => Icons.grafico(19), allowed: () => TCAuth.canViewEconomics(), note: 'Serve anche la gestione economica' },
@@ -22,7 +22,7 @@ const NAV_ITEMS = [
   { id: 'prodotti',     label: 'Prodotti',      subtitle: 'Anagrafica articoli e prezzi',  icon: () => Icons.shirt(19) },
   { id: 'fornitori',    label: 'Fornitori',     subtitle: 'Anagrafica, dati societari e spese dai DDT', icon: () => Icons.truck(19) },
   { id: 'clienti',      label: 'Clienti',       subtitle: 'Anagrafica clienti',            icon: () => Icons.users(19) },
-  { id: 'contenuti',    label: 'Content Studio', subtitle: 'Brand kit e contenuti social dei brand', icon: () => Icons.magic(19) },
+  { id: 'contenuti',    label: 'Content Studio', breve: 'Contenuti', subtitle: 'Brand kit e contenuti social dei brand', icon: () => Icons.magic(19) },
   { id: 'planner',      label: 'Planner',       subtitle: 'Calendario aziendale',          icon: () => Icons.calendarDays(19) },
   { id: 'cassa',        label: 'Cassa',         subtitle: 'Incassi, pagamenti e corrispettivi', icon: () => Icons.wallet(19), allowed: () => TCAuth.canViewEconomics() || TCAuth.canViewCorrispettivi(), note: 'Serve anche la gestione economica o il permesso Corrispettivi' },
   { id: 'impostazioni', label: 'Impostazioni',  subtitle: 'Preferenze, priorità, tag e staff', icon: () => Icons.settings(19) },
@@ -49,7 +49,11 @@ const NAV_ALIASES = { dtf: ['ordini', vecchiaDtf], esterne: ['ordini', null], st
 // Navbar ridotta a sole icone (solo computer); la scelta resta salvata nel browser
 const SidebarCollapse = {
   KEY: 'tcf_sidebar_collapsed',
-  get() { try { return localStorage.getItem(this.KEY) === '1'; } catch { return false; } },
+  // Senza una scelta salvata: ridotta sul tablet in orizzontale (più spazio alle pagine), intera sul computer
+  get() {
+    let v = null; try { v = localStorage.getItem(this.KEY); } catch {}
+    return v === null ? (typeof Disp !== 'undefined' && Disp.tablet()) : v === '1';
+  },
   apply() { document.documentElement.classList.toggle('sidebar-collapsed', this.get()); },
   toggle() {
     try { localStorage.setItem(this.KEY, this.get() ? '0' : '1'); } catch {}
@@ -105,6 +109,12 @@ const Nav = {
   },
 
   show(id, param = null) {
+    // Link del questionario anonimo (#/questionario): si apre la finestra sopra la prima scheda
+    if (id === 'questionario') {
+      id = this.home(); param = null;
+      history.replaceState(null, '', '#/' + id);
+      setTimeout(openQuestionario);
+    }
     if (NAV_ALIASES[id]) { const [nuovo, p] = NAV_ALIASES[id]; id = nuovo; param = typeof p === 'function' ? p(param) : p; }
     if (!this.isAllowed(id)) { id = this.home(); param = null; }
     if (id === 'impostazioni') param = null;
@@ -235,15 +245,38 @@ function renderSidebar() {
 // SMARTPHONE: barra in basso + pannello "Altro"
 // ─────────────────────────────────────────────
 
-const BOTTOM_PRIMARY = ['ordini', 'planner', 'clienti', 'cassa'];
+// Le 4 sezioni della barra in basso: si scelgono da Altro → Personalizza (salvate nel browser)
+const BarraBasso = {
+  KEY: 'cs_barra_basso',
+  MAX: 4,
+  PREDEFINITE: ['ordini', 'comunicazione', 'file', 'scorte', 'planner', 'clienti', 'cassa'],
+  scelte() { try { return JSON.parse(localStorage.getItem(this.KEY)) || null; } catch { return null; } },
+  ids() {
+    const ok = (id) => Nav.isAllowed(id);
+    const scelte = (this.scelte() || []).filter(ok);
+    // Se ne ha scelte meno di 4 (o alcune non le vede più) si completa con le predefinite
+    const resto = [...this.PREDEFINITE, ...ALL_SECTIONS().map(i => i.id)].filter(id => ok(id) && !scelte.includes(id));
+    return [...scelte, ...resto].slice(0, this.MAX);
+  },
+  toggle(id) {
+    let ids = this.ids();
+    if (ids.includes(id)) { if (ids.length <= 1) return; ids = ids.filter(x => x !== id); }
+    else ids = [...ids.slice(0, this.MAX - 1), id];
+    try { localStorage.setItem(this.KEY, JSON.stringify(ids)); } catch {}
+    renderBottomNav();
+    openMoreSheet(true);
+  },
+};
+window.BarraBasso = BarraBasso;
 
 function renderBottomNav() {
   const root = document.getElementById('bottomnav-root');
   if (!root) return;
   if (!TCAuth.isLoggedIn()) { root.innerHTML = ''; return; }
 
+  const BOTTOM_PRIMARY = BarraBasso.ids();
   const badges  = navBadges();
-  const primary = BOTTOM_PRIMARY.filter(id => Nav.isAllowed(id)).map(id => Nav._item(id));
+  const primary = BOTTOM_PRIMARY.map(id => Nav._item(id));
   const moreIds = ALL_SECTIONS().filter(i => !BOTTOM_PRIMARY.includes(i.id) && Nav.isAllowed(i.id)).map(i => i.id);
   const moreActive = moreIds.includes(Nav.current);
   const moreBadge  = moreIds.reduce((n, id) => n + (id === 'comunicazione' ? (badges[id] || 0) : 0), 0) + Messages.unreadCount();
@@ -256,15 +289,28 @@ function renderBottomNav() {
     </a>`;
 
   root.innerHTML =
-    primary.map(i => tab(i.id, i.label, i.icon(), Nav.current === i.id, i.id === 'ordini' ? 0 : badges[i.id], `Nav.go('${i.id}')`)).join('') +
+    primary.map(i => tab(i.id, i.breve || i.label, i.icon(), Nav.current === i.id, i.id === 'ordini' ? 0 : badges[i.id], `Nav.go('${i.id}')`)).join('') +
     tab('', 'Altro', Icons.menu(21), moreActive, moreBadge, 'openMoreSheet()');
 }
 
-function openMoreSheet() {
+function openMoreSheet(personalizza = false) {
   const sheet = document.getElementById('more-sheet');
   const badges = navBadges();
-  const items = ALL_SECTIONS().filter(i => !BOTTOM_PRIMARY.includes(i.id) && Nav.isAllowed(i.id));
+  const nellaBarra = BarraBasso.ids();
+  // Personalizza: tutte le sezioni con la spunta su quelle della barra; altrimenti solo le altre
+  const items = ALL_SECTIONS().filter(i => Nav.isAllowed(i.id) && (personalizza || !nellaBarra.includes(i.id)));
   const isDark = Theme.get() === 'dark';
+  const voce = (i) => personalizza
+    ? `<button type="button" class="more-item more-item-pin ${nellaBarra.includes(i.id) ? 'pinned' : ''}" aria-pressed="${nellaBarra.includes(i.id)}" onclick="BarraBasso.toggle('${i.id}')">
+            <span class="nav-item-icon">${i.icon()}</span>
+            <span class="more-item-text"><strong>${i.label}</strong><small>${nellaBarra.includes(i.id) ? 'Nella barra in basso' : 'Tocca per metterla nella barra'}</small></span>
+            <span class="more-pin" aria-hidden="true">${nellaBarra.includes(i.id) ? Icons.check(16) : Icons.plus(16)}</span>
+          </button>`
+    : `<a href="#/${i.id}" class="more-item ${Nav.current === i.id ? 'active' : ''}" onclick="event.preventDefault();closeModal('more-sheet');Nav.go('${i.id}')">
+            <span class="nav-item-icon">${i.icon()}</span>
+            <span class="more-item-text"><strong>${i.label}</strong><small>${i.subtitle}</small></span>
+            ${badges[i.id] ? `<span class="nav-item-badge">${badges[i.id]}</span>` : ''}
+          </a>`;
 
   sheet.innerHTML = `
     <div class="modal more-sheet" role="dialog" aria-modal="true" aria-label="Altre sezioni">
@@ -275,16 +321,16 @@ function openMoreSheet() {
         ${messagesButton('btn-icon more-msg-btn')}
         ${assistantButton('btn-icon more-msg-btn')}
         <button class="btn-icon" onclick="Theme.toggle();openMoreSheet()" aria-label="${isDark ? 'Passa al tema chiaro' : 'Passa al tema scuro'}">${isDark ? Icons.sun(18) : Icons.moon(18)}</button>
+        <button class="btn-icon" onclick="closeModal('more-sheet');openQuestionario()" aria-label="Questionario anonimo">${Icons.messageCircle(18)}</button>
         <button class="btn-icon" onclick="closeModal('more-sheet');openPasswordDialog()" aria-label="Cambia password">${Icons.lock(18)}</button>
         <button class="btn-icon" onclick="closeModal('more-sheet');doLogout()" aria-label="Esci">${Icons.logOut(18)}</button>
       </div>
+      <div class="more-testa">
+        <strong>${personalizza ? `Barra in basso · ${nellaBarra.length} di ${BarraBasso.MAX}` : 'Altre sezioni'}</strong>
+        <button type="button" class="more-personalizza" onclick="openMoreSheet(${!personalizza})">${personalizza ? 'Fatto' : 'Personalizza'}</button>
+      </div>
       <nav class="more-list">
-        ${items.map(i => `
-          <a href="#/${i.id}" class="more-item ${Nav.current === i.id ? 'active' : ''}" onclick="event.preventDefault();closeModal('more-sheet');Nav.go('${i.id}')">
-            <span class="nav-item-icon">${i.icon()}</span>
-            <span class="more-item-text"><strong>${i.label}</strong><small>${i.subtitle}</small></span>
-            ${badges[i.id] ? `<span class="nav-item-badge">${badges[i.id]}</span>` : ''}
-          </a>`).join('')}
+        ${items.map(voce).join('')}
       </nav>
     </div>`;
   sheet.classList.add('active');
@@ -441,6 +487,7 @@ function toggleProfileMenu(e) {
   menu.className = 'profile-menu popover glass';
   menu.setAttribute('role', 'menu');
   menu.innerHTML = `
+    <button type="button" role="menuitem" onclick="openQuestionario()">${Icons.messageCircle(16)} Questionario anonimo</button>
     <button type="button" role="menuitem" onclick="openPasswordDialog()">${Icons.lock(16)} Cambia password</button>
     <button type="button" role="menuitem" class="danger" onclick="doLogout()">${Icons.logOut(16)} Esci</button>`;
   wrap.appendChild(menu);

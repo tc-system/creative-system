@@ -13,7 +13,7 @@
  * e un nuovo clic chiede conferma.
  * I PDF dei calzini (nella cartella del giorno, DDT escluso) hanno anche "Apri": il PDF si apre nel browser e si
  * stampa da qualsiasi Mac con la finestra di stampa del sistema (driver Epson). Dal 27/11 i PDF hanno una pagina
- * per pezzo, in ordine di arrivo, al massimo 20 pagine. Nei giorni prima le stampe identiche erano su una pagina
+ * per pezzo, in ordine di arrivo; dal 22/12 ogni PDF e il suo DDT hanno 10 ordini. Nei giorni prima le stampe identiche erano su una pagina
  * sola: le copie di ogni pagina arrivano dallo script del mattino in "<nome>.copie.json" e si leggono qui.
  * Ogni giorno è un box che si apre e si chiude (all'inizio sono tutti chiusi) e conta i file già stampati sul totale.
  * Anche da chiuso ogni giorno ha i box dei negozi con stampati/totale: un clic apre il giorno su quel negozio (2026-12-21).

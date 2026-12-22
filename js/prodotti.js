@@ -81,7 +81,7 @@ function renderProductList() {
   const select = (label, onchange, options) => `
     <span class="kl-sel"><select aria-label="${label}" onchange="${onchange}(this.value)">${options}</select>${chevron}</span>`;
   const rows = list.map(p => `
-    <tr class="${p.attivo ? '' : 'off'}">
+    <tr class="${p.attivo ? '' : 'off'}" onclick="if(window.Disp?.compatto() && !event.target.closest('button, a'))openProductForm('${p.id}')">
       <td data-l="">${dash(TCFactory.supplierName(p.fornitore_id))}</td>
       <td data-l=""><b>${dash(p.codice)}</b></td>
       <td class="full"><span class="kl-name" onclick="openProductForm('${p.id}')">${escapeHtml(p.descrizione)}</span></td>

@@ -12,6 +12,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { Imap, cartellaInviata, quota } from './imap.ts';
 import nodemailer from 'npm:nodemailer@6';
 import MailComposer from 'npm:nodemailer@6/lib/mail-composer/index.js';
+import { spiegaErroreInvio } from './errore-invio.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -229,7 +230,9 @@ async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, a
   });
   passo('preparazione');
   // Prima strada: il Mac mini in sede (connessione dell'ufficio, Aruba la accetta). Riserva: invio diretto con riprove.
-  const relay = await viaMacMini(db, casella, pass, tutti.join(','), raw);
+  // Errori di Aruba o del destinatario spiegati in italiano (_shared/errore-invio.ts): arrivano così a chi invia
+  const relay = await viaMacMini(db, casella, pass, tutti.join(','), raw)
+    .catch(e => { throw new Error(spiegaErroreInvio(e, tutti)); });
   if (relay === 'inviata') ms.via_mac_mini = 1;
   else {
     if (relay) ms.mac_mini_ripiego = 1;
@@ -243,7 +246,7 @@ async function invia(db: SupabaseClient, casella: Row, m: Invio, firma: Firma, a
         break;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        if (tentativo >= attese.length || !/temporaneamente rifiutata|temporarily rejected/i.test(msg)) throw e;
+        if (tentativo >= attese.length || !/temporaneamente rifiutata|temporarily rejected/i.test(msg)) throw new Error(spiegaErroreInvio(e, tutti));
         console.warn(`SMTP rifiutato (tentativo ${tentativo + 1}), riprovo tra ${attese[tentativo] / 1000}s: ${msg}`);
         await new Promise(r => setTimeout(r, attese[tentativo]));
       }

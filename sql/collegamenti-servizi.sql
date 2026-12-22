@@ -1,6 +1,20 @@
 -- Collegamenti: tutti i servizi esterni (GLS, Claude, mappe, invio mail, Mac mini) e le operazioni pianificate.
--- Avviso "pagina GLS cambiata" solo se mancano i dati di spedizioni partite prima di oggi:
--- quelle di oggi non hanno dati finché GLS non le ritira, ed è normale.
+-- Avviso "spedizioni senza dati" solo dopo un giorno lavorativo intero dalla spedizione (sabato, domenica,
+-- festivi e chiusure esclusi: partite sabato o venerdì = da martedì). Prima non hanno dati finché GLS
+-- non le ritira, ed è normale. Avviso a parte se la pagina pubblica GLS non risponde da più di un'ora.
+
+-- Esito della pagina pubblica GLS, scritto da tracking-check a ogni giro che la usa (una riga sola)
+create table if not exists gls_pagina_stato (
+  id int primary key default 1 check (id = 1),
+  ultimo_at timestamptz,       -- ultimo giro che l'ha chiesta
+  ultimo_ok_at timestamptz,    -- ultima volta che ha risposto
+  errore_da timestamptz,       -- da quando non risponde (null = risponde)
+  errore text
+);
+alter table gls_pagina_stato enable row level security;
+revoke all on gls_pagina_stato from anon, authenticated;
+grant all on gls_pagina_stato to service_role;
+insert into gls_pagina_stato (id) values (1) on conflict do nothing;
 
 CREATE OR REPLACE FUNCTION public._tc_problemi()
  RETURNS TABLE(chiave text, testo text)
@@ -12,7 +26,7 @@ AS $function$
     from shopify_stores where attivo and (ultimo_errore is not null or ultimo_sync_at is null or ultimo_sync_at < now() - interval '20 minutes')
   union all
   select 'mail:' || id, 'Casella ' || indirizzo || ': ' || coalesce(ultimo_errore, 'nessun controllo da più di 20 minuti')
-    from mail_caselle where attivo and not interna and (ultimo_errore is not null or ultimo_sync_at is null or ultimo_sync_at < now() - interval '20 minutes')
+    from mail_caselle where attivo and (ultimo_errore is not null or ultimo_sync_at is null or ultimo_sync_at < now() - interval '20 minutes')
   union all
   select 'cervello', 'Cervello: ' || count(*) || ' mail in attesa da più di 30 minuti'
     from eventi where fonte = 'mail' and elaborato_at is null and ricevuto_at < now() - interval '30 minutes'
@@ -22,13 +36,18 @@ AS $function$
    where exists (select 1 from spedizioni_tracking) and (select max(controllata_at) from spedizioni_tracking) < now() - interval '2 hours'
      and extract(hour from now() at time zone 'Europe/Rome') between 9 and 17
   union all
-  select 'tracking-lettura', 'Tracking GLS: ' || count(*) filter (where stato = 'senza_dati')
-       || ' spedizioni dei giorni scorsi senza dati, la pagina GLS potrebbe essere cambiata'
+  select 'tracking-lettura', 'Tracking GLS: ' || count(*) filter (where stato = 'senza_dati' or problema like 'Tracking non attivo%')
+       || ' spedizioni senza dati da più di un giorno lavorativo: GLS non le ha registrate o la lettura non funziona'
     from spedizioni_tracking
    where controllata_at > now() - interval '2 hours' and stato <> 'consegnata'
-     and (spedito_at at time zone 'Europe/Rome')::date < (now() at time zone 'Europe/Rome')::date
-  having count(*) filter (where stato = 'senza_dati') >= 10
-     and count(*) filter (where stato = 'senza_dati') * 2 >= count(*)
+     and tc_giorni_lavorativi((spedito_at at time zone 'Europe/Rome')::date, (now() at time zone 'Europe/Rome')::date - 1) >= 1
+  having count(*) filter (where stato = 'senza_dati' or problema like 'Tracking non attivo%') >= 10
+     and count(*) filter (where stato = 'senza_dati' or problema like 'Tracking non attivo%') * 2 >= count(*)
+  union all
+  select 'tracking-pagina', 'Pagina pubblica GLS: non risponde dalle ' || to_char(errore_da at time zone 'Europe/Rome', 'HH24:MI "del" DD/MM')
+       || coalesce(' (' || errore || ')', '')
+    from gls_pagina_stato
+   where errore_da < now() - interval '1 hour' and ultimo_at > now() - interval '3 hours'
   union all
   select 'cron:' || j.jobname, 'Operazione pianificata ' || j.jobname || ': ' || coalesce(left(d.return_message, 120), 'non riuscita')
     from cron.job j
@@ -56,7 +75,10 @@ begin
          count(*) filter (where stato = 'in_viaggio') viaggio,
          count(*) filter (where stato in ('problema', 'ritardo')) problemi,
          count(*) filter (where stato = 'senza_dati' and (spedito_at at time zone 'Europe/Rome')::date = oggi) oggi_n,
-         count(*) filter (where stato = 'senza_dati' and (spedito_at at time zone 'Europe/Rome')::date < oggi) vecchie
+         count(*) filter (where stato = 'senza_dati' and (spedito_at at time zone 'Europe/Rome')::date < oggi
+           and tc_giorni_lavorativi((spedito_at at time zone 'Europe/Rome')::date, oggi - 1) < 1) attesa,
+         count(*) filter (where stato = 'senza_dati'
+           and tc_giorni_lavorativi((spedito_at at time zone 'Europe/Rome')::date, oggi - 1) >= 1) vecchie
     into r from spedizioni_tracking where controllata_at > now() - interval '1 day';
   servizi := servizi || jsonb_build_object(
     'id', 'gls-tracking', 'nome', 'GLS · tracking', 'sotto', 'Webservice codici 2067 e 5456, poi pagina pubblica',
@@ -64,7 +86,17 @@ begin
     'errore', (select testo from _tc_problemi() where chiave in ('tracking', 'tracking-lettura') limit 1),
     'dati', r.seguite || ' seguite · ' || r.viaggio || ' in viaggio · ' || r.problemi || ' con problemi'
             || case when r.oggi_n > 0 then ' · ' || r.oggi_n || ' partite oggi, in attesa del ritiro GLS' else '' end
-            || case when r.vecchie > 0 then ' · ' || r.vecchie || ' dei giorni scorsi senza dati' else '' end);
+            || case when r.attesa > 0 then ' · ' || r.attesa || ' dei giorni scorsi, in attesa del ritiro GLS' else '' end
+            || case when r.vecchie > 0 then ' · ' || r.vecchie || ' senza dati da più di un giorno lavorativo' else '' end);
+
+  -- GLS pagina pubblica: la riserva per le spedizioni che il webservice non trova
+  select * into r from gls_pagina_stato where id = 1;
+  servizi := servizi || jsonb_build_object(
+    'id', 'gls-pagina', 'nome', 'GLS · pagina pubblica', 'sotto', 'Riserva per le spedizioni che il webservice non trova',
+    'ultimo', r.ultimo_at, 'ogni', 'Quando serve',
+    'errore', (select testo from _tc_problemi() where chiave = 'tracking-pagina' limit 1),
+    'dati', case when r.ultimo_ok_at is null then 'Nessuna risposta registrata finora'
+                 else 'Ultima risposta ' || to_char(r.ultimo_ok_at at time zone 'Europe/Rome', 'DD/MM "alle" HH24:MI') end);
 
   -- GLS svincolo giacenze
   select at, stato, riepilogo into r from automazione_esecuzioni where nome = 'svincolo-gls' order by at desc limit 1;

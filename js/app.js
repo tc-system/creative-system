@@ -403,6 +403,18 @@ function renderOrderList() {
         <div class="orc-archivio orc-hdr" aria-label="Archivia"></div>
       </div>`;
 
+  // Telefono e tablet: niente intestazione a colonne, una fila di tasti per ordinare e raggruppare
+  const compatto = typeof Disp !== 'undefined' && Disp.compatto();
+  const ordiniBarraSchede = compatto ? `<div class="oc-ordina" role="group" aria-label="Ordina e raggruppa">
+        ${sortHdr('data', 'Creato', 'oc-ordina-voce')}
+        ${sortHdr('scadenza', 'Scade', 'oc-ordina-voce')}
+        ${Pulsanti.gruppiCentro(rowView).filter(g => Pulsanti.raggruppabile(g.id)).map(g => {
+          const on = AppState.groupBy === g.id;
+          return `<div class="oc-ordina-voce orc-hdr"><button type="button" class="sort-hdr ${on ? 'active' : ''}" aria-pressed="${on}"
+            onclick="event.stopPropagation();toggleGroupBy('${escapeHtml(g.id)}')">${on ? 'Raggruppati' : 'Raggruppa'}: ${escapeHtml(g.nome)}</button></div>`;
+        }).join('')}
+      </div>` : '';
+
   // Ricerca, autore e ordinamento stanno nella barra in alto, accanto al titolo (ordiniToolbarHtml)
   AppState._ordiniTb = { creators, nRisultati: q ? filtered.length : null };
   aggiornaOrdiniToolbar();
@@ -420,9 +432,9 @@ function renderOrderList() {
       ${q ? '' : tagFilterRow}
       ${q ? '' : archiveFilterRow}
       <div class="order-rows">
-        <div class="order-row-item order-row-header-row" onclick="event.stopPropagation()">
+        ${compatto ? ordiniBarraSchede : `<div class="order-row-item order-row-header-row" onclick="event.stopPropagation()">
           ${hdrGrid}
-        </div>
+        </div>`}
         ${sorted.length === 0
           ? `<div class="empty-list">${emptyMsg}</div>`
           : groupedRows(sorted, rowView)}
@@ -895,11 +907,48 @@ function renderOrderRow(o) {
   const gruppiFondoCells = Pulsanti.gruppiFondo(view).map(g =>
     `<div class="orc-lav orc-pills orc-gruppo orc-gruppo-fondo ${mancaLav(g)}" ${mancaLav(g) ? `onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca la lavorazione: clic per sceglierla"` : ''}>${pulsantiPills(o, g.id)}</div>`).join('');
 
+  const nomeHtml = `<span class="orc-nome" title="${escapeHtml(o.nome)}">${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}`;
+  const rigaCls = `order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}`;
+
+  // Telefono e tablet in verticale: scheda invece della riga a colonne. Stesse celle e stessi tasti,
+  // messi su righe: nome e tipo · date e file · pulsanti di lavorazione col nome del gruppo · evasione, pagamento, archivio
+  if (typeof Disp !== 'undefined' && Disp.compatto()) {
+    const gruppo = (g) => {
+      const pills = pulsantiPills(o, g.id), m = mancaLav(g);
+      if (!pills && !m) return '';
+      return `<div class="oc-gruppo ${m}" ${m ? `onclick="event.stopPropagation();OrdineManca.apri('${o.id}')" title="Manca la lavorazione: tocca per sceglierla"` : ''}>
+        <span class="oc-gruppo-nome">${escapeHtml(g.nome)}</span>
+        <div class="orc-pills">${pills || '<span class="oc-manca">Manca la lavorazione</span>'}</div>
+      </div>`;
+    };
+    const gruppi = [...Pulsanti.gruppiCentro(view), ...Pulsanti.gruppiFondo(view)].map(gruppo).join('');
+    const data = (etichetta, d, cls = '') => `<span class="oc-data ${cls}"><small>${etichetta}</small>${d}</span>`;
+    return `
+    <div class="${rigaCls} order-card" role="button" tabindex="0"
+      onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
+      <div class="oc-testa">
+        <div class="orc-name">${nomeHtml}</div>
+        <div class="orc-tags">${tagPills}</div>
+      </div>
+      <div class="oc-meta">
+        ${data('Creato', TCFactory.formatDate(o.dataOrdine, { day: '2-digit', month: '2-digit', year: '2-digit' }) || '—')}
+        ${data('Scade', dl ? TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—', 'oc-scade')}
+        ${ordineCell}
+      </div>
+      ${gruppi ? `<div class="oc-gruppi">${gruppi}</div>` : ''}
+      <div class="oc-azioni">
+        ${evasioneCell}
+        ${paymentCell}
+        ${archivioCell}
+      </div>
+    </div>`;
+  }
+
   return `
-    <div class="order-row-item ${isUrgent ? 'order-urgent' : ''} ${Pulsanti.rigaGialla(o) ? 'order-giallo' : ''} ${nearDeadline ? 'order-near-deadline' : ''}" role="button" tabindex="0"
+    <div class="${rigaCls}" role="button" tabindex="0"
       onclick="openOrderDetail('${o.id}')" onkeydown="if(event.key==='Enter')openOrderDetail('${o.id}')">
       <div class="order-row-grid" style="${Pulsanti.gridStyle(view)}">
-        <div class="orc-name"><span class="orc-nome" title="${escapeHtml(o.nome)}">${TCFactory.isBozza(o) ? '<span class="bozza-badge" title="Ordine salvato come bozza: aprilo e premi Crea ordine per mandarlo in lavorazione">BOZZA</span>' : ''}${escapeHtml(o.nome)}${section ? ` <span class="order-section-badge">${section}</span>` : ''}${orderPrevCount(o) ? ` <span class="prev-badge" title="Righe in preventivo: non ordinare fino all'approvazione">${prevBadgeText(o)}</span>` : ''}</span>${orderDesc(o) ? `<small class="orc-desc">${escapeHtml(orderDesc(o))}</small>` : ''}</div>
+        <div class="orc-name">${nomeHtml}</div>
         <div class="orc-tags">${tagPills}</div>
         <div class="orc-date">${TCFactory.formatDate(o.dataOrdine,{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
         ${scadenzaCell}
@@ -2098,7 +2147,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
         <div class="of-header-actions">
           <button class="btn btn-secondary" onclick="closeModal('order-form-modal')">Annulla</button>
           ${!isEdit || TCFactory.isBozza(order) ? `<button type="button" class="btn btn-secondary of-bozza-btn" onclick="submitOrderForm({ bozza: true })" title="Salva l'ordine incompleto: va in Bozze (accanto a Nuovo ordine) e non va in lavorazione finché non lo crei">Salva come bozza</button>` : ''}
-          <button class="btn btn-primary" onclick="submitOrderForm()">${ofTestoSalva()}</button>
+          <button class="btn btn-primary" data-salva onclick="submitOrderForm()">${ofTestoSalva()}</button>
           <button class="btn-icon" onclick="closeModal('order-form-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -2209,6 +2258,11 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
           <h3 class="of-card-title"><label for="of-notes">Note</label></h3>
           <textarea id="of-notes" class="form-textarea" placeholder="Note interne, comunicazioni ai colleghi…">${escapeHtml(order?.notes || '')}</textarea>
         </section>
+      </div>
+      <!-- Telefono: salvataggio in una barra fissa in fondo al foglio, sotto il pollice (css/mobile.css) -->
+      <div class="of-barra-tel">
+        ${!isEdit || TCFactory.isBozza(order) ? `<button type="button" class="btn btn-secondary" onclick="submitOrderForm({ bozza: true })">Salva bozza</button>` : ''}
+        <button type="button" class="btn btn-primary" data-salva onclick="submitOrderForm()">${ofTestoSalva()}</button>
       </div>
     </div>
   `;
@@ -2658,26 +2712,26 @@ function renderModuleRows() {
     const tot = (parseFloat(r.qnt)||0) * (parseFloat(r.prezzo)||0);
     const prod = modProductByCode(r.codice);
     const prevRiga = AppState.formPrevGroups.includes(modGroup(r));
-    return `<tr>
-      <td style="text-align:center;">${prevRiga ? '' : `<button type="button" class="mod-arr ${r.arrivo ? 'is-on' : ''}" aria-label="Merce arrivata"
+    return `<tr class="mod-riga">
+      <td class="mr-arr" data-l="Arrivata" style="text-align:center;">${prevRiga ? '' : `<button type="button" class="mod-arr ${r.arrivo ? 'is-on' : ''}" aria-label="Merce arrivata"
         title="${escapeHtml(r.arrivo ? arrivoTesto(r.arrivo) + ' — clic per toglierlo' : 'Segna arrivato')}" onclick="storeModArrivo(${i},this)">${Icons.package(13)}</button>`}</td>
-      <td><input class="mod-input" value="${escapeHtml(r.catalogo||'')}" oninput="storeMod(${i},'catalogo',this.value)"></td>
-      <td><input id="mod-codice-${i}" class="mod-input" list="mod-prod-list" autocomplete="off" value="${escapeHtml(r.codice||'')}" oninput="modCodiceInput(${i},this.value)"></td>
-      <td><input class="mod-input" value="${escapeHtml(r.descrizione||'')}" oninput="storeMod(${i},'descrizione',this.value)"></td>
-      <td>${modVariantField(i, r, 'colore', prod && prod.colori)}</td>
-      <td><input class="mod-input mod-num" type="number" min="0" value="${r.qnt||''}" oninput="storeMod(${i},'qnt',this.value);calcModRow(${i})"></td>
-      <td>${modVariantField(i, r, 'tg', prod && prod.taglie, 'mod-sm')}</td>
-      <td><input class="mod-input mod-num" type="number" min="0" step="0.01" value="${r.prezzo||''}" oninput="storeMod(${i},'prezzo',this.value);calcModRow(${i})"></td>
-      <td><span id="mod-tot-${i}" class="mod-calc">${tot>0 ? '€ '+tot.toFixed(2) : ''}</span></td>
-      <td style="text-align:center;">${AppState.formPrevGroups.includes(modGroup(r))
+      <td class="mr-cat" data-l="Catalogo"><input class="mod-input" value="${escapeHtml(r.catalogo||'')}" oninput="storeMod(${i},'catalogo',this.value)"></td>
+      <td class="mr-cod" data-l="Codice"><input id="mod-codice-${i}" class="mod-input" list="mod-prod-list" autocomplete="off" value="${escapeHtml(r.codice||'')}" oninput="modCodiceInput(${i},this.value)"></td>
+      <td class="mr-desc" data-l="Descrizione"><input class="mod-input" value="${escapeHtml(r.descrizione||'')}" oninput="storeMod(${i},'descrizione',this.value)"></td>
+      <td class="mr-col" data-l="Colore">${modVariantField(i, r, 'colore', prod && prod.colori)}</td>
+      <td class="mr-qnt" data-l="Q.tà"><input class="mod-input mod-num" type="number" inputmode="numeric" min="0" value="${r.qnt||''}" oninput="storeMod(${i},'qnt',this.value);calcModRow(${i})"></td>
+      <td class="mr-tg" data-l="Taglia">${modVariantField(i, r, 'tg', prod && prod.taglie, 'mod-sm')}</td>
+      <td class="mr-prezzo" data-l="Prezzo"><input class="mod-input mod-num" type="number" inputmode="decimal" min="0" step="0.01" value="${r.prezzo||''}" oninput="storeMod(${i},'prezzo',this.value);calcModRow(${i})"></td>
+      <td class="mr-tot" data-l="Totale"><span id="mod-tot-${i}" class="mod-calc">${tot>0 ? '€ '+tot.toFixed(2) : ''}</span></td>
+      <td class="mr-ord" data-l="Ordinato" style="text-align:center;">${AppState.formPrevGroups.includes(modGroup(r))
         ? `<input type="checkbox" disabled title="Preventivo: non ordinare fino all'approvazione" aria-label="Non ordinabile: preventivo">`
         : `<input type="checkbox" ${r.ordinato?'checked':''} onchange="storeMod(${i},'ordinato',this.checked)">`}</td>
-      <td><select class="mod-input mod-esterna" aria-label="Lavorazione interna" onchange="storeModInterna(${i},this.value)">${modInternaOptions(r)}</select></td>
-      <td><select class="mod-input mod-esterna" aria-label="Lavorazione esterna" onchange="storeModEsterna(${i},this.value)">${modEsternaOptions(r)}</select></td>
-      <td style="text-align:center;"><input type="checkbox" title="Neutro" ${r.neutro?'checked':''} onchange="storeMod(${i},'neutro',this.checked)"></td>
-      <td style="display:flex;gap:3px;">
-        <button type="button" class="btn-icon" onclick="copyModRow(${i})" title="Copia riga">${Icons.copy ? Icons.copy(12) : '⧉'}</button>
-        <button type="button" class="btn-icon" style="color:var(--priority-urgent);" onclick="removeModRow(${i})">${Icons.x(12)}</button>
+      <td class="mr-int" data-l="Interna"><select class="mod-input mod-esterna" aria-label="Lavorazione interna" onchange="storeModInterna(${i},this.value)">${modInternaOptions(r)}</select></td>
+      <td class="mr-est" data-l="Esterna"><select class="mod-input mod-esterna" aria-label="Lavorazione esterna" onchange="storeModEsterna(${i},this.value)">${modEsternaOptions(r)}</select></td>
+      <td class="mr-neu" data-l="Neutro" style="text-align:center;"><input type="checkbox" title="Neutro" ${r.neutro?'checked':''} onchange="storeMod(${i},'neutro',this.checked)"></td>
+      <td class="mr-az" style="display:flex;gap:3px;">
+        <button type="button" class="btn-icon" onclick="copyModRow(${i})" title="Copia riga" aria-label="Copia riga">${Icons.copy ? Icons.copy(12) : '⧉'}</button>
+        <button type="button" class="btn-icon" style="color:var(--priority-urgent);" onclick="removeModRow(${i})" title="Elimina riga" aria-label="Elimina riga">${Icons.x(12)}</button>
       </td>
     </tr>`;
   };
@@ -3290,8 +3344,9 @@ async function submitOrderForm(opts = {}) {
   const linked = AppState.formClientId ? TCFactory.getClient(AppState.formClientId) : null;
   payload.clientId = linked && ofNorm(TCFactory.clientName(linked)) === ofNorm(nome) ? linked.id : (ofMatchClient(nome)?.id || null);
 
-  const btn = document.querySelector('#order-form-modal .btn-primary');
-  if (btn) { btn.disabled = true; btn.textContent = 'Salvataggio…'; }
+  // Tasto in alto e, sul telefono, quello nella barra in fondo
+  const btns = [...document.querySelectorAll('#order-form-modal [data-salva]')];
+  btns.forEach(b => { b.disabled = true; b.textContent = 'Salvataggio…'; });
 
   if (AppState.formEditOrder) ofKeepLavFatte(TCFactory.getOrderById(AppState.formEditOrder.id) || AppState.formEditOrder, payload);
 
@@ -3318,10 +3373,7 @@ async function submitOrderForm(opts = {}) {
     });
   } finally {
     // Il pulsante torna sempre cliccabile
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = ofTestoSalva();
-    }
+    btns.forEach(b => { b.disabled = false; b.textContent = ofTestoSalva(); });
   }
 
   if (saved) {
@@ -4253,6 +4305,7 @@ function escapeHtml(str) {
 const Icons = {
   shirt: (s=18) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.57a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.57a2 2 0 0 0-1.34-2.23z"/></svg>`,
   plus: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  check: (s=16) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><polyline points="20 6 9 17 4 12"/></svg>`,
   x: (s=16) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   search: (s=15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   settings: (s=18) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
@@ -5140,7 +5193,7 @@ async function openCalEventDialog(eventId, dateStr) {
 
         <div id="cal-users-group" class="form-group" style="display:${isChiusura?'none':'block'}">
           <label class="form-label">${isFerie ? 'Chi è in ferie' : 'Coinvolti'}</label>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <div class="cal-utenti" style="display:flex;flex-wrap:wrap;gap:10px;">
             ${users.map(u => {
               const sel = (ev?.user_ids || []).includes(u.nickname);
               return `<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:0.85rem;">

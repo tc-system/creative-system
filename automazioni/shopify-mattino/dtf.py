@@ -17,6 +17,7 @@ Regole (decise dall'utente):
 import csv
 import io
 import re
+import time
 import unicodedata
 from pathlib import Path
 
@@ -249,8 +250,15 @@ def campi_personalizzata(attributi):
 def logo_caricato(url, larghezza_cm, altezza_cm, fogra):
     """Logo del cliente: in CMYK con i neri K100, intero nel riquadro. Ritorna (cmyk, alfa, nota)."""
     import requests
-    r = requests.get(url, timeout=120)
-    r.raise_for_status()
+    for k in range(4):   # un errore di un momento non deve lasciare fuori il logo
+        try:
+            r = requests.get(url, timeout=120)
+            r.raise_for_status()
+            break
+        except requests.RequestException:
+            if k == 3:
+                raise
+            time.sleep(5 * (k + 1))
     im = Image.open(io.BytesIO(r.content))
     nota = None
     if im.mode in ('RGBA', 'LA', 'PA') or (im.mode == 'P' and 'transparency' in im.info):
@@ -370,7 +378,7 @@ def crea_fogli(cartella, nome_base, voci, libreria, anteprime=True):
                             a_mano.append(f'{ordine}, {titolo}, {chiave.title()}: {nota}')
                     except Exception as e:
                         falliti.add(ordine)
-                        a_mano.append(f'{ordine}, {titolo}, {chiave.title()}: file non scaricato ({type(e).__name__}: {str(e)[:60]})')
+                        a_mano.append(f'{ordine}, {titolo}, {chiave.title()}: file del logo non riuscito, da fare a mano ({type(e).__name__}: {str(e)[:60]})')
             for chiave in ('nome alto', 'nome basso'):
                 if chiave in campi:
                     pezzo.append(nome(campi[chiave], scuro, min(1.0, RIQUADRI[tipo] / RIQUADRI['donna'])))
@@ -396,7 +404,7 @@ def crea_fogli(cartella, nome_base, voci, libreria, anteprime=True):
                     a_mano.append(f'{ordine}, {titolo}: controllare la grafica {percorso.name} ({nota})')
             except Exception as e:
                 falliti.add(ordine)
-                a_mano.append(f'{ordine}, {titolo}: grafica non letta ({type(e).__name__}: {str(e)[:60]})')
+                a_mano.append(f'{ordine}, {titolo}: grafica non letta, da fare a mano ({type(e).__name__}: {str(e)[:60]})')
         if testo:
             # Nei capi piccoli il nome si riduce in proporzione al riquadro
             pezzo.append(nome(testo, scuro, min(1.0, RIQUADRI[tipo] / RIQUADRI['donna'])))
