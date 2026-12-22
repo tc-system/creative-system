@@ -291,7 +291,7 @@ html .ctrl-skill-people .ctrl-btn.is-secondary { background: transparent; box-sh
 .td-sv-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .td-sv-f > span { font-size: 0.74rem; font-weight: 600; color: var(--text-muted); }
 .td-sv-f.is-wide { grid-column: 1 / -1; }
-.td-svincolo:not([data-scelta="altro_indirizzo"]) .is-addr { display: none; }
+.td-svincolo:is([data-scelta="ritiro_sede"], [data-scelta="reso_mittente"]) .is-addr { display: none; }
 .td-svincolo:is([data-scelta="ritiro_sede"], [data-scelta="reso_mittente"]) .is-day { display: none; }
 .td-svincolo .td-reply-actions { margin-top: 10px; }
 .td-sv-dopo { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; padding: 12px; border-radius: 12px; background: color-mix(in srgb, #22c55e 10%, transparent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
