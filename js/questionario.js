@@ -6,20 +6,20 @@
  * domanda per domanda e in ordine sparso, così le risposte di una persona non stanno in fila.
  */
 
-// Domande corte e precise: si risponde in una riga (massimo 120 caratteri), l'esempio è nel campo
+// Domande corte e precise: si risponde in una riga (massimo 120 caratteri), senza esempi per non suggerire le risposte
 const QUESTIONARIO = [
-  { id: 'tempo',        tipo: 'testo', domanda: 'Quale lavoro ti porta via più tempo ogni giorno?', es: 'preparare i DDT' },
-  { id: 'mano',         tipo: 'testo', domanda: 'Quale dato copi a mano da un programma all\'altro?', es: 'indirizzi dalle mail a Shopify' },
-  { id: 'errori',       tipo: 'testo', domanda: 'Quale errore ti capita più spesso?', es: 'taglia sbagliata sul file di stampa' },
-  { id: 'peggio',       tipo: 'testo', domanda: 'Quale passaggio del gestionale è il più scomodo?', es: 'trovare un ordine vecchio' },
-  { id: 'basta',        tipo: 'testo', domanda: 'Quale lavoro non vorresti fare mai più?', es: 'ricontrollare i tracking uno a uno' },
-  { id: 'chiedere',     tipo: 'testo', domanda: 'Quale informazione chiedi più spesso a un collega?', es: 'se la merce è arrivata' },
-  { id: 'interruzioni', tipo: 'testo', domanda: 'Cosa ti interrompe più spesso mentre lavori?', es: 'telefonate dei clienti' },
+  { id: 'tempo',        tipo: 'testo', domanda: 'Quale lavoro ti porta via più tempo ogni giorno?' },
+  { id: 'mano',         tipo: 'testo', domanda: 'Quale dato copi a mano da un programma all\'altro?' },
+  { id: 'errori',       tipo: 'testo', domanda: 'Quale errore ti capita più spesso?' },
+  { id: 'peggio',       tipo: 'testo', domanda: 'Quale passaggio del gestionale è il più scomodo?' },
+  { id: 'basta',        tipo: 'testo', domanda: 'Quale lavoro non vorresti fare mai più?' },
+  { id: 'chiedere',     tipo: 'testo', domanda: 'Quale informazione chiedi più spesso a un collega?' },
+  { id: 'interruzioni', tipo: 'testo', domanda: 'Cosa ti interrompe più spesso mentre lavori?' },
   { id: 'sezione',      tipo: 'scelta', domanda: 'Quale sezione del gestionale ti rallenta di più?',
     scelte: ['Ordini', 'Stampe del giorno', 'Brand (mail, spedizioni)', 'Scorte', 'Prodotti', 'Clienti', 'Planner', 'Cassa', 'Nessuna'] },
   { id: 'aiuto',        tipo: 'scala', domanda: 'Da 1 a 5, quanto ti semplifica il lavoro il gestionale?', min: 'Per niente', max: 'Moltissimo' },
-  { id: 'una_cosa',     tipo: 'testo', domanda: 'Quale funzione nuova vorresti nel gestionale?', es: 'avviso quando manca un file' },
-  { id: 'altro',        tipo: 'testo', domanda: 'Altro da segnalare?', es: '' },
+  { id: 'una_cosa',     tipo: 'testo', domanda: 'Quale funzione nuova vorresti nel gestionale?' },
+  { id: 'altro',        tipo: 'testo', domanda: 'Altro da segnalare?' },
 ];
 
 const Questionario = {
@@ -36,8 +36,7 @@ function openQuestionario() {
     const n = `<span class="qz-num">${i + 1}</span>`;
     if (q.tipo === 'testo') return `
       <div class="qz-domanda"><label class="form-label" for="qz-${q.id}">${n}${escapeHtml(q.domanda)}</label>
-        <input id="qz-${q.id}" type="text" class="form-input" maxlength="120" autocomplete="off"
-          ${q.es ? `placeholder="Es. ${escapeHtml(q.es)}"` : ''}></div>`;
+        <input id="qz-${q.id}" type="text" class="form-input" maxlength="120" autocomplete="off"></div>`;
     if (q.tipo === 'scala') return `
       <div class="qz-domanda" role="group" aria-labelledby="qz-l-${q.id}"><span class="form-label" id="qz-l-${q.id}">${n}${escapeHtml(q.domanda)}</span>
         <div class="qz-scala">
