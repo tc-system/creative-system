@@ -2671,13 +2671,15 @@ let _taskMail = null;     // mail d'origine del task aperto
 let _taskBozza = null;    // bozza in modifica
 
 // Svincolo verso un altro indirizzo: la provincia che manca si ricava dal CAP o dalla città (tc_provincia)
+const svAddrCambiato = () => ['nome', 'via', 'cap', 'citta'].some(k => { const el = document.getElementById(`sv-${k}`); return el && el.value.trim().toLowerCase() !== (el.dataset.orig || '').trim().toLowerCase(); });
+
 async function svMettiProvincia() {
   const v = (k) => document.getElementById(`sv-${k}`);
   const p = v('provincia'), cap = v('cap')?.value.trim() || '', citta = v('citta')?.value.trim() || '';
   if (!p || p.disabled || p.value.trim() || (!/^\d{5}$/.test(cap) && citta.length < 3)) return;
   const { data } = await supabaseClient.rpc('tc_provincia', { p_cap: cap, p_citta: citta });
   const ora = v('provincia');
-  if (data && ora && !ora.value.trim()) ora.value = data;
+  if (data && ora && !ora.value.trim()) { ora.value = data; if (!ora.dataset.orig && !svAddrCambiato()) ora.dataset.orig = data; }
 }
 
 async function openTaskDetail(id, action = null) {
@@ -3012,8 +3014,14 @@ function renderTaskSvincolo(t, can) {
       <p class="td-small">GLS non ha ancora aperto la giacenza (di solito la apre il giorno lavorativo dopo l'indirizzo errato o la consegna fallita). Lo svincolo parte da solo appena la apre, insieme alla risposta al cliente: non serve fare altro.</p>
       ${sv.errore ? `<p class="td-todo is-advice"><strong>Ultimo tentativo:</strong> ${escapeHtml(sv.errore)}</p>` : ''}
     </section>`;
-  const v = (k) => escapeHtml(sv[k] || '');
-  const campo = (id, label, k, max, extra = '') => `<label class="td-sv-f ${extra}"><span>${label}</span><input id="sv-${id}" class="form-input" maxlength="${max}" value="${v(k)}" ${can ? '' : 'disabled'}${['cap', 'citta'].includes(k) ? ' onchange="svMettiProvincia()"' : ''}></label>`;
+  // Indirizzo di consegna sempre visibile e modificabile: quello dell'ordine (che ha GLS), o quello
+  // proposto dal cervello. data-orig = indirizzo dell'ordine: se cambia, la riconsegna diventa «altro indirizzo»
+  const io = _taskMail?.taskId === t.id ? _taskMail.ordine?.indirizzo : null;
+  const prov2 = (p) => /^[A-Za-z]{2}$/.test(String(p || '').trim()) ? String(p).trim().toUpperCase() : '';
+  const ordAddr = io ? { nome: String(io.nome || _taskMail.ordine?.cliente || '').slice(0, 20), via: io.via || '', cap: io.cap || '', citta: io.citta || '', provincia: prov2(io.provincia) } : null;
+  const addr = sv.via ? { nome: sv.nome, via: sv.via, cap: sv.cap, citta: sv.citta, provincia: sv.provincia } : (ordAddr || sv);
+  const v = (k) => escapeHtml((['nome', 'via', 'cap', 'citta', 'provincia'].includes(k) ? addr[k] : sv[k]) || '');
+  const campo = (id, label, k, max, extra = '') => `<label class="td-sv-f ${extra}"><span>${label}</span><input id="sv-${id}" class="form-input" maxlength="${max}" value="${v(k)}"${extra.includes('is-addr') ? ` data-orig="${escapeHtml((ordAddr || addr)[k] || '')}"` : ''} ${can ? '' : 'disabled'}${['cap', 'citta'].includes(k) ? ' onchange="svMettiProvincia()"' : ''}></label>`;
   // Il bottone sta sotto la risposta al cliente; qui solo se la risposta non c'è (già mandata o senza mail)
   const conRisposta = can && t.mail_id && !t.risposta_inviata_at;
   const domani = ctrlAddDays(ctrlOggi(), 1);
@@ -3025,8 +3033,8 @@ function renderTaskSvincolo(t, can) {
             ${SVINCOLO_SCELTE.map(([k, l]) => `<option value="${k}" ${sv.scelta === k ? 'selected' : ''}>${l}</option>`).join('')}
           </select></label>
       </div>
-      <div class="td-sv-dopo"><span>Indirizzo nuovo</span>
-          <p class="td-sv-stesso">Lo stesso dell'ordine</p>
+      <div class="td-sv-dopo"><span>Indirizzo di consegna</span>
+          <p class="td-sv-stesso td-small">Quello dell'ordine: se lo cambi, GLS consegna al nuovo indirizzo</p>
           <p class="td-sv-reso">Nessuno: il pacco torna a noi</p>
           ${renderSvDeposito(sv.deposito) || '<p class="td-sv-sede">Il cliente lo ritira alla sede GLS</p>'}
           <div class="td-sv-grid">
@@ -3054,6 +3062,16 @@ async function sendTaskSvincolo(id) {
   const t = Ctrl.get(id);
   const val = (k) => (document.getElementById(`sv-${k}`)?.value || '').trim();
   const body = { task_id: id, preavviso: !!document.getElementById('sv-preavviso')?.checked, scelta: val('scelta'), telefono: val('telefono'), data: val('data'), note: val('note'), nome: val('nome'), via: val('via'), cap: val('cap'), citta: val('citta'), provincia: val('provincia') };
+  // Riconsegna con l'indirizzo cambiato a mano: a GLS va come consegna a un altro indirizzo (telefonata compresa)
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const cambiato = ['nome', 'via', 'cap', 'citta', 'provincia'].some(k => {
+    const el = document.getElementById(`sv-${k}`);
+    return el && (k !== 'provincia' || el.dataset.orig) && norm(el.value) !== norm(el.dataset.orig);
+  });
+  if (body.scelta.startsWith('riconsegna') && cambiato) {
+    if (body.scelta === 'riconsegna_preavviso') body.preavviso = true;
+    body.scelta = 'altro_indirizzo';
+  }
   const testo = t?.risposta_inviata_at ? '' : (_taskBozza || '').trim();
   const label = SVINCOLO_SCELTE.find(([k]) => k === body.scelta)?.[1] || body.scelta;
   if (!(await uiConfirm(`Mandare a GLS: ${label}?${testo ? ' Poi parte la risposta al cliente e il task viene completato.' : ' Il task verrà completato.'}`, { ok: 'Manda a GLS' }))) return;
