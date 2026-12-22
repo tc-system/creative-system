@@ -485,12 +485,13 @@ html.tocco .com-negozio-btn.is-drag { touch-action: none; transform-origin: cent
    si scorrono di lato col dito con la prima colonna ferma, come nei fogli di calcolo */
 @media (max-width: 1024px) {
   html .cv-scroll, html .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
-  html .cv-scroll > table { min-width: 100%; }
+  html .cv-scroll > table, html .cv-scroll > table.data-table:not(.cards-sm) { min-width: 100%; }
   html .cv-scroll > table :is(th, td):first-child {
     position: sticky; left: 0; z-index: 1;
     background: var(--bg-card, #fff);
     box-shadow: 8px 0 10px -8px rgba(20, 24, 40, 0.18);
   }
+  html .cv-scroll > table thead th { top: 0; }
   html .cv-scroll > table thead th:first-child { z-index: 3; }
   html .cv-scroll > table :is(th, td) { white-space: nowrap; }
   html .cv-scroll > table :is(th, td):first-child { white-space: normal; min-width: 110px; max-width: 150px; }
