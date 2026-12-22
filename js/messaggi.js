@@ -181,6 +181,8 @@ const MSG_REF_TIPI = {
   prodotto: { label: 'Prodotto', icon: () => Icons.shirt(13),        sezioni: ['prodotti'] },
   evento:   { label: 'Evento',   icon: () => Icons.calendarDays(13), sezioni: ['planner'] },
   pagina:   { label: 'Pagina',   icon: () => Icons.link(13),         sezioni: [] },
+  // Questionario anonimo (2026-12-22): si apre solo da qui, lo manda l'admin a tutti
+  questionario: { label: 'Da compilare', icon: () => Icons.edit(13), sezioni: [] },
 };
 
 // Gli elementi cliccabili si riconoscono da cosa aprono
@@ -232,6 +234,7 @@ const MsgRef = {
   },
 
   canOpen(ref) {
+    if (ref.tipo === 'questionario') return true;
     const sezioni = ref.tipo === 'pagina' ? [this.sezione(ref)] : MSG_REF_TIPI[ref.tipo]?.sezioni || [];
     return sezioni.some(id => Nav.isAllowed(id));
   },
@@ -239,6 +242,7 @@ const MsgRef = {
   open(ref) {
     if (!this.canOpen(ref)) { showToast('Non hai accesso a questa scheda', 'error'); return; }
     closeModal('msg-modal');
+    if (ref.tipo === 'questionario') { openQuestionario(); return; }
     if (ref.tipo === 'ordine') {
       if (!TCFactory.getOrderById(ref.id)) { showToast('Ordine non trovato', 'error'); return; }
       openOrderDetail(ref.id);
