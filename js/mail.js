@@ -77,7 +77,7 @@ const MailBox = {
   async loadLista({ altre = false } = {}) {
     const gen = ++this._gen;
     if (!altre) this.pronta = false;   // finché l'elenco non arriva davvero la pagina non dice «Hai risposto a tutto»
-    if (this.vista === 'bozze') {   // le bozze salvate non sono conversazioni: si leggono da mail_bozze
+    if (this.vista === 'bozze' && !this.cerca) {   // le bozze salvate non sono conversazioni: si leggono da mail_bozze
       await MailBozze.load();
       if (gen !== this._gen) return false;
       this.fili = []; this.altre = false; this.pronta = true; this.errore = null;
@@ -85,7 +85,8 @@ const MailBox = {
     }
     const prima = altre && this.fili.length ? this.fili[this.fili.length - 1].ultima_at : null;
     const r = await this._conTempo(() => this._rpc('tc_mail_lista', {
-      p_casella: this.casella || this.gruppo?.join(',') || null, p_vista: this.vista, p_cerca: this.cerca || null, p_prima: prima, p_limite: MAIL_PAGINA, p_tag: this.tag,
+      p_casella: this.casella || this.gruppo?.join(',') || null, p_vista: this.cerca ? 'tutto' : this.vista, p_cerca: this.cerca || null,   // con la ricerca: tutte le schede (Tutte, Inviate, Archivio…)
+      p_prima: prima, p_limite: MAIL_PAGINA, p_tag: this.tag,
     })).catch(e => { if (gen === this._gen) throw e; return null; });   // di un filtro già cambiato non importa l'errore
     if (gen !== this._gen) return false;
     const nuovi = r.fili || [];
@@ -706,7 +707,7 @@ function mailAzioneTask(id) {
 function renderMailList() {
   const list = document.getElementById('mail-list');
   if (!list) return;
-  if (MailBox.vista === 'bozze' && !MailBox.errore) { renderMailBozzeList(list); return; }
+  if (MailBox.vista === 'bozze' && !MailBox.cerca && !MailBox.errore) { renderMailBozzeList(list); return; }
   if (!MailBox.errore && !MailBox.pronta && !MailBox.fili.length) { list.innerHTML = `<div class="empty-list">Caricamento…</div>`; return; }
   if (MailBox.errore && !MailBox.pronta) { list.innerHTML = `<div class="empty-list">${escapeHtml(MailBox.errore.message)}<br><button type="button" class="btn btn-secondary btn-sm" style="margin-top:12px" onclick="MailBox.errore=null;reloadMailList()">Riprova</button></div>`; return; }
   if (!MailBox.fili.length) {
@@ -717,7 +718,7 @@ function renderMailList() {
   const aperto = MailBox.chiave(MailBox.aperto);
   const tutte = !MailBox.casella && !MailBox.gruppo;
   const conStato = mailConStato();
-  const nota = MailBox.vista === 'archiviati' ? `<p class="mail-list-note">Le mail risolte (col tasto Risolto o da sole, a lavoro fatto) e quelle automatiche. Clic sul Risolto verde per riportarne una in Tutte. Se il cliente riscrive per chiedere altro torna fuori da sola.</p>` : '';
+  const nota = MailBox.cerca ? `<p class="mail-list-note">Risultati da tutte le schede: Tutte, Inviate e Archivio.</p>` : MailBox.vista === 'archiviati' ? `<p class="mail-list-note">Le mail risolte (col tasto Risolto o da sole, a lavoro fatto) e quelle automatiche. Clic sul Risolto verde per riportarne una in Tutte. Se il cliente riscrive per chiedere altro torna fuori da sola.</p>` : '';
   const testa = `
     <div class="mail-riga mail-riga-testa" aria-hidden="true">
       <span></span><span>Arrivo</span><span>Nome</span><span>Contatti</span><span>Ordine</span><span></span><span></span><span>Contesto</span><span></span>
