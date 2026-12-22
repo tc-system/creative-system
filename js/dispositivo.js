@@ -100,3 +100,97 @@ Disp.init();
   document.addEventListener('touchend', fine, { passive: true });
   document.addEventListener('touchcancel', fine, { passive: true });
 })();
+
+// ── Touch: trascinamento degli elementi «draggable» (coda DTF, Planner, pulsanti, team…) ──
+// Col dito il trascinamento HTML del computer non parte (o parte male a seconda del telefono).
+// Qui: si tiene premuto ~450 ms, l'elemento si «stacca» (copia che segue il dito) e si inviano
+// gli stessi eventi del mouse (dragstart, dragover, drop, dragend) agli stessi gestori:
+// le sezioni funzionano senza codice a parte. Muovendo il dito prima, è un normale scorrimento.
+(() => {
+  const ATTESA = 450, TOLLERANZA = 10;
+  let s = null;   // { el, x0, y0, timer, attivo, copia, dt, sopra, dx, dy }
+
+  const evento = (tipo, bersaglio, x, y) => {
+    let ev;
+    try { ev = new DragEvent(tipo, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: s.dt }); }
+    catch { ev = new Event(tipo, { bubbles: true, cancelable: true }); Object.assign(ev, { clientX: x, clientY: y, dataTransfer: s.dt }); }
+    // Alcuni browser non accettano dataTransfer nel costruttore: lo si aggiunge a mano
+    if (!ev.dataTransfer) Object.defineProperty(ev, 'dataTransfer', { value: s.dt });
+    bersaglio.dispatchEvent(ev);
+    return ev;
+  };
+  const sotto = (x, y) => {
+    s.copia.style.display = 'none';
+    const el = document.elementFromPoint(x, y);
+    s.copia.style.display = '';
+    return el;
+  };
+  const scorriBordo = (y) => {   // vicino ai bordi dello schermo la pagina scorre da sola
+    const m = 70, h = window.innerHeight;
+    const passo = y < m ? -(m - y) / 3 : y > h - m - 80 ? (y - (h - m - 80)) / 3 : 0;
+    if (!passo) return;
+    const main = document.getElementById('main-content');
+    (main && main.scrollHeight > main.clientHeight + 5 ? main : document.scrollingElement)?.scrollBy(0, passo);
+  };
+  const avvia = () => {
+    const r = s.el.getBoundingClientRect();
+    try { s.dt = new DataTransfer(); } catch { const d = {}; s.dt = { setData: (k, v) => { d[k] = v; }, getData: (k) => d[k] || '', effectAllowed: 'all', dropEffect: 'move', types: [], items: [], files: [] }; }
+    s.attivo = true;
+    s.dx = s.x0 - r.left; s.dy = s.y0 - r.top;
+    s.copia = s.el.cloneNode(true);
+    Object.assign(s.copia.style, {
+      position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: 0,
+      zIndex: 5000, pointerEvents: 'none', opacity: 0.92, transform: 'scale(1.03)', transition: 'transform 120ms',
+      boxShadow: '0 18px 40px -12px rgba(20, 24, 40, 0.45)', borderRadius: getComputedStyle(s.el).borderRadius,
+    });
+    s.copia.removeAttribute('id');
+    document.body.appendChild(s.copia);
+    navigator.vibrate?.(12);
+    evento('dragstart', s.el, s.x0, s.y0);
+  };
+  const fine = (annulla) => {
+    if (!s) return;
+    clearTimeout(s.timer);
+    if (s.attivo) {
+      if (!annulla && s.sopra) evento('drop', s.sopra, s.xu, s.yu);
+      evento('dragend', s.el, s.xu, s.yu);
+      s.copia?.remove();
+    }
+    s = null;
+  };
+
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !Disp.tocco()) return;
+    const el = e.target.closest?.('[draggable="true"]');
+    if (!el || e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const t = e.touches[0];
+    s = { el, x0: t.clientX, y0: t.clientY, xu: t.clientX, yu: t.clientY, attivo: false };
+    s.timer = setTimeout(() => { if (s && !s.attivo) avvia(); }, ATTESA);
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!s) return;
+    const t = e.touches[0];
+    if (!s.attivo) {
+      if (Math.hypot(t.clientX - s.x0, t.clientY - s.y0) > TOLLERANZA) fine(true);   // è uno scorrimento
+      return;
+    }
+    e.preventDefault();   // trascinando la pagina non scorre
+    s.xu = t.clientX; s.yu = t.clientY;
+    s.copia.style.left = `${t.clientX - s.dx}px`;
+    s.copia.style.top = `${t.clientY - s.dy}px`;
+    const el = sotto(t.clientX, t.clientY);
+    if (el && el !== s.sopra) {
+      if (s.sopra) evento('dragleave', s.sopra, t.clientX, t.clientY);
+      evento('dragenter', el, t.clientX, t.clientY);
+    }
+    s.sopra = el || null;
+    if (el) evento('dragover', el, t.clientX, t.clientY);
+    scorriBordo(t.clientY);
+  }, { passive: false });
+
+  document.addEventListener('touchend', () => fine(false), { passive: true });
+  document.addEventListener('touchcancel', () => fine(true), { passive: true });
+  // Durante l'attesa niente menu del tasto destro / anteprima del browser sugli elementi trascinabili
+  document.addEventListener('contextmenu', (e) => { if (s && Disp.tocco()) e.preventDefault(); });
+})();

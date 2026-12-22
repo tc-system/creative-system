@@ -523,3 +523,25 @@ html.tocco .com-negozio-btn.is-drag { touch-action: none; transform-origin: cent
 @media (max-width: 1024px) {
   html .td-tag, html .ctrl-prob { white-space: normal; max-width: 100%; height: auto; text-align: left; flex-shrink: 1; }
 }
+
+/* ───────────────────────────────────────────────
+   13. ORDINI → DTF: riquadri Negozi e Conto terzi leggibili (etichetta sopra il numero)
+   ─────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  html .dtf-fisse { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html .dtf-fisse > :not(.dtf-fissa) { grid-column: 1 / -1; }
+  html .dtf-fissa { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
+  html .dtf-fissa-numeri { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
+  html .dtf-fissa-numeri span { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 10px; }
+  html .dtf-fissa-numeri strong { font-size: 1rem; }
+}
+@media (max-width: 640px) {
+  html .dtf-fisse { grid-template-columns: minmax(0, 1fr); }
+  html .dtf-fissa-numeri { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html .dtf-fissa-numeri span { padding: 6px 8px; }
+  html .dtf-fissa-numeri small { font-size: 0.6rem; }
+  html .dtf-fissa-numeri strong { font-size: 0.9rem; }
+}
+
+/* Touch: gli elementi trascinabili si spostano tenendo premuto (js/dispositivo.js), non col trascinamento del browser */
+html.tocco [draggable="true"] { -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
