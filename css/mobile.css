@@ -1,0 +1,371 @@
+/* ═══════════════════════════════════════════════════════════════
+   TELEFONO E TABLET
+   Caricato per ultimo: qui tutto ciò che adatta il gestionale a telefono (≤ 640px)
+   e tablet (641–1180px). Le classi sul <html> le mette js/dispositivo.js:
+   dev-telefono / dev-tablet / dev-computer, compatto (≤ 1024px), tocco (schermo touch).
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────
+   1. TOCCO: niente zoom sui campi, tasti comodi, niente "hover" appiccicato
+   ─────────────────────────────────────────────── */
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html.tocco { -webkit-tap-highlight-color: transparent; }
+html.tocco button, html.tocco a, html.tocco [role="button"], html.tocco label, html.tocco select { touch-action: manipulation; }
+
+/* iPhone ingrandisce la pagina se un campo ha il testo sotto i 16px: sul telefono tutti a 16px */
+@media (max-width: 640px) {
+  html.tocco :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) { font-size: 16px !important; }
+}
+
+/* Su touch le card che si colorano "passandoci sopra" restano colorate dopo il tocco: si tiene l'aspetto normale */
+@media (hover: none) {
+  .list-shell .order-row-item:hover { background-image: var(--lq-fill); box-shadow: var(--lq-rim), var(--lq-drop); }
+  .list-shell .order-row-item:is(.order-giallo, .order-urgent, .order-near-deadline):hover {
+    background-image: var(--striscia), var(--lq-fill);
+    background-size: 25px 100%, 25px 100%, 25px 100%, 12px 100%, 25px 100%, 100% 100%;
+    background-position: 0 0, 0 0, 0 0, 25px 0, 0 0, 0 0;
+  }
+  .list-shell .order-row-item:active { transform: scale(0.99); }
+}
+
+/* Scorrimento: niente rimbalzo della pagina dietro le finestre e i fogli */
+.modal-overlay { overscroll-behavior: contain; }
+.modal-overlay .modal, .modal-overlay .modal-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* ───────────────────────────────────────────────
+   2. NAVIGAZIONE
+   Telefono: barra in basso (già in app.css).
+   Tablet in verticale (641–860): barra in basso al posto del menu a scomparsa.
+   ─────────────────────────────────────────────── */
+
+@media (min-width: 641px) and (max-width: 860px) {
+  :root { --bn-height: 64px; --bn-gap: 14px; }
+  .sidebar, .sidebar-scrim, .menu-toggle { display: none !important; }
+  .app-main { padding-bottom: calc(var(--bn-height) + var(--bn-gap) * 2 + env(safe-area-inset-bottom)); }
+
+  .bottom-nav {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    position: fixed; z-index: 80;
+    left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--bn-gap) + env(safe-area-inset-bottom));
+    width: min(560px, calc(100vw - 2 * var(--bn-gap)));
+    height: var(--bn-height);
+    padding: 6px; border-radius: 26px;
+    background-color: var(--lq-dark-glass);
+    -webkit-backdrop-filter: var(--lq-blur); backdrop-filter: var(--lq-blur);
+    border: 0;
+    box-shadow: var(--lq-dark-rim), 0 16px 30px -12px rgba(0, 0, 0, 0.5);
+  }
+  .bottom-nav::before { display: none; }
+  .bn-item {
+    position: relative; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px;
+    border-radius: 20px; color: var(--frame-muted); font-size: 0.8rem; font-weight: 700;
+    transition: background-color var(--transition), color var(--transition), transform var(--dur-fast) var(--ease-out);
+  }
+  .bn-item:active { transform: scale(0.95); }
+  .bn-item.active, html.dark .bn-item.active { background: var(--bn-active-bg); box-shadow: var(--lq-dark-rim); color: var(--lq-yellow); }
+  .bn-icon { position: relative; display: inline-flex; }
+  .bn-icon svg { width: 22px; height: 22px; }
+  .bn-badge {
+    position: absolute; top: -6px; right: -10px; min-width: 17px; padding: 0 4px; border-radius: 999px;
+    background: #ef4444; color: #fff; font-size: 0.6rem; font-weight: 800; line-height: 17px; text-align: center;
+    box-shadow: 0 0 0 2px var(--lq-frame);
+  }
+
+  /* Pannello «Altro» dal basso, come sul telefono */
+  .more-sheet { padding: 6px 14px calc(16px + env(safe-area-inset-bottom)); max-height: 85vh; }
+  .sheet-handle { width: 40px; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--text-muted) 45%, transparent); margin: 4px auto 12px; }
+  .more-user { margin-bottom: 8px; }
+  .more-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .more-item { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 8px 12px; border-radius: 16px; color: var(--text-primary); }
+  .more-item:active, .more-item.active { background: var(--fill-hover); }
+  .more-item .nav-item-icon { color: var(--text-secondary); }
+  .more-item-text { flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+  .more-item-text strong { font-size: 0.95rem; }
+  .more-item-text small { font-size: 0.75rem; color: var(--text-muted); }
+  .toast-container { bottom: calc(var(--bn-height) + var(--bn-gap) * 2 + env(safe-area-inset-bottom)); }
+}
+
+/* Intestazione del pannello Altro con «Personalizza» */
+.more-testa { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 4px 8px; }
+.more-testa strong { font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.more-personalizza {
+  min-height: 36px; padding: 0 16px; border-radius: 999px; border: 0; cursor: pointer;
+  background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: 0.85rem; font-weight: 800;
+}
+.more-item-pin { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.more-pin {
+  flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--bg-secondary); color: var(--text-muted);
+}
+.more-item-pin.pinned .more-pin { background: var(--lq-yellow, #FCD34D); color: #1F2937; }
+.more-item-pin.pinned .nav-item-icon { color: var(--text-primary); }
+
+/* Etichette sotto le icone sul telefono: mai tagliate a metà */
+@media (max-width: 640px) {
+  .bn-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+}
+
+/* ───────────────────────────────────────────────
+   3. BARRA IN ALTO
+   ─────────────────────────────────────────────── */
+
+/* Ordini: titolo e azioni in alto, poi ricerca a tutta larghezza, poi le tendine */
+@media (max-width: 1024px) {
+  .app-toolbar:has(.ordini-tb) { flex-wrap: wrap; row-gap: 10px; }
+  .app-toolbar:has(.ordini-tb) .toolbar-title { flex: 1 1 auto; }
+  .toolbar-center:has(.ordini-tb) { order: 10; flex: 1 1 100%; margin-left: 0; }
+  .ordini-tb { width: 100%; flex-wrap: wrap; gap: 8px; }
+  .ordini-tb-cerca { flex: 1 1 100%; width: auto; max-width: none; min-width: 0; height: 46px; }
+  .ordini-tb-sel { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 30px 0 14px; background-position: right 10px center, 0 0, 0 0; }
+  .ordini-tb-info { flex: none; }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+  /* Tablet: ricerca larga e tendine accanto, su una riga */
+  .ordini-tb { flex-wrap: nowrap; }
+  .ordini-tb-cerca { flex: 1 1 auto; }
+  .ordini-tb-sel { flex: 0 0 auto; }
+}
+
+/* Telefono: azioni della barra solo icona (il testo resta per lettori di schermo e tooltip) */
+@media (max-width: 640px) {
+  .app-toolbar .app-header-actions { gap: 6px; flex-wrap: nowrap; }
+  .app-toolbar .app-header-actions .btn { min-height: 44px; min-width: 44px; }
+}
+
+/* ───────────────────────────────────────────────
+   4. ORDINI A SCHEDE (telefono e tablet in verticale)
+   La scheda la disegna renderOrderRow quando Disp.compatto()
+   ─────────────────────────────────────────────── */
+
+/* Tasti per ordinare / raggruppare al posto dell'intestazione a colonne */
+.oc-ordina { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 6px; }
+.oc-ordina::-webkit-scrollbar { display: none; }
+.oc-ordina-voce { flex: none; }
+.oc-ordina .sort-hdr {
+  min-height: 38px; padding: 0 14px; border-radius: 999px; border: 0; cursor: pointer; white-space: nowrap;
+  background: var(--lq-fill); box-shadow: var(--lq-rim), var(--lq-drop);
+  color: var(--text-secondary); font: inherit; font-size: 0.82rem; font-weight: 800;
+}
+.oc-ordina .sort-hdr.active { background: var(--text-primary); color: var(--bg-primary); box-shadow: none; }
+.oc-ordina .sort-arrow { margin-left: 2px; }
+
+.order-rows:has(> .order-card) { overflow: visible; }
+.order-rows > .order-card { min-width: 0; }
+
+.list-shell .order-row-item.order-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  padding: 14px 14px 12px 22px;
+  border-radius: 22px;
+}
+/* Striscia colorata più sottile sulla scheda */
+.list-shell .order-row-item.order-card:is(.order-giallo, .order-urgent, .order-near-deadline),
+.list-shell .order-row-item.order-card:is(.order-giallo, .order-urgent, .order-near-deadline):hover {
+  background-size: 9px 100%, 9px 100%, 9px 100%, 8px 100%, 9px 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0, 9px 0, 0 0, 0 0;
+}
+
+.oc-testa { display: flex; align-items: flex-start; gap: 10px; }
+.order-card .orc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.order-card .orc-nome {
+  display: block; white-space: normal; overflow: visible; max-width: none;
+  font-size: 1rem; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere;
+}
+.order-card .orc-desc { display: block; white-space: normal; font-size: 0.78rem; line-height: 1.3; color: var(--text-secondary); }
+.order-card .orc-tags { flex: none; display: flex; gap: 4px; }
+.order-card .orc-tag { min-height: 26px; }
+
+.oc-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.oc-data { display: flex; flex-direction: column; font-size: 0.88rem; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.oc-data small { font-size: 0.66rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.order-near-deadline .oc-scade { color: #B91C1C; }
+.order-card .oc-meta .orc-files { margin-left: auto; display: flex; gap: 6px; flex-wrap: nowrap; }
+.order-card .file-quick-btn { width: 40px; height: 40px; }
+
+.oc-gruppi { display: flex; flex-direction: column; gap: 6px; }
+.oc-gruppo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.oc-gruppo-nome {
+  flex: 0 0 74px; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.oc-gruppo .orc-pills { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.oc-gruppo .stage-cell { display: contents; }
+.order-card .stage-pill { min-height: 34px; padding: 4px 12px; font-size: 0.78rem; }
+.oc-gruppo.manca { border-radius: 12px; padding: 4px 8px; margin: 0 -8px; background: color-mix(in srgb, #EF4444 10%, transparent); }
+.oc-manca { font-size: 0.8rem; font-weight: 800; color: #B91C1C; }
+
+/* Evasione, pagamento e archivio su un fondo leggermente più scuro (niente linee) */
+.oc-azioni {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 2px -6px -4px -10px; padding: 6px; border-radius: 16px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+}
+.oc-azioni .orc-evasione { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.oc-azioni .evas-tasti { display: flex; }
+.oc-azioni .evas-btn { width: 44px; height: 44px; }
+.oc-azioni .evas-trk, .oc-azioni .evas-trk-box { width: 140px; max-width: 40vw; min-width: 0; flex: 1 1 auto; height: 40px; }
+.oc-azioni .orc-payment { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; justify-content: flex-end; }
+.oc-azioni .pay-tasti { display: flex; }
+.oc-azioni .pay-tasti .stage-pill { min-height: 40px; min-width: 44px; }
+.oc-azioni .pay-euro { min-height: 40px; padding: 0 14px; }
+.oc-azioni .orc-archivio { display: flex; flex: none; }
+.oc-azioni .arch-btn { height: 44px; min-width: 44px; padding: 0 10px; }
+@media (max-width: 400px) { .oc-azioni .arch-btn span { display: none; } }
+
+/* Tablet in verticale: schede su due colonne */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .list-shell .order-rows:has(> .order-card) { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; align-items: start; }
+  .order-rows:has(> .order-card) > :not(.order-card) { grid-column: 1 / -1; }
+}
+/* Telefono: schede a tutta larghezza */
+@media (max-width: 640px) {
+  .list-shell .order-rows:has(> .order-card) { gap: 8px; }
+  .list-shell .order-row-item.order-card { padding: 12px 12px 10px 20px; }
+}
+
+/* Gruppi (raggruppamento per lavorazione) a schede */
+.order-rows:has(> .order-card) .order-group-head { margin-top: 6px; }
+
+/* Gruppi di lavorazione affiancati (nome sopra, pulsanti sotto): la scheda resta bassa */
+.order-card .oc-gruppi { flex-direction: row; flex-wrap: wrap; gap: 8px 18px; }
+.order-card .oc-gruppo { flex-direction: column; align-items: flex-start; gap: 4px; }
+.order-card .oc-gruppo-nome { flex: none; max-width: 140px; }
+.order-card .oc-gruppo.manca { margin: 0; }
+
+/* ───────────────────────────────────────────────
+   5. LISTA ORDINI SUL TELEFONO: filtri in una fila che scorre di lato
+   (lavorazioni, DTF, Archivio, poi i tipi): la lista si vede subito
+   ─────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  html .lav-boxes-wrap { margin: 0 -10px 10px; padding: 0 0 12px; }
+  html .lav-boxes.ord-lav {
+    flex-wrap: nowrap; overflow-x: auto; gap: 8px; align-items: stretch;
+    padding: 4px 10px 6px; scroll-padding: 0 10px; scrollbar-width: none;
+  }
+  html .lav-boxes.ord-lav::-webkit-scrollbar { display: none; }
+  html .lav-boxes.ord-lav > * { flex: 0 0 auto; }
+  html .lav-boxes.ord-lav .lav-gruppo { flex: 0 0 auto; padding: 5px 5px 5px 2px; border-radius: 20px; }
+  html .lav-boxes.ord-lav .lav-gruppo-boxes { flex-wrap: nowrap; gap: 5px; }
+  html .lav-boxes.ord-lav .lav-box.lav-box-riga { flex: 0 0 auto; min-width: 0; min-height: 48px; padding: 6px 12px; gap: 10px; }
+  html .lav-boxes.ord-lav .lav-box-riga .lav-box-nome { font-size: 0.78rem; white-space: nowrap; }
+  html .lav-boxes.ord-lav .lav-box-riga .lav-box-n { font-size: 1.25rem; }
+  html .lav-boxes.ord-lav > .lav-box-tutti { min-height: 58px; align-self: center; }
+  html .lav-boxes.ord-lav > .lav-box-archivio { flex: 0 0 76px; min-height: 58px; align-self: center; }
+
+  html .list-shell .tag-sezioni {
+    flex-wrap: nowrap; overflow-x: auto; gap: 8px; margin: 0 -10px 12px; padding: 2px 10px 6px; scrollbar-width: none;
+  }
+  html .list-shell .tag-sezioni::-webkit-scrollbar { display: none; }
+  html .list-shell .tag-sezioni > .tag-sezione { flex: 0 0 auto; min-height: 44px; padding: 6px 14px; }
+}
+
+/* ───────────────────────────────────────────────
+   6. FINESTRE (fogli dal basso sul telefono)
+   ─────────────────────────────────────────────── */
+
+/* Modulo d'ordine: sul telefono Salva bozza e Crea ordine in una barra fissa in fondo al foglio */
+.of-barra-tel { display: none; }
+@media (max-width: 640px) {
+  #order-form-modal .of-header-actions > .btn { display: none; }
+  #order-form-modal .of-header { flex-wrap: nowrap; align-items: flex-start; }
+  #order-form-modal .of-header-titolo { flex: 1; min-width: 0; gap: 10px; }
+  .of-barra-tel {
+    display: flex; gap: 8px;
+    position: sticky; bottom: 0; z-index: 5;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--bg-card, #fff) 88%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+    box-shadow: 0 -10px 24px -16px rgba(20, 24, 40, 0.35);
+  }
+  .of-barra-tel .btn { flex: 1; min-height: 50px; justify-content: center; font-size: 1rem; }
+  .of-barra-tel .btn-primary { flex: 1.4; }
+
+  /* Fogli: maniglia in alto per trascinarli giù (js/dispositivo.js) e altezza piena */
+  .modal-overlay > .modal { max-height: calc(100dvh - max(16px, env(safe-area-inset-top))); }
+  .modal-overlay > .modal > .modal-header:first-child {
+    position: sticky; top: 0; z-index: 4;
+    background: color-mix(in srgb, var(--bg-card, #fff) 90%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  }
+}
+
+/* Tabelle larghe dentro le finestre (modulo d'ordine): si scorrono di lato col dito, con un'ombra che lo suggerisce */
+@media (max-width: 1024px) {
+  .mod-table-scroll, .om-scroll {
+    overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    background:
+      linear-gradient(90deg, var(--bg-card, #fff) 30%, transparent) left / 24px 100% no-repeat local,
+      linear-gradient(270deg, var(--bg-card, #fff) 30%, transparent) right / 24px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(20, 24, 40, 0.18), transparent) left / 10px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(20, 24, 40, 0.18), transparent) right / 10px 100% no-repeat scroll;
+  }
+}
+
+/* Maniglia dei fogli sul telefono: dice che si possono trascinare giù */
+@media (max-width: 640px) {
+  .modal-overlay > .modal::before {
+    content: ''; display: block; position: sticky; top: 0; z-index: 6;
+    width: 40px; height: 5px; margin: 8px auto -13px; border-radius: 999px;
+    background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  }
+  .modal-overlay > .modal.more-sheet::before { display: none; }   /* Altro ha già la sua */
+}
+
+/* ───────────────────────────────────────────────
+   7. MODULO D'ORDINE: ogni riga è una scheda con i campi etichettati (telefono e tablet)
+   Stesse celle della tabella (js/app.js renderModuleRows), disposte su una griglia
+   ─────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  html .mod-table-scroll { overflow: visible; background: none; }
+  html .mod-table-scroll .mod-table { width: 100% !important; table-layout: auto !important; }
+  .mod-table thead { display: none; }
+  .mod-table tbody { display: grid; gap: 10px; }
+  .mod-table tr.mod-riga {
+    display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 8px;
+    padding: 12px; border-radius: 16px;
+    background: var(--bg-card, #fff);
+    box-shadow: 0 1px 2px rgba(20, 24, 40, 0.06), 0 6px 16px -10px rgba(20, 24, 40, 0.25);
+  }
+  html .mod-table tbody tr.mod-riga td { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0; border: 0; background: none !important; text-align: left !important; }
+  .mod-table tr.mod-riga td[data-l]::before {
+    content: attr(data-l); font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted);
+  }
+  .mod-table tr.mod-riga .mod-input { width: 100%; min-height: 42px; padding: 8px 10px; border-radius: 10px; background: var(--bg-secondary); font-size: 0.95rem; }
+  .mod-table tr.mod-riga .mr-tot .mod-calc { min-height: 42px; display: flex; align-items: center; font-weight: 800; font-size: 0.95rem; }
+
+  .mod-table tr.mod-riga .mr-arr  { grid-column: 1 / 3;  grid-row: 1; justify-content: flex-end; align-items: flex-start; }
+  .mod-table tr.mod-riga .mr-arr::before { display: none; }
+  .mod-table tr.mod-riga .mr-cod  { grid-column: 3 / 9;  grid-row: 1; }
+  .mod-table tr.mod-riga .mr-az   { grid-column: 9 / 13; grid-row: 1; flex-direction: row !important; justify-content: flex-end; align-items: flex-start; gap: 6px !important; }
+  .mod-table tr.mod-riga .mr-desc { grid-column: 1 / 13; grid-row: 2; }
+  .mod-table tr.mod-riga .mr-cat  { grid-column: 1 / 5;  grid-row: 3; }
+  .mod-table tr.mod-riga .mr-col  { grid-column: 5 / 10; grid-row: 3; }
+  .mod-table tr.mod-riga .mr-tg   { grid-column: 10 / 13; grid-row: 3; }
+  .mod-table tr.mod-riga .mr-qnt  { grid-column: 1 / 4;  grid-row: 4; }
+  .mod-table tr.mod-riga .mr-prezzo { grid-column: 4 / 8; grid-row: 4; }
+  .mod-table tr.mod-riga .mr-tot  { grid-column: 8 / 13; grid-row: 4; }
+  .mod-table tr.mod-riga .mr-int  { grid-column: 1 / 7;  grid-row: 5; }
+  .mod-table tr.mod-riga .mr-est  { grid-column: 7 / 13; grid-row: 5; }
+  /* Ordinato e Neutro: spunta con l'etichetta accanto, tasto largo da toccare */
+  .mod-table tr.mod-riga .mr-ord  { grid-column: 1 / 7;  grid-row: 6; }
+  .mod-table tr.mod-riga .mr-neu  { grid-column: 7 / 13; grid-row: 6; }
+  html .mod-table tr.mod-riga :is(.mr-ord, .mr-neu) {
+    flex-direction: row-reverse !important; justify-content: flex-end; align-items: center; gap: 10px !important;
+    min-height: 44px; padding: 0 12px !important; border-radius: 10px; background: var(--bg-secondary) !important;
+  }
+  .mod-table tr.mod-riga :is(.mr-ord, .mr-neu)::before { font-size: 0.78rem !important; color: var(--text-secondary) !important; }
+  .mod-table tr.mod-riga :is(.mr-ord, .mr-neu) input[type="checkbox"] { width: 22px; height: 22px; margin: 0; }
+
+  .mod-table tr.mod-riga .mr-arr .mod-arr { width: 42px; height: 42px; }
+  .mod-table tr.mod-riga .mr-az .btn-icon { width: 42px; height: 42px; border-radius: 12px; background: var(--bg-secondary); }
+  .mod-table tr.mod-riga .mr-az .btn-icon svg { width: 16px; height: 16px; }
+
+  /* Pannello del modulo: tasti in alto che vanno a capo, «Aggiungi riga» grande */
+  .mod-panel-head > div:last-child { flex-wrap: wrap; justify-content: flex-end; }
+  .mod-panel [onclick^="addModRow"] { width: 100%; min-height: 46px; justify-content: center; margin-top: 12px !important; font-size: 0.92rem; }
+}
+/* Tablet: due righe affiancate */
+@media (min-width: 700px) and (max-width: 1024px) {
+  .mod-table tbody { grid-template-columns: 1fr 1fr; }
+}
