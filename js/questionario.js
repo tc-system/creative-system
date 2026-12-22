@@ -1,7 +1,7 @@
 /**
  * T&C Factory — Questionario anonimo (2026-12-22)
- * Ogni account lo compila dal menu del profilo o dal link #/questionario:
- * serve a capire cosa conviene sviluppare. Sul database non resta chi l'ha mandato
+ * Si apre SOLO dai Messaggi: l'admin lo manda a tutti (Centro di controllo → Questionario → Invia a tutti)
+ * e ognuno lo compila dal tasto nel messaggio. Serve a capire cosa conviene sviluppare. Sul database non resta chi l'ha mandato
  * né quando (solo il mese); i risultati li vede l'admin nel Centro di controllo → Questionario,
  * domanda per domanda e in ordine sparso, così le risposte di una persona non stanno in fila.
  */
@@ -132,21 +132,44 @@ async function loadQuestionarioRisultati() {
   refreshControlPage();
 }
 
-function qzLink() { return `${location.origin}${location.pathname}#/questionario`; }
+// Account che non sono persone: non ricevono il questionario
+const QZ_ESCLUSI = ['claude', 'tcfactory'];
+const QZ_TESTO = 'Ti chiedo qualche minuto per un questionario ANONIMO: serve a decidere cosa migliorare nel gestionale. '
+  + 'Si risponde in poche parole, una riga per domanda. Aprilo dal tasto qui sotto.';
 
-async function qzCopiaLink() {
-  try { await navigator.clipboard.writeText(qzLink()); showToast('Link copiato: mandalo a tutti'); }
-  catch { uiAlert(qzLink()); }
+// Invii già fatti, dai messaggi mandati da questo account
+function qzInvii() {
+  const inv = Messages.sent().filter(m => m.riferimento?.tipo === 'questionario');
+  const ultimo = inv[0];
+  return { ultimo, persone: ultimo ? inv.filter(m => m.created_at.slice(0, 16) === ultimo.created_at.slice(0, 16)).length : 0 };
+}
+
+async function qzInviaATutti() {
+  const me = TCAuth.getNickname();
+  const utenti = (await TCAuth.listUsers().catch(() => [])).map(u => u.nickname).filter(n => n !== me && !QZ_ESCLUSI.includes(n));
+  if (!utenti.length) { uiAlert('Non ho trovato gli account a cui mandarlo.'); return; }
+  const gia = !!qzInvii().ultimo;
+  if (!(await uiConfirm(`Arriva nei Messaggi a ${utenti.length} persone: ${utenti.join(', ')}.`,
+    { title: gia ? 'Reinviare il questionario?' : 'Inviare il questionario?', ok: gia ? 'Reinvia' : 'Invia' }))) return;
+  try {
+    await Messages.send(utenti, QZ_TESTO, { tipo: 'questionario', id: null, label: 'Questionario anonimo' });
+    showToast(`Questionario mandato a ${utenti.length} persone`);
+    refreshControlPage();
+  } catch (e) { uiAlert(e.message); }
 }
 
 function renderQuestionarioRisultati() {
+  const inv = qzInvii();
+  const inviato = inv.ultimo
+    ? `l'ultimo invio è del ${new Date(inv.ultimo.created_at).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} a ${inv.persone} ${inv.persone === 1 ? 'persona' : 'persone'}`
+    : 'non l\'hai ancora mandato';
   const testa = (n) => `
     <section class="glass-card page-card qz-testa">
       <div>
         <h2>${n == null ? 'Questionario anonimo' : n === 1 ? '1 questionario ricevuto' : `${n} questionari ricevuti`}</h2>
-        <p>Chiunque abbia un account lo trova nel menu del suo profilo (in basso a sinistra), oppure col link. Non si salva chi risponde né il giorno: le risposte qui sono mescolate, una domanda alla volta.</p>
+        <p>Si apre solo dal messaggio che arriva a tutti: ${inviato}. Non si salva chi risponde né il giorno: le risposte qui sono mescolate, una domanda alla volta.</p>
       </div>
-      <button type="button" class="btn btn-secondary" onclick="qzCopiaLink()">${Icons.link(15)} Copia il link</button>
+      <button type="button" class="btn btn-primary" onclick="qzInviaATutti()">${Icons.messageCircle(15)} ${inv.ultimo ? 'Reinvia a tutti' : 'Invia a tutti'}</button>
     </section>`;
   if (CtrlQuest.error) return `${testa(null)}<div class="glass-card page-card"><div class="empty-list">${escapeHtml(CtrlQuest.error.message)}</div></div>`;
   if (!CtrlQuest.righe) return `${testa(null)}<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`;
