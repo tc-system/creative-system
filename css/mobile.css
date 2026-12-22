@@ -545,3 +545,17 @@ html.tocco .com-negozio-btn.is-drag { touch-action: none; transform-origin: cent
 
 /* Touch: gli elementi trascinabili si spostano tenendo premuto (js/dispositivo.js), non col trascinamento del browser */
 html.tocco [draggable="true"] { -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* Tasti in fondo alle finestre (modulo prodotto, fornitore, cliente…): sul telefono restano in fondo
+   al foglio, vanno a capo invece di uscire dallo schermo, e il tasto principale è largo sotto il pollice */
+@media (max-width: 640px) {
+  .modal-overlay > .modal > .modal-footer {
+    position: sticky; bottom: 0; z-index: 4;
+    flex-wrap: wrap; gap: 8px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--bg-card, #fff) 90%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  }
+  .modal-overlay > .modal > .modal-footer > .btn { flex: 1 1 auto; min-height: 46px; justify-content: center; margin: 0 !important; }
+  .modal-overlay > .modal > .modal-footer > .btn-primary { flex: 1 1 100%; order: 10; min-height: 50px; font-size: 1rem; }
+}
