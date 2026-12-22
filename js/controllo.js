@@ -628,6 +628,7 @@ function loadControlExtras() {
   if (Ctrl.view === 'uso') loadUsoMac();
   if (Ctrl.view === 'costi') loadControlCosti();
   if (Ctrl.view === 'costivivi') loadCostiVivi();
+  if (Ctrl.view === 'questionario') loadQuestionarioRisultati();
 }
 
 async function setControlDay(iso) {
@@ -654,7 +655,7 @@ function renderControlPage() {
   }
 
   // Competenze, Team e Uso dei Mac tolte dalla barra il 2026-12-14 (il codice e le automazioni restano)
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi'], ['questionario', 'Questionario']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
@@ -670,6 +671,7 @@ function renderControlPage() {
     : Ctrl.view === 'costi' ? renderControlCosti()
     : Ctrl.view === 'margini' ? renderMargini()
     : Ctrl.view === 'costivivi' ? renderCostiVivi()
+    : Ctrl.view === 'questionario' ? renderQuestionarioRisultati()
     : renderControlMyDay();
 
   root.innerHTML = `

@@ -105,6 +105,12 @@ const Nav = {
   },
 
   show(id, param = null) {
+    // Link del questionario anonimo (#/questionario): si apre la finestra sopra la prima scheda
+    if (id === 'questionario') {
+      id = this.home(); param = null;
+      history.replaceState(null, '', '#/' + id);
+      setTimeout(openQuestionario);
+    }
     if (NAV_ALIASES[id]) { const [nuovo, p] = NAV_ALIASES[id]; id = nuovo; param = typeof p === 'function' ? p(param) : p; }
     if (!this.isAllowed(id)) { id = this.home(); param = null; }
     if (id === 'impostazioni') param = null;
@@ -441,6 +447,7 @@ function toggleProfileMenu(e) {
   menu.className = 'profile-menu popover glass';
   menu.setAttribute('role', 'menu');
   menu.innerHTML = `
+    <button type="button" role="menuitem" onclick="openQuestionario()">${Icons.messageCircle(16)} Questionario anonimo</button>
     <button type="button" role="menuitem" onclick="openPasswordDialog()">${Icons.lock(16)} Cambia password</button>
     <button type="button" role="menuitem" class="danger" onclick="doLogout()">${Icons.logOut(16)} Esci</button>`;
   wrap.appendChild(menu);

@@ -1,0 +1,168 @@
+/**
+ * T&C Factory — Questionario anonimo (2026-12-22)
+ * Ogni account lo compila dal menu del profilo o dal link #/questionario:
+ * serve a capire cosa conviene sviluppare. Sul database non resta chi l'ha mandato
+ * né quando (solo il mese); i risultati li vede l'admin nel Centro di controllo → Questionario,
+ * domanda per domanda e in ordine sparso, così le risposte di una persona non stanno in fila.
+ */
+
+const QUESTIONARIO = [
+  { id: 'tempo',        tipo: 'testo', domanda: 'Qual è la cosa che ti porta via più tempo durante la giornata?' },
+  { id: 'mano',         tipo: 'testo', domanda: 'Cosa fai ancora a mano, copiando o ricontrollando dati da un posto all\'altro?' },
+  { id: 'errori',       tipo: 'testo', domanda: 'Dove sbagli più spesso, o dove è più facile sbagliare?' },
+  { id: 'peggio',       tipo: 'testo', domanda: 'Cosa secondo te oggi è fatto peggio, nel gestionale o nel modo di lavorare?' },
+  { id: 'basta',        tipo: 'testo', domanda: 'Cosa non vorresti più fare?' },
+  { id: 'chiedere',     tipo: 'testo', domanda: 'Quando devi chiedere a un collega o andare a cercare un\'informazione, di solito cos\'è?' },
+  { id: 'interruzioni', tipo: 'testo', domanda: 'Cosa ti interrompe più spesso mentre lavori?' },
+  { id: 'sezione',      tipo: 'scelta', domanda: 'Quale parte del gestionale ti fa perdere più tempo?',
+    scelte: ['Ordini', 'Stampe del giorno', 'Brand (mail, spedizioni)', 'Scorte', 'Prodotti', 'Clienti', 'Planner', 'Cassa', 'Nessuna in particolare'] },
+  { id: 'aiuto',        tipo: 'scala', domanda: 'Quanto ti aiuta oggi il gestionale nel lavoro di tutti i giorni?', min: 'Per niente', max: 'Moltissimo' },
+  { id: 'una_cosa',     tipo: 'testo', domanda: 'Se potessi chiedere una sola cosa nuova nel gestionale, quale sarebbe?' },
+  { id: 'altro',        tipo: 'testo', domanda: 'C\'è altro che vuoi dire?' },
+];
+
+const Questionario = {
+  KEY: 'tcf_questionario_inviato',   // solo in questo browser, per dire «l'hai già compilato»
+  risposte: {},
+  inviato() { try { return !!localStorage.getItem(this.KEY); } catch { return false; } },
+};
+
+function openQuestionario() {
+  document.querySelector('.profile-menu')?.remove();
+  Questionario.risposte = {};
+  const modal = document.getElementById('questionario-modal');
+  const campo = (q, i) => {
+    const n = `<span class="qz-num">${i + 1}</span>`;
+    if (q.tipo === 'testo') return `
+      <div class="qz-domanda"><label class="form-label" for="qz-${q.id}">${n}${escapeHtml(q.domanda)}</label>
+        <textarea id="qz-${q.id}" class="form-textarea" rows="2" maxlength="4000"></textarea></div>`;
+    if (q.tipo === 'scala') return `
+      <div class="qz-domanda" role="group" aria-labelledby="qz-l-${q.id}"><span class="form-label" id="qz-l-${q.id}">${n}${escapeHtml(q.domanda)}</span>
+        <div class="qz-scala">
+          <span>${escapeHtml(q.min)}</span>
+          <div class="segmented" role="radiogroup">${[1, 2, 3, 4, 5].map(v => `<button type="button" role="radio" aria-checked="false"
+            data-q="${q.id}" data-v="${v}" onclick="qzScegli(this)">${v}</button>`).join('')}</div>
+          <span>${escapeHtml(q.max)}</span>
+        </div></div>`;
+    return `
+      <div class="qz-domanda" role="group" aria-labelledby="qz-l-${q.id}"><span class="form-label" id="qz-l-${q.id}">${n}${escapeHtml(q.domanda)}</span>
+        <div class="qz-scelte" role="radiogroup">${q.scelte.map(s => `<button type="button" role="radio" aria-checked="false" class="qz-scelta"
+          data-q="${q.id}" data-v="${escapeHtml(s)}" onclick="qzScegli(this)">${escapeHtml(s)}</button>`).join('')}</div></div>`;
+  };
+  modal.innerHTML = `
+    <div class="modal qz-modal" role="dialog" aria-modal="true" aria-labelledby="qz-title">
+      <div class="modal-header">
+        <h2 id="qz-title">Questionario anonimo</h2>
+        <button class="btn-icon" onclick="closeModal('questionario-modal')" aria-label="Chiudi">${Icons.x()}</button>
+      </div>
+      <form class="modal-body" onsubmit="event.preventDefault();inviaQuestionario()">
+        <div class="qz-intro">
+          <p>Ci aiuta a capire cosa sviluppare per primo nel gestionale. <strong>È anonimo</strong>: non viene salvato chi lo manda né il giorno, e le risposte si leggono una domanda alla volta, mescolate con quelle degli altri.</p>
+          <p>Rispondi solo a quello che vuoi. Più sei concreto (un esempio, un ordine tipo, un passaggio preciso), più è facile sistemarlo.</p>
+          ${Questionario.inviato() ? `<p class="qz-gia">L'hai già compilato da questo computer: se ti viene in mente altro puoi mandarne un altro.</p>` : ''}
+        </div>
+        ${QUESTIONARIO.map(campo).join('')}
+        <div class="qz-azioni">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('questionario-modal')">Annulla</button>
+          <button type="submit" class="btn btn-primary" id="qz-invia">Invia in anonimo</button>
+        </div>
+      </form>
+    </div>`;
+  modal.classList.add('active');
+  modal.onclick = (e) => { if (e.target === modal) closeModal('questionario-modal'); };
+  setTimeout(() => document.getElementById(`qz-${QUESTIONARIO[0].id}`)?.focus(), 50);
+}
+
+// Scala e scelta: un clic sceglie, un secondo clic sulla stessa toglie la risposta
+function qzScegli(btn) {
+  const { q, v } = btn.dataset;
+  const gia = Questionario.risposte[q] === v;
+  if (gia) delete Questionario.risposte[q]; else Questionario.risposte[q] = v;
+  btn.parentElement.querySelectorAll('button').forEach(b => {
+    const on = !gia && b === btn;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on);
+  });
+}
+
+async function inviaQuestionario() {
+  const risposte = {};
+  for (const q of QUESTIONARIO) {
+    if (q.tipo === 'testo') {
+      const t = document.getElementById(`qz-${q.id}`)?.value.trim();
+      if (t) risposte[q.id] = t;
+    } else if (Questionario.risposte[q.id] != null) {
+      risposte[q.id] = q.tipo === 'scala' ? Number(Questionario.risposte[q.id]) : Questionario.risposte[q.id];
+    }
+  }
+  if (!Object.keys(risposte).length) { uiAlert('Rispondi almeno a una domanda.'); return; }
+  const btn = document.getElementById('qz-invia');
+  btn.disabled = true; btn.textContent = 'Invio…';
+  const { data, error } = await supabaseClient.rpc('tc_questionario_invia', { p_risposte: risposte });
+  if (error || !data?.success) {
+    btn.disabled = false; btn.textContent = 'Invia in anonimo';
+    uiAlert(data?.error || 'Invio non riuscito, riprova tra poco.');
+    return;
+  }
+  try { localStorage.setItem(Questionario.KEY, '1'); } catch {}
+  closeModal('questionario-modal');
+  showToast('Grazie! Questionario inviato in anonimo');
+}
+
+// ─────────────────────────────────────────────
+// RISULTATI (Centro di controllo → Questionario, solo admin)
+// ─────────────────────────────────────────────
+
+const CtrlQuest = { righe: null, error: null };
+
+async function loadQuestionarioRisultati() {
+  const { data, error } = await supabaseClient.from('questionario_risposte').select('mese, risposte').limit(1000);
+  CtrlQuest.error = error || null;
+  // Ordine sparso: le risposte non escono nell'ordine in cui sono arrivate
+  CtrlQuest.righe = (data || []).map(r => [Math.random(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  refreshControlPage();
+}
+
+function qzLink() { return `${location.origin}${location.pathname}#/questionario`; }
+
+async function qzCopiaLink() {
+  try { await navigator.clipboard.writeText(qzLink()); showToast('Link copiato: mandalo a tutti'); }
+  catch { uiAlert(qzLink()); }
+}
+
+function renderQuestionarioRisultati() {
+  const testa = (n) => `
+    <section class="glass-card page-card qz-testa">
+      <div>
+        <h2>${n == null ? 'Questionario anonimo' : n === 1 ? '1 questionario ricevuto' : `${n} questionari ricevuti`}</h2>
+        <p>Chiunque abbia un account lo trova nel menu del suo profilo (in basso a sinistra), oppure col link. Non si salva chi risponde né il giorno: le risposte qui sono mescolate, una domanda alla volta.</p>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="qzCopiaLink()">${Icons.link(15)} Copia il link</button>
+    </section>`;
+  if (CtrlQuest.error) return `${testa(null)}<div class="glass-card page-card"><div class="empty-list">${escapeHtml(CtrlQuest.error.message)}</div></div>`;
+  if (!CtrlQuest.righe) return `${testa(null)}<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`;
+  const righe = CtrlQuest.righe;
+  if (!righe.length) return `${testa(0)}<div class="glass-card page-card"><div class="empty-list">Ancora nessuna risposta.</div></div>`;
+
+  const blocco = (q, i) => {
+    const valori = righe.map(r => r.risposte?.[q.id]).filter(v => v != null && v !== '');
+    const titolo = `<div class="page-card-head"><h2><span class="qz-num">${i + 1}</span>${escapeHtml(q.domanda)}</h2>
+      <span class="ctrl-group-hint">${valori.length} ${valori.length === 1 ? 'risposta' : 'risposte'}</span></div>`;
+    if (!valori.length) return `<section class="glass-card page-card qz-ris">${titolo}<div class="page-card-body qz-vuoto">Nessuna risposta.</div></section>`;
+    if (q.tipo === 'testo') return `<section class="glass-card page-card qz-ris">${titolo}
+      <ul class="page-card-body qz-testi">${valori.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></section>`;
+    const voci = q.tipo === 'scala' ? ['1', '2', '3', '4', '5'] : q.scelte;
+    const conta = Object.fromEntries(voci.map(v => [v, 0]));
+    valori.forEach(v => { conta[String(v)] = (conta[String(v)] || 0) + 1; });
+    const max = Math.max(...Object.values(conta), 1);
+    const media = q.tipo === 'scala' ? (valori.reduce((s, v) => s + Number(v), 0) / valori.length).toFixed(1).replace('.', ',') : null;
+    const ordine = q.tipo === 'scala' ? Object.keys(conta) : Object.keys(conta).sort((a, b) => conta[b] - conta[a]);
+    return `<section class="glass-card page-card qz-ris">${titolo}<div class="page-card-body">
+      ${media ? `<p class="qz-media">Media <strong>${media}</strong> su 5 <span>(1 = ${escapeHtml(q.min)}, 5 = ${escapeHtml(q.max)})</span></p>` : ''}
+      <div class="qz-barre">${ordine.map(v => `
+        <div class="qz-barra"><span>${escapeHtml(v)}</span>
+          <div class="qz-barra-fondo"><i style="width:${conta[v] / max * 100}%"></i></div><strong>${conta[v]}</strong></div>`).join('')}
+      </div></div></section>`;
+  };
+  return `${testa(righe.length)}${QUESTIONARIO.map(blocco).join('')}`;
+}
