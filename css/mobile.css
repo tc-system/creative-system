@@ -111,21 +111,19 @@ html.tocco button, html.tocco a, html.tocco [role="button"], html.tocco label, h
    3. BARRA IN ALTO
    ─────────────────────────────────────────────── */
 
-/* Ordini: titolo e azioni in alto, poi ricerca a tutta larghezza, poi le tendine */
-@media (max-width: 1024px) {
-  .app-toolbar:has(.ordini-tb) { flex-wrap: wrap; row-gap: 10px; }
-  .app-toolbar:has(.ordini-tb) .toolbar-title { flex: 1 1 auto; }
-  .toolbar-center:has(.ordini-tb) { order: 10; flex: 1 1 100%; margin-left: 0; }
-  .ordini-tb { width: 100%; flex-wrap: wrap; gap: 8px; }
-  .ordini-tb-cerca { flex: 1 1 100%; width: auto; max-width: none; min-width: 0; height: 46px; }
-  .ordini-tb-sel { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 30px 0 14px; background-position: right 10px center, 0 0, 0 0; }
-  .ordini-tb-info { flex: none; }
-}
-@media (min-width: 641px) and (max-width: 1024px) {
+/* Ordini: titolo e azioni in alto, poi ricerca a tutta larghezza, poi le tendine (quando gli ordini sono a schede) */
+html.compatto .app-toolbar:has(.ordini-tb) { flex-wrap: wrap; row-gap: 10px; }
+html.compatto .app-toolbar:has(.ordini-tb) .toolbar-title { flex: 1 1 auto; }
+html.compatto .toolbar-center:has(.ordini-tb) { order: 10; flex: 1 1 100%; margin-left: 0; }
+html.compatto .ordini-tb { width: 100%; flex-wrap: wrap; gap: 8px; }
+html.compatto .ordini-tb-cerca { flex: 1 1 100%; width: auto; max-width: none; min-width: 0; height: 46px; }
+html.compatto .ordini-tb-sel { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 30px 0 14px; background-position: right 10px center, 0 0, 0 0; }
+html.compatto .ordini-tb-info { flex: none; }
+@media (min-width: 641px) {
   /* Tablet: ricerca larga e tendine accanto, su una riga */
-  .ordini-tb { flex-wrap: nowrap; }
-  .ordini-tb-cerca { flex: 1 1 auto; }
-  .ordini-tb-sel { flex: 0 0 auto; }
+  html.compatto .ordini-tb { flex-wrap: nowrap; }
+  html.compatto .ordini-tb-cerca { flex: 1 1 auto; }
+  html.compatto .ordini-tb-sel { flex: 0 0 auto; }
 }
 
 /* Telefono: azioni della barra solo icona (il testo resta per lettori di schermo e tooltip) */

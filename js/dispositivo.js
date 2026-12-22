@@ -5,7 +5,8 @@
 //   telefono  ≤ 640px                → barra in basso, schede a una colonna
 //   tablet    641–1180px             → in verticale (≤ 860) barra in basso, in orizzontale navbar a icone
 //   computer  > 1180px               → tutto come prima
-// Ordini e righe a schede (compatto): fino a 1024px, e sui tablet touch fino a 1366px
+// Ordini a schede (compatto): fino a 1024px, sui tablet touch fino a 1366px, e sul computer quando lo spazio
+// accanto alla barra laterale è sotto SPAZIO_TABELLA (finestra stretta o barra laterale aperta su schermo medio)
 // Sul <html> mette le classi dev-telefono / dev-tablet / dev-computer e tocco (schermo touch),
 // così il CSS (css/mobile.css) e il codice sanno sempre dove sono. Girando il tablet o
 // allargando la finestra la pagina si ridisegna da sola.
@@ -15,13 +16,21 @@ const Disp = {
   Q_TABLET:   '(min-width: 641px) and (max-width: 1180px)',
   // Ordini a schede invece che a tabella: schermi fino a 1024px e tablet touch fino a 1366px (iPad Pro in orizzontale)
   Q_COMPATTO: '(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)',
+  // Larghezza dell'area principale sotto cui la tabella degli ordini non ci sta (colonne che si coprono)
+  SPAZIO_TABELLA: 1060,
+  SPAZIO_OROLOGIO: 1400,
   Q_TOCCO:    '(pointer: coarse)',
 
   _mq(q) { return !!window.matchMedia?.(q).matches; },
   telefono() { return this._mq(this.Q_TELEFONO); },
   tablet()   { return this._mq(this.Q_TABLET); },
   computer() { return !this.telefono() && !this.tablet(); },
-  compatto() { return this._mq(this.Q_COMPATTO); },
+  compatto() { return this._mq(this.Q_COMPATTO) || this.spazioStretto(); },
+  larghezzaMain() {
+    const m = document.querySelector('.app-main');
+    return m ? m.getBoundingClientRect().width : window.innerWidth;
+  },
+  spazioStretto() { return this.larghezzaMain() < this.SPAZIO_TABELLA; },
   tocco()    { return this._mq(this.Q_TOCCO); },
   // Barra in basso: telefono e tablet in verticale
   barraInBasso() { return this._mq('(max-width: 860px)'); },
@@ -35,6 +44,8 @@ const Disp = {
     h.classList.toggle('dev-computer', t === 'computer');
     h.classList.toggle('tocco', this.tocco());
     h.classList.toggle('compatto', this.compatto());
+    // Barra in alto di Ordini: sotto SPAZIO_OROLOGIO l'orologio coprirebbe ricerca e tendine
+    h.classList.toggle('spazio-stretto', this.larghezzaMain() < this.SPAZIO_OROLOGIO);
   },
 
   init() {
@@ -53,6 +64,13 @@ const Disp = {
     };
     [this.Q_TELEFONO, this.Q_TABLET, this.Q_COMPATTO, this.Q_TOCCO, '(max-width: 860px)']
       .forEach(q => window.matchMedia?.(q).addEventListener?.('change', cambio));
+    // Finestra ridimensionata o barra laterale aperta/chiusa: lo spazio della lista cambia (si misura a movimento finito)
+    let attesa = null;
+    const dopo = () => { clearTimeout(attesa); attesa = setTimeout(cambio, 320); };
+    window.addEventListener('resize', dopo);
+    // …e al primo disegno della pagina, quando l'area principale c'è davvero
+    if (window.ResizeObserver) new ResizeObserver(dopo).observe(document.body || document.documentElement);
+    new MutationObserver(dopo).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   },
   _firma() { return [this.tipo(), this.compatto(), this.tocco(), this.barraInBasso()].join('|'); },
 };
