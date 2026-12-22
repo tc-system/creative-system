@@ -9,7 +9,7 @@
 .qz-domanda { display: grid; gap: 8px; }
 .qz-domanda .form-label { display: flex; gap: 8px; align-items: baseline; font-weight: 700; line-height: 1.35;
   text-transform: none; letter-spacing: 0; font-size: 0.9rem; color: var(--text-primary); }
-.qz-domanda .form-textarea { border-radius: 14px; min-height: 58px; resize: vertical; }
+.qz-domanda .form-input { border-radius: 14px; }
 .qz-num {
   flex-shrink: 0; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px;
   border-radius: 50%; background: var(--fill-hover); font-size: 0.72rem; font-weight: 800; color: var(--text-secondary);

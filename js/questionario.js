@@ -6,19 +6,28 @@
  * domanda per domanda e in ordine sparso, così le risposte di una persona non stanno in fila.
  */
 
+// Domande corte e precise: si risponde in una riga (massimo 120 caratteri), senza esempi per non suggerire le risposte
 const QUESTIONARIO = [
-  { id: 'tempo',        tipo: 'testo', domanda: 'Qual è la cosa che ti porta via più tempo durante la giornata?' },
-  { id: 'mano',         tipo: 'testo', domanda: 'Cosa fai ancora a mano, copiando o ricontrollando dati da un posto all\'altro?' },
-  { id: 'errori',       tipo: 'testo', domanda: 'Dove sbagli più spesso, o dove è più facile sbagliare?' },
-  { id: 'peggio',       tipo: 'testo', domanda: 'Cosa secondo te oggi è fatto peggio, nel gestionale o nel modo di lavorare?' },
-  { id: 'basta',        tipo: 'testo', domanda: 'Cosa non vorresti più fare?' },
-  { id: 'chiedere',     tipo: 'testo', domanda: 'Quando devi chiedere a un collega o andare a cercare un\'informazione, di solito cos\'è?' },
+  { id: 'tempo',        tipo: 'testo', domanda: 'Quale lavoro ti porta via più tempo ogni giorno?' },
+  { id: 'uguale',       tipo: 'testo', domanda: 'Quale lavoro fai ogni giorno sempre uguale?' },
+  { id: 'mano',         tipo: 'testo', domanda: 'Quale dato copi a mano da un programma all\'altro?' },
+  { id: 'fuori',        tipo: 'testo', domanda: 'Cosa segni fuori dal gestionale (carta, Excel, WhatsApp)?' },
+  { id: 'errori',       tipo: 'testo', domanda: 'Quale errore ti capita più spesso?' },
+  { id: 'ricontrolli',  tipo: 'testo', domanda: 'Cosa ricontrolli due volte perché non ti fidi?' },
+  { id: 'peggio',       tipo: 'testo', domanda: 'Quale passaggio del gestionale è il più scomodo?' },
+  { id: 'non_trovi',    tipo: 'testo', domanda: 'Cosa cerchi nel gestionale e non trovi?' },
+  { id: 'chiedere',     tipo: 'testo', domanda: 'Quale informazione chiedi più spesso a un collega?' },
+  { id: 'attesa',       tipo: 'testo', domanda: 'Per cosa resti fermo ad aspettare qualcun altro?' },
   { id: 'interruzioni', tipo: 'testo', domanda: 'Cosa ti interrompe più spesso mentre lavori?' },
-  { id: 'sezione',      tipo: 'scelta', domanda: 'Quale parte del gestionale ti fa perdere più tempo?',
-    scelte: ['Ordini', 'Stampe del giorno', 'Brand (mail, spedizioni)', 'Scorte', 'Prodotti', 'Clienti', 'Planner', 'Cassa', 'Nessuna in particolare'] },
-  { id: 'aiuto',        tipo: 'scala', domanda: 'Quanto ti aiuta oggi il gestionale nel lavoro di tutti i giorni?', min: 'Per niente', max: 'Moltissimo' },
-  { id: 'una_cosa',     tipo: 'testo', domanda: 'Se potessi chiedere una sola cosa nuova nel gestionale, quale sarebbe?' },
-  { id: 'altro',        tipo: 'testo', domanda: 'C\'è altro che vuoi dire?' },
+  { id: 'avviso',       tipo: 'testo', domanda: 'Quale avviso ti servirebbe e oggi non arriva?' },
+  { id: 'basta',        tipo: 'testo', domanda: 'Quale lavoro non vorresti fare mai più?' },
+  { id: 'sezione',      tipo: 'scelta', domanda: 'Quale sezione del gestionale ti rallenta di più?',
+    scelte: ['Ordini', 'Stampe del giorno', 'Brand (mail, spedizioni)', 'Scorte', 'Prodotti', 'Clienti', 'Planner', 'Cassa', 'Nessuna'] },
+  { id: 'telefono',     tipo: 'scelta', domanda: 'Usi il gestionale dal telefono?', scelte: ['Spesso', 'A volte', 'Mai'] },
+  { id: 'aiuto',        tipo: 'scala', domanda: 'Da 1 a 5, quanto ti semplifica il lavoro il gestionale?', min: 'Per niente', max: 'Moltissimo' },
+  { id: 'bene',         tipo: 'testo', domanda: 'Cosa funziona bene e non va toccato?' },
+  { id: 'una_cosa',     tipo: 'testo', domanda: 'Quale funzione nuova vorresti nel gestionale?' },
+  { id: 'altro',        tipo: 'testo', domanda: 'Altro da segnalare?' },
 ];
 
 const Questionario = {
@@ -35,7 +44,7 @@ function openQuestionario() {
     const n = `<span class="qz-num">${i + 1}</span>`;
     if (q.tipo === 'testo') return `
       <div class="qz-domanda"><label class="form-label" for="qz-${q.id}">${n}${escapeHtml(q.domanda)}</label>
-        <textarea id="qz-${q.id}" class="form-textarea" rows="2" maxlength="4000"></textarea></div>`;
+        <input id="qz-${q.id}" type="text" class="form-input" maxlength="120" autocomplete="off"></div>`;
     if (q.tipo === 'scala') return `
       <div class="qz-domanda" role="group" aria-labelledby="qz-l-${q.id}"><span class="form-label" id="qz-l-${q.id}">${n}${escapeHtml(q.domanda)}</span>
         <div class="qz-scala">
@@ -57,8 +66,8 @@ function openQuestionario() {
       </div>
       <form class="modal-body" onsubmit="event.preventDefault();inviaQuestionario()">
         <div class="qz-intro">
-          <p>Ci aiuta a capire cosa sviluppare per primo nel gestionale. <strong>È anonimo</strong>: non viene salvato chi lo manda né il giorno, e le risposte si leggono una domanda alla volta, mescolate con quelle degli altri.</p>
-          <p>Rispondi solo a quello che vuoi. Più sei concreto (un esempio, un ordine tipo, un passaggio preciso), più è facile sistemarlo.</p>
+          <p>Serve a decidere cosa sviluppare per primo nel gestionale. <strong>È anonimo</strong>: non si salva chi lo manda né il giorno.</p>
+          <p><strong>Rispondi in poche parole</strong>, una riga per domanda. Salta quelle su cui non hai niente da dire.</p>
           ${Questionario.inviato() ? `<p class="qz-gia">L'hai già compilato da questo computer: se ti viene in mente altro puoi mandarne un altro.</p>` : ''}
         </div>
         ${QUESTIONARIO.map(campo).join('')}
