@@ -676,12 +676,22 @@ function mailAzioneRiga(f, i) {
   if (a?.tipo === 'svincolo' && ['inviato', 'in_coda'].includes(a.svincolo)) return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, a.svincolo === 'in_coda' ? 'Svincolo già mandato: parte da solo appena GLS apre la giacenza' : 'Svincolo già mandato a GLS', 'svincolo is-fatto');
   if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS', 'svincolo');
   // Giacenza senza il task dello svincolo: tasto grigio, al clic spiega perché non si può ancora
+  // Abbiamo risposto e aspettiamo il cliente: niente tasto, una pillola ambra
+  if (f.stato === 'attesa') return mailAttesaPill(f);
   if (!a && (f.tag || []).includes('giacenza')) return `<button type="button" class="btn btn-secondary btn-sm mail-azione is-off" aria-disabled="true" onclick="mailSvincoloNonPronto()" title="Svincolo non ancora pronto">Svincolo</button>`;
   if (a?.tipo === 'risposta') return btn('Rispondi', `openMailThread(${i}, true)`, 'Risposta già pronta del cervello: controllala e inviala', 'rispondi');
   const tr = mailTrackingUrl(f.ordine);
   if (tr && ['Info spedizione', 'Stato ordine', 'Pacco non ricevuto'].includes(f.contesto)) return `<a class="btn btn-secondary btn-sm mail-azione is-tracking" href="${escapeHtml(tr)}" target="_blank" rel="noopener" title="Apri il tracking della spedizione">Tracking</a>`;
   if (a && a.tipo !== 'rispondi') return btn('Apri task', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri il task', 'task');
   return btn('Rispondi', `openMailThread(${i}, true)`, 'Apri la conversazione sulla risposta', 'rispondi');
+}
+function mailGiornoBreve(iso) {
+  return iso ? new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }) : '';
+}
+function mailAttesaPill(f, lunga) {
+  const dal = f.ultima_out ? mailGiornoBreve(f.ultima_at) : '';
+  const testo = lunga ? `In attesa della risposta del cliente${dal ? ` · gli abbiamo scritto il ${dal}` : ''}` : 'In attesa';
+  return `<span class="mail-attesa" title="Abbiamo risposto: aspettiamo che il cliente ci riscriva. Quando risponde torna da rispondere.">${Icons.clock(13)}<span>${testo}</span></span>`;
 }
 // Svincolo appena mandato dal task: la riga diventa tenue subito
 function mailSvincoloMandato(taskId, stato) {
@@ -730,7 +740,7 @@ function renderMailList() {
     const tel = f.telefono ? `<a class="mail-riga-tel" href="tel:${escapeHtml(f.telefono.replace(/[^\d+]/g, ''))}">${escapeHtml(f.telefono)}</a>` : '';
     const contesto = f.contesto || '';
     return `
-    <div class="mail-riga ${nonLetta ? 'is-unread' : ''} ${k === aperto ? 'is-open' : ''}" data-k="${escapeHtml(k)}"
+    <div class="mail-riga ${nonLetta ? 'is-unread' : ''} ${f.stato === 'attesa' ? 'is-attesa' : ''} ${k === aperto ? 'is-open' : ''}" data-k="${escapeHtml(k)}"
       onclick="if(window.Disp?.telefono() && !event.target.closest('a, button, input, select, label'))openMailThread(${i})">
       <span class="mail-riga-punto">${nonLetta ? '<i title="Da leggere" aria-label="Da leggere"></i>' : ''}</span>
       <span class="mail-riga-data"><time datetime="${f.ultima_at}">${mailFmtDataRiga(f.ultima_at)}</time></span>
@@ -829,6 +839,7 @@ function renderMailReader() {
       <div class="mail-read-title">
         <div class="mail-read-h2"><h2>${escapeHtml(f.oggetto || '(senza oggetto)')}</h2>${renderMailDdt()}</div>
         <span><i class="ctrl-dot" style="--m:${mailColore(f.casella_id)};" aria-hidden="true"></i>${escapeHtml(casella?.indirizzo || mailNomeCasella(f.casella_id))}${cartella && cartella !== 'inbox' ? ` · ${MAIL_CARTELLE[cartella]}` : ''}</span>
+        ${f.stato === 'attesa' ? mailAttesaPill(f, true) : ''}
         ${c ? renderMailReadTags(f) : ''}
         ${c ? renderMailSpedizione(c, f) : ''}
       </div>

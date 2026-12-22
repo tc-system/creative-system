@@ -482,3 +482,19 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 .mail-list-head [data-vista] .mail-bozze-n { margin-left: 3px; min-width: 15px; height: 15px; padding: 0 4px; font-size: 0.66rem; }
 .mail-bozze-n[hidden] { display: none; }
 .mail-riga-testa > span:nth-child(8) { margin-left: 14px; }   /* «Contesto» allineato al contenuto */
+
+/* In attesa del cliente: abbiamo risposto, la palla è a lui. Riga ambra tenue e pillola al posto del tasto */
+.mail-riga.is-attesa { background: linear-gradient(90deg, rgba(245, 158, 11, 0.13), rgba(245, 158, 11, 0.04)); }
+.mail-attesa {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden;
+  font-size: 0.74rem; font-weight: 700; color: #92400E;
+  background: rgba(245, 158, 11, 0.18); box-shadow: 0 2px 6px -3px rgba(180, 83, 9, 0.35);
+}
+.mail-attesa > span { overflow: hidden; text-overflow: ellipsis; }
+html.dark .mail-attesa { color: #FCD34D; background: rgba(245, 158, 11, 0.16); }
+html.dark .mail-riga.is-attesa { background: linear-gradient(90deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.03)); }
+.mail-read-title .mail-attesa { align-self: flex-start; margin-top: 4px; font-size: 0.76rem; color: #92400E; }
+html.dark .mail-read-title .mail-attesa { color: #FCD34D; }
+.mail-read-title .mail-attesa span { color: inherit; font-size: inherit; }
+.mail-riga.is-attesa:hover { background: linear-gradient(90deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.07)); }
