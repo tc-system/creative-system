@@ -291,12 +291,10 @@ Grazie.`,
   'cliente-sollecito': {
     oggetto: 'Re: {ordine}',
     testo: `Ciao {nome},
-ci dispiace per l'attesa: abbiamo controllato la spedizione del tuo ordine {ordine} e {situazione}.
-{se:primo}Abbiamo appena sollecitato GLS perché te la consegni il prima possibile.
-{se:secondo}Abbiamo appena mandato un secondo sollecito a GLS perché te la consegni il prima possibile.
-Appena ci rispondono ti aggiorniamo.
+{se:primo}abbiamo appena sollecitato GLS per la consegna del tuo ordine {ordine}: ti aggiorniamo appena ci rispondono.
+{se:secondo}abbiamo appena mandato un secondo sollecito a GLS per il tuo ordine {ordine}: ti aggiorniamo appena ci rispondono.
 
-Numero di spedizione GLS: {tracking}`,
+Tracking GLS: {tracking}`,
   },
   'gls-sollecito-secondo': {
     oggetto: '{tracking} - Secondo sollecito consegna - ordine {ordine} - {cliente}',
