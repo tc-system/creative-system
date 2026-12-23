@@ -25,7 +25,7 @@ async function chiama(f,dati,uscita){
 }
 const caselle={},schede=[];
 function disegna(){
-$('main').replaceChildren();schede.length=0;
+$('#calzini').replaceChildren();schede.length=0;
 for(const[i,g]of G.entries()){
   const c=document.createElement('div');c.className='c';
   const im=new Image();im.alt='';if(i>11)im.loading='lazy';im.src=g.i;
@@ -45,7 +45,7 @@ for(const[i,g]of G.entries()){
     x.onkeydown=e=>{if(e.key==='Enter'){const a=[...document.querySelectorAll('.c:not([hidden]) .t input')];a[a.indexOf(x)+1]?.focus()}};
     l.append(s,x);t.append(l);caselle[g.h][k]=x;
   }
-  d.append(n,t);c.append(im,d);$('main').append(c);
+  d.append(n,t);c.append(im,d);$('#calzini').append(c);
   schede.push([c,semplice(g.n)]);
 }
 }
@@ -60,11 +60,18 @@ function filtra(){
     c.style.order=trovati?posto:'';
     if(!c.hidden)n++;
   }
+  let m=0;
+  for(const[i,[c,nome]]of stSchede.entries()){
+    const posto=trovati?trovati.indexOf(S[i].c):0;
+    c.hidden=trovati?posto<0:!parole.every(p=>nome.includes(p));
+    c.style.order=trovati?posto:'';
+    if(!c.hidden)m++;
+  }
   $('#foto').textContent=trovati?'Mostra tutti':'Foto';
-  $('#nessuno').hidden=n>0||!schede.length;
+  $('#nessuno').hidden=scheda==='stampe'?m>0||!stSchede.length:n>0||!schede.length;
 }
 function cima(){
-  const y=$('main').getBoundingClientRect().top+scrollY-$('header').getBoundingClientRect().bottom;
+  const y=$(scheda==='stampe'?'#stampe':'#calzini').getBoundingClientRect().top+scrollY-$('header').getBoundingClientRect().bottom;
   if(scrollY>y)scrollTo(0,Math.max(0,y));
 }
 $('#cerca').oninput=()=>{trovati=null;filtra();cima()};
@@ -108,6 +115,7 @@ function metti(h,k,v){
   caselle[h][k].parentNode.classList.toggle('on',n>0);
 }
 function salva(){
+  if(scheda==='stampe')return;
   const s=Object.fromEntries(T.map(k=>[k,0]));
   for(const g of G)for(const k of T)s[k]+=q[g.h]?.[k]||0;
   const tot=T.reduce((a,k)=>a+s[k],0),b=document.createElement('b');
@@ -170,10 +178,10 @@ async function manda(uscita){
   }
 }
 function chiuso(){
-  pronto=false;$('header').hidden=true;
+  pronto=false;$('header').hidden=true;$('#stampe').hidden=true;
   const p=document.createElement('p');p.className='vuoto';
   p.textContent='Link non valido. Usa il link completo che ti è stato inviato.';
-  $('main').replaceChildren(p);
+  $('#calzini').hidden=false;$('#calzini').replaceChildren(p);
 }
 function ricevi(dati){
   srv=dati;
@@ -195,22 +203,24 @@ async function avvia(){
   if(!r.ok)return chiuso();
   G=r.grafiche;per=new Map(G.map(g=>[g.h,g]));perNome=new Map([...G].reverse().map(g=>[norma(g.n),g]));
   $('#nome').textContent=document.title=r.nome;
-  disegna();filtra();attesa=riprendi(r.quantita);tieni();ricevi(r.quantita);
-  pronto=true;sblocca();stato('Salvato');manda();
+  disegna();S=r.stampe||[];stPer=new Map(S.map(g=>[g.h,g]));stDisegna();filtra();attesa=riprendi(r.quantita);tieni();ricevi(r.quantita);
+  stAttesa=stRiprendi(r.stampe_q||{});stTieni();stRicevi(r.stampe_q||{});
+  pronto=true;sblocca();stato('Salvato');manda();stManda();vai(scheda);
 }
 async function aggiorna(){
-  if(!pronto||document.hidden||!innerWidth||invio)return;
-  const n=salvataggi;
+  if(!pronto||document.hidden||!innerWidth||invio||stInvio)return;
+  const n=salvataggi,sn=stSalvataggi;
   try{
     const r=await chiama('tc_quantita_leggi',{p_solo_quantita:true});
     if(!r.ok)return chiuso();
     // una lettura partita prima di un salvataggio porta numeri vecchi: si scarta
     if(n===salvataggi&&!invio)ricevi(r.quantita);
+    if(sn===stSalvataggi&&!stInvio&&r.stampe_q)stRicevi(r.stampe_q);
   }catch(e){}
 }
 setInterval(aggiorna,15000);
-addEventListener('pagehide',()=>manda(true));
-document.addEventListener('visibilitychange',()=>document.hidden?manda(true):aggiorna());
+addEventListener('pagehide',()=>{manda(true);stManda(true)});
+document.addEventListener('visibilitychange',()=>document.hidden?(manda(true),stManda(true)):aggiorna());
 addEventListener('hashchange',()=>location.reload());
 let timer;
 function avviso(testo,prima){
@@ -239,11 +249,12 @@ $('#conferma').onclose=()=>{
 
 $('#esporta').onclick=()=>{
   const cella=v=>/[;"\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;
-  const r=[['Codice','Grafica',...T]];
-  for(const g of G)r.push([g.h,g.n,...T.map(k=>q[g.h]?.[k]||'')]);
+  const st=scheda==='stampe',r=st?[['Codice','Stampa','Pezzi']]:[['Codice','Grafica',...T]];
+  if(st)for(const g of S)r.push([g.h,g.n,sq[g.h]||'']);
+  else for(const g of G)r.push([g.h,g.n,...T.map(k=>q[g.h]?.[k]||'')]);
   const csv='\ufeff'+r.map(x=>x.map(cella).join(';')).join('\r\n')+'\r\n';
   const o=new Date(),z=n=>String(n).padStart(2,'0');
-  const nome=`ciucciami-quantita-${o.getFullYear()}-${z(o.getMonth()+1)}-${z(o.getDate())}.csv`;
+  const nome=`ciucciami-${st?'stampe':'quantita'}-${o.getFullYear()}-${z(o.getMonth()+1)}-${z(o.getDate())}.csv`;
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.download=nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
@@ -296,4 +307,101 @@ $('#file').onchange=async e=>{
   let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(_){t=new TextDecoder('windows-1252').decode(b)}
   importa(t);
 };
+
+// ── Scheda Stampe: i file di stampa dei calzini con una quantità sola, senza taglia ──
+// Stesse regole dei calzini: si mandano solo le caselle cambiate, quelle non salvate restano nel browser
+// e si rimandano solo se nel database la casella è ancora com'era (tc_quantita_stampe_salva, sql/fogli-quantita-stampe.sql)
+let S=[],stPer=new Map(),sq={},stSrv={},stBasi={},stAttesa={},stInvio=null,stT,stProve=0,stSalvataggi=0;
+const stCaselle={},stSchede=[],ST_ATTESA='quantita-stampe-attesa-'+CODICE.slice(0,12);
+let scheda=localStorage.getItem('quantita-scheda')==='stampe'?'stampe':'calzini';
+function stDisegna(){
+  $('#stampe').replaceChildren();stSchede.length=0;
+  for(const[i,g]of S.entries()){
+    const c=document.createElement('label');c.className='s';
+    const im=new Image();im.alt='';im.loading='lazy';im.src=g.i;
+    const nome=document.createElement('span');nome.className='n';nome.textContent=g.n;
+    const x=document.createElement('input');
+    x.type='text';x.inputMode='numeric';x.maxLength=5;x.autocomplete='off';x.placeholder='0';
+    x.setAttribute('aria-label',g.n+', pezzi');
+    x.oninput=()=>{const v=x.value.replace(/\D/g,'');if(v!==x.value)x.value=v;stMetti(g.h,v);stSegna(g.h);stTotale()};
+    x.onfocus=()=>x.select();
+    x.onblur=()=>{x.value=sq[g.h]||''};
+    x.onkeydown=e=>{if(e.key==='Enter'){const a=[...document.querySelectorAll('.s:not([hidden]) input')];a[a.indexOf(x)+1]?.focus()}};
+    c.append(im,nome,x);$('#stampe').append(c);
+    stCaselle[g.h]=x;stSchede.push([c,semplice(g.n)]);
+  }
+}
+function stMetti(h,v){
+  const n=parseInt(v,10)||0;
+  if(n)sq[h]=n;else delete sq[h];
+  stCaselle[h].parentNode.classList.toggle('on',n>0);
+}
+function stTotale(){
+  if(scheda!=='stampe')return;
+  const tot=S.reduce((a,g)=>a+(sq[g.h]||0),0),con=S.filter(g=>sq[g.h]).length,b=document.createElement('b');
+  b.textContent='Totale '+tot.toLocaleString('it-IT');
+  $('#tot').replaceChildren(b,` · ${con.toLocaleString('it-IT')} di ${S.length.toLocaleString('it-IT')} stampe`);
+}
+function stSegna(h){
+  stBasi[h]??=Number(stSrv[h])||0;
+  stAttesa[h]=sq[h]||0;
+  stTieni();
+  if(pronto)stato('Salvo…');
+  clearTimeout(stT);stT=setTimeout(()=>stManda(),600);
+}
+function stTieni(){
+  const m={...stInvio,...stAttesa},o={};
+  for(const h in m)if(stPer.has(h))o[h]=[m[h],stBasi[h]||0];
+  scrivi(ST_ATTESA,o);
+}
+function stRiprendi(dati){
+  const m=leggi(ST_ATTESA),o={};
+  for(const h in m){
+    const x=m[h],ora=Number(dati[h])||0;
+    if(!stPer.has(h)||!Array.isArray(x)||x[1]!==ora||x[0]===ora)continue;
+    o[h]=x[0];stBasi[h]=ora;
+  }
+  return o;
+}
+async function stManda(uscita){
+  if(!pronto||stInvio||!Object.keys(stAttesa).length)return;
+  clearTimeout(stT);
+  stInvio=stAttesa;stAttesa={};
+  try{
+    const r=await chiama('tc_quantita_stampe_salva',{p_modifiche:stInvio},uscita);
+    if(!r.ok){stAttesa={...stInvio,...stAttesa};stInvio=null;return chiuso()}
+    stInvio=null;stProve=0;stSalvataggi++;stRicevi(r.stampe_q);
+    stBasi={};for(const h in stAttesa)stBasi[h]=Number(stSrv[h])||0;
+    stTieni();
+    if(Object.keys(stAttesa).length)stManda();else stato('Salvato');
+  }catch(e){
+    stAttesa={...stInvio,...stAttesa};stInvio=null;stProve++;
+    stato('Non ancora salvato, riprovo…',true);
+    clearTimeout(stT);stT=setTimeout(()=>stManda(),Math.min(30000,2000*2**stProve));
+  }
+}
+function stRicevi(dati){
+  stSrv=dati;
+  const n={...dati,...stInvio,...stAttesa};
+  for(const g of S){
+    const v=Number(n[g.h])||0;
+    if(v===(sq[g.h]||0))continue;
+    stMetti(g.h,v);
+    const x=stCaselle[g.h];if(x!==document.activeElement)x.value=v||'';
+  }
+  stTotale();
+}
+function vai(s){
+  scheda=s;try{localStorage.setItem('quantita-scheda',s)}catch(e){}
+  const st=s==='stampe';
+  $('#calzini').hidden=st;$('#stampe').hidden=!st;
+  $('#sk-calzini').classList.toggle('on',!st);$('#sk-stampe').classList.toggle('on',st);
+  $('#sk-calzini').setAttribute('aria-pressed',!st);$('#sk-stampe').setAttribute('aria-pressed',st);
+  $('#svuota').hidden=$('#importa').hidden=st;
+  $('#cerca').placeholder=st?'Cerca una stampa':'Cerca un calzino';$('#cerca').setAttribute('aria-label',$('#cerca').placeholder);
+  if(st)stTotale();else salva();
+  filtra();
+}
+$('#sk-calzini').onclick=()=>{if(scheda!=='calzini'){vai('calzini');scrollTo(0,0)}};
+$('#sk-stampe').onclick=()=>{if(scheda!=='stampe'){vai('stampe');scrollTo(0,0)}};
 avvia();

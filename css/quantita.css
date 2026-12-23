@@ -47,3 +47,20 @@ main{padding:12px 10px 100px;gap:10px;grid-template-columns:minmax(0,1fr)}
 .n{min-height:0}.t{grid-template-columns:repeat(5,minmax(0,64px));gap:5px}
 }
 [hidden]{display:none!important}
+/* Schede Calzini / Stampe */
+.sk{display:flex;gap:4px;background:#fff;border-radius:999px;padding:4px}
+.sk button{min-height:38px;padding:7px 18px;background:none}
+.sk button.on{background:var(--blu);color:#fff}
+/* Stampe: il file di stampa intero, una quantità sola */
+main.st{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.s{background:#fff;border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:8px;align-items:center;min-width:0;cursor:text}
+.s img{width:100%;height:210px;object-fit:contain}
+.s .n{margin:0;min-height:2.7em;font-weight:600;text-align:center;font-size:14px;justify-content:center}
+.s input{width:100%;max-width:120px;min-height:46px;border:0;border-radius:12px;background:var(--bg);text-align:center;font:inherit;font-size:18px;font-weight:700;color:var(--ink)}
+.s input::placeholder{color:var(--soft);opacity:.6}
+.s.on input{background:var(--cel)}
+@media(max-width:600px){
+.sk{width:100%}.sk button{flex:1}
+main.st{grid-template-columns:repeat(2,minmax(0,1fr))}
+.s img{height:180px}
+}
