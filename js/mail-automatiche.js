@@ -190,6 +190,7 @@ const MAIL_AUTO_ETICHETTE = {
   nome: 'Nome', cliente: 'Nome e cognome', ordine: 'Numero ordine', negozio: 'Negozio', tracking: 'Tracking', link: 'Link tracking',
   motivo: 'Cosa manca', indirizzo: 'Indirizzo', cosa_chiediamo: 'Cosa chiediamo', indirizzo_etichetta: 'Indirizzo sull\'etichetta',
   indirizzo_corretto: 'Indirizzo corretto', punto: 'GLS Point', ultimo_aggiornamento: 'Ultimo aggiornamento', data_consegna: 'Giorno consegna',
+  problema: 'Cosa non va', storico: 'Storico tracking', codice_cliente: 'Codice cliente GLS', sede_destinazione: 'Sede di destinazione', spedita_il: 'Giorno spedizione',
   firma: 'Chi ha firmato', saluto: 'Saluto', telefono: 'Telefono', dettagli: 'Dettagli spedizione', consegna: 'Consegna e firma',
   'se:indirizzo_diverso': 'etichetta diversa', 'se:senza_telefono': 'manca il telefono', 'se:da_prenotare': 'cliente assente',
   'se:chiuso': 'trovato chiuso', 'se:altro_motivo': 'altro motivo', 'se:punto_ritiro': 'al punto di ritiro', 'se:firmato_da_altri': 'firmato da altri',

@@ -276,15 +276,29 @@ Grazie per la collaborazione.`,
   'gls-sollecito': {
     oggetto: '{tracking} - Sollecito consegna - ordine {ordine} - {cliente}',
     testo: `Buongiorno,
-vi sollecitiamo la consegna della spedizione {tracking} (ordine {ordine}) destinata a {cliente}: il destinatario ci ha scritto perché non l'ha ancora ricevuta.
+vi sollecitiamo la consegna della spedizione {tracking}: il destinatario non l'ha ancora ricevuta.
 
+{problema}
+
+SPEDIZIONE
+Numero: {tracking}
+Codice cliente GLS: {codice_cliente}
+Nostro riferimento: ordine {ordine}
 Spedita il: {spedita_il}
-Ultimo aggiornamento sul tracking: {ultimo_aggiornamento}
-Indirizzo di consegna: {indirizzo}
+Sede di destinazione: {sede_destinazione}
+
+DESTINATARIO
+{cliente}
+{indirizzo}
 Telefono: {telefono}
 
-{se:non_ritirata}Sul tracking non risulta nessuna scansione dopo la creazione dell'etichetta: se il pacco è stato rietichettato, ci indicate il nuovo numero di spedizione?
-Potete verificare dove si trova il pacco e farlo consegnare il prima possibile? Fateci sapere la data di consegna prevista.
+STORICO DEL TRACKING
+{storico}
+
+Vi chiediamo di:
+- verificare dove si trova il pacco e perché non è stato consegnato;
+- farlo consegnare il prima possibile, chiamando il destinatario se serve;
+- risponderci con la data di consegna prevista.
 
 Grazie per la collaborazione.`,
   },
@@ -301,16 +315,29 @@ Numero di spedizione GLS: {tracking}`,
   'gls-sollecito-secondo': {
     oggetto: '{tracking} - Secondo sollecito consegna - ordine {ordine} - {cliente}',
     testo: `Buongiorno,
-vi scriviamo di nuovo per la spedizione {tracking} (ordine {ordine}) destinata a {cliente}: il destinatario non l'ha ancora ricevuta e ci ha scritto di nuovo.
-Vi avevamo già scritto il: {scritto_il}
+vi scriviamo di nuovo per la spedizione {tracking}: vi avevamo già sollecitato il {scritto_il} e il destinatario non l'ha ancora ricevuta.
 
+{problema}
+
+SPEDIZIONE
+Numero: {tracking}
+Codice cliente GLS: {codice_cliente}
+Nostro riferimento: ordine {ordine}
 Spedita il: {spedita_il}
-Ultimo aggiornamento sul tracking: {ultimo_aggiornamento}
-Indirizzo di consegna: {indirizzo}
+Sede di destinazione: {sede_destinazione}
+
+DESTINATARIO
+{cliente}
+{indirizzo}
 Telefono: {telefono}
 
-{se:non_ritirata}Sul tracking non risulta nessuna scansione dopo la creazione dell'etichetta: se il pacco è stato rietichettato, ci indicate il nuovo numero di spedizione?
-Potete verificare dove si trova il pacco e farlo consegnare il prima possibile? Fateci sapere la data di consegna prevista.
+STORICO DEL TRACKING
+{storico}
+
+Vi chiediamo di:
+- verificare dove si trova il pacco e perché non è stato consegnato;
+- farlo consegnare il prima possibile, chiamando il destinatario se serve;
+- risponderci con la data di consegna prevista.
 
 Grazie per la collaborazione.`,
   },
