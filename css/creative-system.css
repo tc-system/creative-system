@@ -325,6 +325,10 @@ html.dark .cs-on-dark, .sidebar .cs-on-dark { display: block !important; }
 @media (min-width: 861px) {
   html.sidebar-collapsed .sidebar-brand .cs-logo { flex: 0 0 auto; justify-content: center; }
   html.sidebar-collapsed .cs-logo .cs-logo-full { width: 52px; }
+  /* Barra ridotta su schermi bassi (MacBook 13): logo e tasti non si schiacciano sopra le voci, si scorre (2026-12-23) */
+  html.sidebar-collapsed .sidebar > * { flex-shrink: 0; }
+  /* Numeri all'angolo in alto a destra dell'icona, non sopra (2026-12-23) */
+  html.sidebar-collapsed .sidebar .nav-item .nav-item-badge { top: 1px; right: auto; left: calc(50% + 5px); min-width: 15px; padding: 0 3px; font-size: 0.56rem; line-height: 15px; }
 }
 
 /* ── Navbar: voce attiva in vetro sulla cornice ── */
@@ -805,7 +809,13 @@ html.dark .lav-box-riga .lav-box-n, .lav-box-riga.active .lav-box-n { text-shado
 .ord-lav > .lav-box-archivio { min-height: 0; flex-basis: 100px; }
 .ord-lav > .lav-box-archivio .lav-box-archivio-nome { font-size: 0.62rem; }
 .lav-box-archivio-riga { display: inline-flex; align-items: baseline; gap: 6px; }
-@media (max-width: 1400px) { .lav-boxes.ord-lav { flex-wrap: wrap; } .lav-gruppo { flex-basis: 100%; } .lav-gruppo-boxes { flex-wrap: wrap; } .lav-gruppo-boxes > .lav-box { flex-basis: 110px; } }
+/* Quando non ci stanno su una riga (lo misura Disp.filtriOrdini): Tutti + Interne sopra, Esterne + DTF + Archivio sotto;
+   se un gruppo è ancora stretto i suoi riquadri vanno a capo dentro il gruppo, mai uno sopra l'altro (2026-12-23) */
+.lav-boxes.ord-lav.due-righe { flex-wrap: wrap; }
+.ord-lav.due-righe > .lav-gruppo-interne { flex: 1 1 calc(100% - 220px); }
+.ord-lav.due-righe > .lav-gruppo-esterne { flex: 1 1 calc(100% - 260px); }
+.ord-lav.due-righe .lav-gruppo-boxes { flex-wrap: wrap; }
+.ord-lav.due-righe .lav-gruppo-boxes > .lav-box { flex: 1 1 110px; }
 
 /* ── Ordini: DTF-FILE (js/dtf-file.js), quadrata accanto ad Archivio ── */
 .lav-box-dff { background: var(--bg-card); }
@@ -1035,6 +1045,8 @@ html.dark .evas-trk.has { color: #4ADE80; }
 .pay-euro { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; width: 132px; flex: 0 0 132px; padding: 6px 8px; border: none; border-radius: 12px; corner-shape: squircle;
   font-family: inherit; font-size: 1rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer;
   color: var(--text-muted); background: var(--bg-tertiary, #eef0f6); box-shadow: 0 2px 5px -2px rgba(15, 23, 42, 0.25); transition: transform .1s, filter .1s; }
+/* Spazio stretto (MacBook 13 con la barra aperta): importo più corto, così Pagamento non va a capo (2026-12-23) */
+html.spazio-stretto .pay-euro { width: 112px; flex-basis: 112px; }
 .pay-euro:hover { filter: brightness(0.96); }
 .pay-euro:active { transform: scale(0.97); }
 .pay-euro.da-pagare { color: #dc2626; background: color-mix(in srgb, #ef4444 9%, var(--bg-card)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #ef4444 45%, transparent), 0 2px 5px -2px rgba(15, 23, 42, 0.2); }
