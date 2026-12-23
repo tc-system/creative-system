@@ -691,7 +691,7 @@ function mailGiornoBreve(iso) {
 function mailAttesaPill(f, lunga) {
   const dal = f.ultima_out ? mailGiornoBreve(f.ultima_at) : '';
   const testo = lunga ? `In attesa della risposta del cliente${dal ? ` · gli abbiamo scritto il ${dal}` : ''}` : 'In attesa';
-  return `<span class="mail-attesa" title="Abbiamo risposto: aspettiamo che il cliente ci riscriva. Quando risponde torna da rispondere.">${Icons.clock(13)}<span>${testo}</span></span>`;
+  return `<span class="mail-attesa" title="${escapeHtml(f.motivo || 'Abbiamo risposto: aspettiamo che il cliente ci riscriva.')} Quando risponde torna da rispondere.">${Icons.clock(13)}<span>${testo}</span></span>`;
 }
 // Svincolo appena mandato dal task: la riga diventa tenue subito
 function mailSvincoloMandato(taskId, stato) {
@@ -830,7 +830,8 @@ function renderMailReader() {
     ${cartella !== 'cestino' ? azione('cestino', 'Elimina', Icons.trash(14)) : ''}
     ${cartella !== 'cestino' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="markMailSpam()">È spam</button>` : ''}
     ${cartella === 'inbox' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="markMailUnread()">Da leggere</button>` : ''}
-    ${cartella === 'inbox' && ['risolta', 'risolvere'].includes(f.stato) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="segnaMail('rispondere')">Da rispondere</button>` : ''}
+    ${cartella === 'inbox' && ['risolta', 'risolvere', 'attesa'].includes(f.stato) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="segnaMail('rispondere')">Da rispondere</button>` : ''}
+    ${cartella === 'inbox' && f.stato !== 'attesa' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="segnaMail('attesa')" title="Hai chiesto qualcosa al cliente: resta in Tutte come In attesa finché non riscrive">${Icons.clock(14)} <span>In attesa</span></button>` : ''}
     ${cartella === 'inbox' && f.stato !== 'risolvere' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="segnaMail('risolvere')">Da risolvere</button>` : ''}
     ${cartella !== 'inbox' || f.stato === 'risolta' ? '' : `<button type="button" class="btn btn-ghost btn-sm" onclick="segnaMail('risolta')">${Icons.checkCircle('currentColor', 14)} <span>Risolto</span></button>`}`;
   const head = `
@@ -1264,7 +1265,7 @@ async function segnaMail(stato) {
   if (!a) return;
   try {
     await MailBox._rpc('tc_mail_segna', { p_casella: a.casella_id, p_filo: a.filo, p_stato: stato });
-    showToast({ risolta: 'Archiviata', risolvere: 'Spostata in Da risolvere' }[stato] || 'Spostata in Da rispondere');
+    showToast({ risolta: 'Archiviata', risolvere: 'Spostata in Da risolvere', attesa: 'In attesa del cliente' }[stato] || 'Spostata in Da rispondere');
     a.stato = stato;
     if (stato === 'risolta' || MailBox.vista === 'archiviati') closeMailThread();
     await Promise.all([MailBox.loadLista(), MailBox.loadCaselle()]);
