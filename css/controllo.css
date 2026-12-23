@@ -213,6 +213,7 @@
 .ctrl-rule .form-textarea, .ctrl-rule .form-input { min-height: 34px; padding: 6px 10px; font-size: 0.85rem; resize: none; overflow: hidden; }
 .ctrl-rule-extra { grid-template-columns: 170px minmax(0, 1fr) 30px; }
 .ctrl-rule-save {
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);   /* sopra il testo che scorre: sfocato, non leggibile sotto (2026-12-23) */
   position: sticky; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: 12px; justify-content: space-between;
   margin-top: var(--space-md, 16px); padding: 10px 14px; border-radius: 14px;
   background: var(--bg-card, #fff); border: 1px solid var(--border); box-shadow: var(--shadow-md);
@@ -1417,11 +1418,20 @@ li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem
 .ctrl-schede .lav-box-riga:not(:has(.lav-box-n)) { justify-content: center; }
 .ctrl-schede .lav-box.lav-box-riga { min-height: 46px; padding-top: 6px; padding-bottom: 6px; }   /* più basse (2026-12-14) */
 .ctrl-schede-sotto { margin: 0 0 16px; }
+/* Schede in alto in una griglia di riquadri uguali: niente scheda sola allungata su tutta la riga (2026-12-23) */
+@media (min-width: 641px) {
+  .ctrl-schede:not(.ctrl-schede-sotto) > .lav-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .ctrl-schede:not(.ctrl-schede-sotto) > .lav-boxes > .lav-box-riga { min-width: 0; }
+}
 .clienti-tipi { margin: 0 0 14px; }
 .ctrl-schede-sotto .lav-box-riga .lav-box-n { font-size: 1.4rem; }
 
 /* Filtri per negozio/categoria del Centro di controllo: come i box dei negozi di Ordini (tag-sezione) */
 #controllo-root .ctrl-macro-bar { gap: 10px; padding: 0; margin: 0 0 16px; border: none; }
+/* Tutti su una riga se ci stanno, altrimenti 3 per riga (3+3): mai un negozio da solo sotto (2026-12-23) */
+@media (min-width: 641px) {
+  #controllo-root .ctrl-macro-bar.ctrl-rule-stores { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(calc((100% - 50px) / 6), min(calc((100% - 20px) / 3), calc((960px - 100%) * 1000))), 1fr)); }
+}
 #controllo-root .ctrl-filter {
   flex: 1 1 150px; height: auto; min-height: 52px; padding: 10px 18px; gap: 10px; justify-content: flex-start;
   border: none; border-radius: 16px; corner-shape: squircle;
@@ -1432,7 +1442,7 @@ li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem
 #controllo-root .ctrl-filter:hover:not(.is-on) { transform: translateY(-1px); background: color-mix(in srgb, var(--m) 20%, var(--bg-card)); }
 #controllo-root .ctrl-filter:focus-visible { box-shadow: var(--focus-ring); }
 #controllo-root .ctrl-filter i { background: currentColor; }
-#controllo-root .ctrl-filter span { flex: 1; min-width: 0; }
+#controllo-root .ctrl-filter span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }   /* nome lungo a capo dentro il riquadro, mai fuori (2026-12-23) */
 #controllo-root .ctrl-filter b {
   min-width: 0; height: auto; padding: 0; background: none; color: inherit;
   font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums;
@@ -1454,7 +1464,9 @@ li.cv-tip-vuoto { background: none; color: var(--text-muted); font-size: 0.82rem
 .com-negozio-btn { border-radius: 20px; corner-shape: squircle; }
 .com-negozio-btn.is-on, html.dark .com-negozio-btn.is-on { box-shadow: 0 0 0 3px var(--lq-pill-active), 0 10px 22px -10px rgba(34, 38, 44, 0.7); }
 /* Brand: canali come i box di Ordini (bianchi, nome maiuscolo, numero grande, scelto nero) e riga sottile sotto */
-.com-canali { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 16px 0; padding: 0 0 16px; border-bottom: 1px solid var(--border); }
+.com-canali { display: grid;
+  /* tutti su una riga se ci stanno (7 da 170px), altrimenti al massimo 4 per riga: 4+3, mai uno solo sotto (2026-12-23) */
+  grid-template-columns: repeat(auto-fit, minmax(max(calc((100% - 48px) / 7), min(calc((100% - 24px) / 4), calc((1238px - 100%) * 1000))), 1fr)); gap: 8px; margin: 16px 0; padding: 0 0 16px; border-bottom: 1px solid var(--border); }
 .com-canale {
   min-width: 0; justify-content: space-between; gap: 10px; min-height: 56px; padding: 10px 14px;
   border: none; border-radius: 20px; corner-shape: squircle;

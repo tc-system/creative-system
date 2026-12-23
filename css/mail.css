@@ -118,8 +118,9 @@ html .btn.mail-azione.is-off, html .btn.mail-azione.is-off:hover { opacity: 0.45
 .mail-riga-punto { display: flex; align-items: center; justify-content: center; }
 .mail-riga-punto i { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; flex: none; }
 
-/* Schermi medi: due righe per mail (arrivo, nome, ordine, Risolto · contatti, contesto, Leggi) */
-@media (max-width: 1180px) {
+/* Schermi medi: due righe per mail (arrivo, nome, ordine, Risolto · contatti, contesto, Leggi).
+   Fino a 1360px: sul 13" con la barra laterale la colonna Contesto restava di 50px (2026-12-23) */
+@media (max-width: 1360px) {
   .mail-riga {
     grid-template-columns: 8px 92px 170px minmax(0, 1fr) auto auto auto;
     grid-template-areas: "punto data nome contesto contesto ordine risolto" "punto data contatti contatti azione azione leggi";

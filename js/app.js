@@ -3835,8 +3835,8 @@ async function renderCestinoSection(container) {
         return `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg-secondary);border-radius:var(--radius-md);">
           <div style="flex:1;min-width:0;">
             <div style="font-size:0.85rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(o.nome)}</div>
-            <div style="display:flex;gap:6px;align-items:center;margin-top:2px;">
-              ${tag}
+            <div style="display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center;margin-top:2px;">
+              ${tag.replace('font-weight:600;', 'font-weight:600;white-space:nowrap;')}
               <span style="font-size:0.7rem;color:var(--text-muted);">Eliminato ${dt} · ${daysLeft > 0 ? `${daysLeft}gg rimasti` : 'in attesa di eliminazione'}</span>
             </div>
           </div>

@@ -163,7 +163,7 @@ const Pulsanti = {
   // Larghezze fisse: Tipo (sigla), Creato, Scade (data corta)
   _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, `${this._evas || 210}px`, '170px', ...fondo, '62px'].join(' '); },
   // Minimi compatti delle colonne elastiche sul computer: pulsanti, file e pagamento vanno a capo
-  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(90, w)), evasione: (this._evas || 210) > 100 ? 196 : 80, pagamento: Math.max(156, this._pag || 0) }; },
+  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(100, w)), evasione: (this._evas || 210) > 100 ? 196 : 80, pagamento: Math.max(156, this._pag || 0) }; },
   // Colonne elastiche: crescono in proporzione alla larghezza naturale e si stringono fino ai minimi,
   // così sul computer la riga sta sempre nello schermo (niente scorrimento di lato). Il nome ha la
   // precedenza: resta intero su una riga e si accorcia coi puntini solo se lo schermo è troppo stretto.

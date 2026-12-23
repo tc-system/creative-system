@@ -85,3 +85,15 @@
   .kl-tbl tbody tr { filter: drop-shadow(0 4px 10px rgba(34, 44, 80, 0.07)); }
   .kl-tbl tbody tr:hover td { background: color-mix(in srgb, var(--text-primary) 3%, var(--bg-card)); }
 }
+
+/* Computer piccolo (MacBook 13, barra aperta): la tabella sta nel riquadro — fornitore, codice e categoria
+   lunghi coi puntini, Modifica solo con la freccia. Si guarda lo spazio della lista, non lo schermo (2026-12-23) */
+.kl { container: kl / inline-size; }
+.kl-cut { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 1025px) {
+  @container kl (max-width: 1240px) {
+    .kl-tbl .kl-cut { max-width: 130px; }
+    .kl-tbl .btn-x { width: var(--x-h); padding: 0; }
+    .kl-tbl .btn-x-text { display: none; }
+  }
+}
