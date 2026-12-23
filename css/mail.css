@@ -498,3 +498,16 @@ html.dark .mail-riga.is-attesa { background: linear-gradient(90deg, rgba(245, 15
 html.dark .mail-read-title .mail-attesa { color: #FCD34D; }
 .mail-read-title .mail-attesa span { color: inherit; font-size: inherit; }
 .mail-riga.is-attesa:hover { background: linear-gradient(90deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.07)); }
+
+/* Sollecito a GLS: verifica del ritardo, mail a GLS e risposta al cliente (js/mail.js, apriSollecito) */
+.modal.mail-sollecito { width: min(760px, 100%); max-width: 760px; }
+.mail-sollecito .mail-form { display: flex; flex-direction: column; gap: 12px; }
+.ms-verifica { margin-top: 0; line-height: 1.45; }
+.ms-verifica ul { margin: 4px 0 4px 18px; padding: 0; }
+.ms-verifica small { opacity: 0.85; }
+.ms-box { padding: 12px 14px; border-radius: 14px; background: var(--fill-hover, rgba(0,0,0,0.03)); box-shadow: 0 1px 3px rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 8px; }
+.ms-box h3 { margin: 0; font-size: 0.86rem; font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.ms-box h3 span { font-size: 0.74rem; font-weight: 400; color: var(--text-muted); }
+.ms-box .form-group { margin: 0; }
+.mail-sollecito .mail-form-actions small { margin-right: auto; font-size: 0.74rem; color: var(--text-muted); }
+@media (max-width: 600px) { .mail-sollecito .mail-form-actions small { flex-basis: 100%; } }

@@ -288,6 +288,16 @@ Potete verificare dove si trova il pacco e farlo consegnare il prima possibile? 
 
 Grazie per la collaborazione.`,
   },
+  'cliente-sollecito': {
+    oggetto: 'Re: {ordine}',
+    testo: `Ciao {nome},
+ci dispiace per l'attesa: abbiamo controllato la spedizione del tuo ordine {ordine} e {situazione}.
+{se:primo}Abbiamo appena sollecitato GLS perché te la consegni il prima possibile.
+{se:secondo}Abbiamo appena mandato un secondo sollecito a GLS perché te la consegni il prima possibile.
+Appena ci rispondono ti aggiorniamo.
+
+Numero di spedizione GLS: {tracking}`,
+  },
   'gls-sollecito-secondo': {
     oggetto: '{tracking} - Secondo sollecito consegna - ordine {ordine} - {cliente}',
     testo: `Buongiorno,

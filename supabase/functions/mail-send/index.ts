@@ -17,11 +17,15 @@
 // 10 file e 10 MB in tutto.
 // Se la risposta dice che abbiamo sollecitato GLS, il sollecito parte davvero, subito prima (_shared/sollecito-gls.ts).
 // Il secondo sollecito no: si prepara in Bozze e lo manda una persona.
+// Tasto «Sollecito» (body.sollecito = { fase: 'prepara' | 'invia', mail_id, ordine_id, oggetto, testo_gls }):
+// 'prepara' controlla il ritardo e restituisce mail a GLS e risposta al cliente senza mandare niente;
+// 'invia' manda prima la mail a GLS e poi, solo se è partita, la risposta al cliente (body.testo).
 // Va pubblicata con --no-verify-jwt: il controllo di chi chiama lo fa lei.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { inviaRisposta, inviaNuova, type Allegato } from '../_shared/mail.ts';
 import { sollecitaGls } from '../_shared/sollecito-gls.ts';
+import { inviaSollecitoGls, preparaSollecito } from '../_shared/sollecito-manuale.ts';
 import { disconoscimentoInviatoGls } from '../_shared/disconoscimento-gls.ts';
 import { problemiOrdine } from '../_shared/ordini-dati.ts';
 
@@ -71,10 +75,16 @@ Deno.serve(async (req) => {
   const { data: me } = await db.from('app_users').select('nickname, is_admin').eq('auth_id', caller.user.id).maybeSingle();
   if (!me) return fail('Accesso riservato allo staff', 403);
 
-  let body: { task_id?: string; mail_id?: string; testo?: string; allegati?: unknown; nuova?: { casella?: string; a?: string; a_nome?: string; oggetto?: string; bozza?: string } };
+  let body: { task_id?: string; mail_id?: string; testo?: string; allegati?: unknown; sollecito?: { fase?: string; mail_id?: string; ordine_id?: string; oggetto?: string; testo_gls?: string }; nuova?: { casella?: string; a?: string; a_nome?: string; oggetto?: string; bozza?: string } };
   try { body = await req.json(); } catch { return fail('Richiesta non valida'); }
   const testo = (body.testo || '').trim();
-  if ((!body.task_id && !body.mail_id && !body.nuova) || !testo) return fail('Scrivi il testo della mail');
+  if (body.sollecito?.fase === 'prepara') {
+    const vede = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: auth } } });
+    const { data: puo } = await vede.rpc('app_vede_scheda', { p_scheda: 'mail' });
+    if (puo !== true) return fail('Non hai accesso alle mail', 403);
+    return sollecitoPrepara(db, body.sollecito);
+  }
+  if ((!body.task_id && !body.mail_id && !body.nuova && !body.sollecito) || !testo) return fail('Scrivi il testo della mail');
   if (testo.length > 20_000) return fail('Risposta troppo lunga');
   if (/\[[^\]\n]{2,300}\]|\{\{[^}\n]*\}\}|<[A-Z_ ]{3,}>/.test(testo)) return fail('La risposta contiene ancora un segnaposto tra parentesi quadre');
 
@@ -87,6 +97,7 @@ Deno.serve(async (req) => {
   const allegati = leggiAllegati(body.allegati);
   if (typeof allegati === 'string') return fail(allegati);
 
+  if (body.sollecito?.fase === 'invia') return sollecitoInvia(db, utente, me.nickname, body.sollecito, testo, allegati);
   if (body.nuova) return mailNuova(db, utente, me.nickname, body.nuova, testo, me.is_admin, allegati);
   if (!body.task_id) return rispondiAMail(db, utente, me.nickname, body.mail_id!, testo, allegati);
 
@@ -123,9 +134,42 @@ Deno.serve(async (req) => {
   }
 });
 
-// Risposta dalla sezione Mail
+// Tasto «Sollecito»: verifica del ritardo, mail a GLS e risposta al cliente pronte, niente parte
 // deno-lint-ignore no-explicit-any
-async function rispondiAMail(db: any, utente: any, nickname: string, mailId: string, testo: string, allegati: Allegato[] = []) {
+async function sollecitoPrepara(db: any, s: { mail_id?: string; ordine_id?: string }) {
+  const { data: mail } = await db.from('mail_messaggi').select('id, da_email, da_nome, direzione').eq('id', s.mail_id || '').maybeSingle();
+  if (!mail?.da_email || mail.direzione !== 'in') return fail('Mail del cliente non trovata', 404);
+  try {
+    return reply({ success: true, ...(await preparaSollecito(db, mail, s.ordine_id || undefined)) });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+}
+
+// «Invia sollecito»: prima GLS, poi (solo se GLS è partita) la risposta al cliente nella sua conversazione
+// deno-lint-ignore no-explicit-any
+async function sollecitoInvia(db: any, utente: any, nickname: string, s: { mail_id?: string; ordine_id?: string; oggetto?: string; testo_gls?: string }, testo: string, allegati: Allegato[]) {
+  const { data: puo } = await utente.rpc('app_vede_scheda', { p_scheda: 'mail' });
+  if (puo !== true) return fail('Non hai accesso alle mail', 403);
+  if (!s.mail_id || !s.ordine_id) return fail('Mail o ordine mancante');
+  if (!testo) return fail('Scrivi la risposta al cliente');
+  if (/\[[^\]\n]{2,300}\]|\{\{[^}\n]*\}\}|\{[a-z_]+\}|<[A-Z_ ]{3,}>/.test(testo)) return fail('La risposta al cliente contiene ancora un segnaposto');
+  let tracking: string;
+  try {
+    tracking = await inviaSollecitoGls(db, s.ordine_id, s.oggetto || '', s.testo_gls || '', nickname);
+  } catch (e) {
+    console.error('Sollecito a GLS', e);
+    return fail(`Il sollecito a GLS non è partito (${e instanceof Error ? e.message : e}): al cliente non ho scritto niente`, 502);
+  }
+  const r = await rispondiAMail(db, utente, nickname, s.mail_id, testo, allegati, true);
+  const esito = await r.json();
+  if (!esito.success) return fail(`Sollecito a GLS inviato per ${tracking}, ma la risposta al cliente non è partita: ${esito.error}`, 502);
+  return reply({ ...esito, sollecito_inviato: tracking });
+}
+
+// Risposta dalla sezione Mail. sollecitoFatto: il sollecito a GLS è appena partito dal tasto, non va ripreparato
+// deno-lint-ignore no-explicit-any
+async function rispondiAMail(db: any, utente: any, nickname: string, mailId: string, testo: string, allegati: Allegato[] = [], sollecitoFatto = false) {
   const { data: puo } = await utente.rpc('app_vede_scheda', { p_scheda: 'mail' });
   if (puo !== true) return fail('Non hai accesso alle mail', 403);
 
@@ -146,7 +190,7 @@ async function rispondiAMail(db: any, utente: any, nickname: string, mailId: str
     .select('id, task_tipi(chiude_con_risposta)');
 
   try {
-    const sollecito_gls = await sollecitaGls(db, testo, mail.da_email, mailIds, nickname);
+    const sollecito_gls = sollecitoFatto ? { bozze: [] } : await sollecitaGls(db, testo, mail.da_email, mailIds, nickname);
     const { copia_in_inviata } = await inviaRisposta(db, casella, mail, testo, { persona: nickname }, allegati);
     let completati = 0;
     for (const t of prenotati || []) {
