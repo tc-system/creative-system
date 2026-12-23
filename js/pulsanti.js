@@ -163,7 +163,7 @@ const Pulsanti = {
   // Larghezze fisse: Tipo (sigla), Creato, Scade (data corta)
   _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, `${this._evas || 210}px`, '170px', ...fondo, '62px'].join(' '); },
   // Minimi compatti delle colonne elastiche sul computer: pulsanti, file e pagamento vanno a capo
-  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(80, w)), evasione: (this._evas || 210) > 100 ? 196 : 80, pagamento: 156 }; },
+  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(90, w)), evasione: (this._evas || 210) > 100 ? 196 : 80, pagamento: Math.max(156, this._pag || 0) }; },
   // Colonne elastiche: crescono in proporzione alla larghezza naturale e si stringono fino ai minimi,
   // così sul computer la riga sta sempre nello schermo (niente scorrimento di lato). Il nome ha la
   // precedenza: resta intero su una riga e si accorcia coi puntini solo se lo schermo è troppo stretto.
@@ -175,13 +175,14 @@ const Pulsanti = {
     }
     const m = this._minimi(gruppi, ordine);
     return [fr(nomeMin, nome), '56px', '80px', '80px', fr(m.ordine, ordine), ...gruppi.map((w, i) => fr(m.gruppi[i], w)),
-      fr(m.evasione, this._evas || 210), fr(m.pagamento, 175), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+      fr(m.evasione, this._evas || 210), fr(m.pagamento, Math.max(175, m.pagamento)), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
   _telefono() { return !!window.matchMedia?.('(max-width: 768px)').matches; },
   // Colonna Ordine e colonne etichetta larghe quanto la cella più lunga (intestazione compresa), uguali in tutte le righe
   // Con la pagina Ordini nascosta (si è su un'altra pagina) le larghezze sarebbero 0: si rifà quando torna visibile (nav.js)
   adattaColonne(root) {
     if (!root || !root.getClientRects().length) return;
+    window.Disp?.filtriOrdini?.();
     this._evas = root.querySelector('.evas-trk, .evas-trk-box') ? 210 : 80;   // tracking solo negli ordini archiviati
     const grids = [...root.querySelectorAll('.order-row-grid')];
     const centro = (g) => g.querySelectorAll(':scope > .orc-gruppo:not(.orc-gruppo-fondo)');
@@ -199,6 +200,16 @@ const Pulsanti = {
       if (n) nome = Math.max(nome, Math.min(360, Math.ceil(n.getBoundingClientRect().width)));
       misura(centro(g), widths);
       misura(fondo(g), widthsFondo);
+    });
+    // Pagamento: largo quanto i suoi pulsanti in fila (bolla + importo), mai a capo (MacBook 13, 2026-12-23)
+    this._pag = 0;
+    grids.forEach(g => {
+      const p = g.querySelector(':scope > .orc-payment');
+      if (!p) return;
+      const cs = getComputedStyle(p), figli = [...p.children].filter(c => c.getClientRects().length);
+      const w = figli.reduce((a, c) => a + c.getBoundingClientRect().width, 0) + (parseFloat(cs.columnGap) || 0) * Math.max(0, figli.length - 1)
+        + (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      this._pag = Math.max(this._pag, Math.ceil(w) + 2);
     });
     // Spazio per il nome intero: quello della riga meno i minimi delle altre colonne
     let nomeMin = 120;

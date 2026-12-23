@@ -46,6 +46,20 @@ const Disp = {
     h.classList.toggle('compatto', this.compatto());
     // Barra in alto di Ordini: sotto SPAZIO_OROLOGIO l'orologio coprirebbe ricerca e tendine
     h.classList.toggle('spazio-stretto', this.larghezzaMain() < this.SPAZIO_OROLOGIO);
+    this.filtriOrdini();
+  },
+  // Filtri in cima a Ordini (Tutti, Interne, Esterne, DTF, Archivio): su una riga se ci stanno davvero,
+  // altrimenti su due (Tutti + Interne sopra, Esterne + DTF + Archivio sotto). Si misura lo spazio vero,
+  // non la larghezza dello schermo: sul MacBook 13 con la barra aperta si coprivano (2026-12-23)
+  filtriOrdini() {
+    const b = document.querySelector('.lav-boxes.ord-lav');
+    if (!b) return;
+    b.classList.remove('due-righe');
+    if (this.telefono() || !b.getClientRects().length) return;
+    const figli = [...b.children].filter(c => c.getClientRects().length);
+    const gap = parseFloat(getComputedStyle(b).columnGap) || 0;
+    const serve = figli.reduce((a, c) => a + Math.max(c.scrollWidth, c.getBoundingClientRect().width), 0) + gap * Math.max(0, figli.length - 1);
+    b.classList.toggle('due-righe', serve > b.clientWidth + 1);
   },
 
   init() {
