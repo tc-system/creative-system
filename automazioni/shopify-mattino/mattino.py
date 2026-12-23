@@ -58,6 +58,9 @@ SENZA_FILE_SOLO = {'bienjugado': 'Calzini Padel'}
 BFL_CON_FILE = ('calzin', 'calze', 'polsin')
 # Negozi con i fogli DTF delle t-shirt (grafica, nome, bandiera), fatti da dtf.py con la libreria nella cartella condivisa
 NEGOZI_DTF = {'boxfactorylab': 'Box Factory Lab'}
+# DDT tutti in un PDF solo per giorno («Box Factory Lab - DDT 2301-2340.pdf»), calzini e non insieme, in ordine
+# di numero: niente DDT accanto a ogni PDF di stampa né «DDT altri ordini» (richiesta utente 2026-12-23)
+NEGOZI_DDT_UNICO = {'boxfactorylab', 'bienjugado'}
 # Cartella della libreria DTF dentro "Creative System": la pulizia della domenica non la tocca mai
 CARTELLA_PROTETTA = 'Box Factory Lab DTF'
 ATTR_FILE_STAMPA = '_customily-production-url'
@@ -1909,6 +1912,12 @@ def giro(args, applica, reg):
     for n, shop, ordini, dove in [(n, shop, ordini, c) for n, _, shop, _, ordini in per_negozio for c in cartelle]:
         i = n['id']
         resto = {o['name']: o for o in ordini + non_pagati[i] if cartella_di(i, o['name']) == dove}
+        if i in NEGOZI_DDT_UNICO:
+            if resto:
+                tutti = sorted(resto.values(), key=lambda o: numero_ordine(o['name']))
+                pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT {intervallo([o['name'] for o in tutti])}.pdf",
+                                         [(n, shop, o) for o in tutti])
+            continue
         # Flash Sale e calzini dalla scorta (2026-12-19): in DDT a parte, accanto al PDF dei loro calzini da stampare
         for nome, blocco in blocchi_stampa[i, dove, True]:
             pagine_ddt += scrivi_ddt(dove, f'{nome} DDT.pdf', [(n, shop, resto.pop(x)) for x in blocco])
