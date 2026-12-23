@@ -236,7 +236,7 @@ html.compatto .ordini-tb-info { flex: none; }
    (lavorazioni, DTF, Archivio, poi i tipi): la lista si vede subito
    ─────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  html .lav-boxes-wrap { margin: 0 -10px 10px; padding: 0 0 12px; }
+  html .lav-boxes-wrap:has(> .ord-lav) { margin: 0 -10px 10px; padding: 0 0 12px; }   /* solo Ordini scorre di lato: le schede del Centro di controllo restano dentro i margini (2026-12-23) */
   html .lav-boxes.ord-lav {
     flex-wrap: nowrap; overflow-x: auto; gap: 8px; align-items: stretch;
     padding: 4px 10px 6px; scroll-padding: 0 10px; scrollbar-width: none;
