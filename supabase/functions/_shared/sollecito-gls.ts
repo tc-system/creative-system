@@ -31,16 +31,81 @@ export async function contattiGls(db: SupabaseClient, numero: string): Promise<{
   return { scritto_at: out?.ricevuto_at || null, risposta_at: inn?.ricevuto_at || null, risposta: String(inn?.testo || '').replace(/\s+/g, ' ').slice(0, 200) };
 }
 
-// Dati del modello; non_ritirata: nessuna scansione dopo la creazione dell'etichetta
-export function valori(s: Row, scritto: string | null) {
+const MITTENTI: Record<string, string> = { '2067': 'T&C Factory', '5456': 'Bien Jugado' };
+const IN_CONSEGNA = /delivery scheduled during the day|nel corso della giornata odierna|in consegna/i;
+const RIMANDATA = /network delay|ritardo nel network|first next business day|first available|giorno lavorativo successivo|primo giorno lavorativo|tentativo di consegna/i;
+const ARRIVATA = /arrived at final depot|arrivata nella sede gls locale/i;
+const roma = (iso: unknown, o: Intl.DateTimeFormatOptions) => new Date(String(iso)).toLocaleString('it-IT', { timeZone: 'Europe/Rome', ...o });
+const giornoLungo = (iso: unknown) => iso ? roma(iso, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+const NON_ARRIVATA = /did not arrive at the receiving|has not yet arrived at the receiving|non e'? arrivata presso la sede gls destinataria/i;
+const HUB = /smistamento|hub/i;
+const elenco = (xs: string[]) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`;
+// «21 e 22 dicembre», «30 novembre e 1 dicembre»: il mese una volta sola per gruppo
+function elencoGiorni(isos: string[]): string {
+  const gruppi: { mese: string; giorni: string[] }[] = [];
+  for (const iso of isos) {
+    const mese = roma(iso, { month: 'long' }), g = roma(iso, { day: 'numeric' });
+    const ultimo = gruppi[gruppi.length - 1];
+    if (ultimo?.mese === mese) ultimo.giorni.push(g); else gruppi.push({ mese, giorni: [g] });
+  }
+  return elenco(gruppi.map(x => `${elenco(x.giorni)} ${x.mese}`));
+}
+
+// Storico delle scansioni dal più vecchio, una riga per scansione: «gio 18/12 11:12 · Termoli · Arrivata nella Sede GLS locale.»
+function storico(eventi: Row[]): string {
+  return [...eventi].reverse().map(e => {
+    const quando = `${roma(e.at, { weekday: 'short' })} ${roma(e.at, { day: '2-digit', month: '2-digit' })} ${roma(e.at, { hour: '2-digit', minute: '2-digit' })}`;
+    const stato = String(e.codice) === '909' ? 'Etichetta creata dal mittente.' : String(e.stato || '').trim();
+    return [quando, e.luogo, stato + (e.nota ? ` (${e.nota})` : '')].filter(Boolean).join(' · ');
+  }).join('\n');
+}
+
+// Cosa non va, detto in chiaro dalla storia delle scansioni (la prima cosa che legge chi apre la mail)
+function problema(s: Row, nonRitirata: boolean, giorni?: number | null): string {
+  const eventi = ((s.eventi || []) as Row[]).filter(e => e.at);
+  const dopo = giorni ? ` Sono passati ${giorni} giorni lavorativi dalla spedizione.` : '';
+  if (nonRitirata) return `Sul tracking non risulta nessuna scansione dopo la creazione dell'etichetta${s.spedito_at ? ` (${giorno(s.spedito_at)})` : ''}: il pacco è stato ritirato? Se è stato rietichettato, ci indicate il nuovo numero di spedizione?`;
+  const giorniDi = (re: RegExp) => {
+    const visti = new Set<string>();
+    return eventi.filter(e => re.test(String(e.stato || ''))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+      .filter(e => !visti.has(giorno(e.at)) && !!visti.add(giorno(e.at))).map(e => String(e.at));
+  };
+  const arrivo = eventi.filter(e => ARRIVATA.test(String(e.stato || ''))).pop();
+  const luogo = arrivo?.luogo || s.deposito?.luogo_eventi || s.deposito?.sede || '';
+  const sede = luogo ? `nella vostra sede di ${luogo}` : 'nella sede GLS di destinazione';
+  const inConsegna = giorniDi(IN_CONSEGNA), rimandata = eventi.some(e => RIMANDATA.test(String(e.stato || '')));
+  if (inConsegna.length) {
+    const arrivato = arrivo ? `Il pacco è arrivato ${sede} il ${giorno(arrivo.at)} ed è` : 'Il pacco è';
+    const esito = inConsegna.length > 1 ? (rimandata ? 'ma ogni volta è stato rimandato al giorno lavorativo successivo senza essere consegnato' : 'ma non è mai stato consegnato')
+      : (rimandata ? 'ma è stato rimandato al giorno lavorativo successivo senza essere consegnato' : 'ma non è stato consegnato');
+    return `${arrivato} stato messo in consegna il ${elencoGiorni(inConsegna)}, ${esito}.${dopo}`;
+  }
+  if (arrivo) return `Il pacco è fermo ${sede} dal ${giorno(arrivo.at)} e non è ancora stato messo in consegna.${dopo}`;
+  const ultimo = eventi[0];
+  if (ultimo && NON_ARRIVATA.test(String(ultimo.stato || ''))) return `Il ${giorno(ultimo.at)} il pacco risultava non ancora arrivato nella sede di destinazione${ultimo.luogo ? ` (${ultimo.luogo})` : ''} e da allora non risulta più movimentato.${dopo}`;
+  if (ultimo) return `L'ultima scansione è del ${giorno(ultimo.at)}${HUB.test(String(ultimo.luogo || '')) ? ' al centro di smistamento' : ultimo.luogo ? ` a ${ultimo.luogo}` : ''} e da allora il pacco non risulta più movimentato.${dopo}`;
+  return `Il destinatario non ha ancora ricevuto il pacco.${dopo}`;
+}
+
+// Dati del modello; non_ritirata: nessuna scansione dopo la creazione dell'etichetta. giorni: lavorativi dalla spedizione
+export function valori(s: Row, scritto: string | null, giorni?: number | null) {
   const i = s.ordine.indirizzo || {};
+  const eventi = (s.eventi || []) as Row[];
+  const nonRitirata = !eventi.some(e => String(e.codice) !== '909');
+  const d = s.deposito || {};
+  const luogo = d.luogo_eventi && d.luogo_eventi !== d.sede && !HUB.test(d.luogo_eventi) ? ` (${d.luogo_eventi})` : '';
+  const cod = s.cliente_gls ? String(s.cliente_gls) : '';
   return {
     tracking: s.numero, ordine: s.ordine.numero, cliente: s.ordine.cliente || i.nome || '',
-    spedita_il: giorno(s.spedito_at), scritto_il: giorno(scritto),
+    spedita_il: giornoLungo(s.spedito_at), scritto_il: giornoLungo(scritto),
     ultimo_aggiornamento: s.ultimo_evento ? `${s.ultimo_evento}${s.ultimo_at ? ` (${giorno(s.ultimo_at)})` : ''}` : '',
     indirizzo: [i.via, `${i.cap || ''} ${i.citta || ''}`.trim(), i.provincia].filter(Boolean).join(', '),
     telefono: s.ordine.telefono || i.telefono || '',
-    non_ritirata: !((s.eventi || []) as Row[]).some(e => String(e.codice) !== '909'),
+    codice_cliente: cod ? `${cod}${MITTENTI[cod] ? ` (${MITTENTI[cod]})` : ''}` : '',
+    sede_destinazione: d.sede ? `${d.sede}${luogo}` : '',
+    problema: problema(s, nonRitirata, giorni),
+    storico: storico(eventi),
+    non_ritirata: nonRitirata,
   };
 }
 
@@ -74,7 +139,7 @@ export async function sollecitaGls(db: SupabaseClient, testo: string, email: str
     if (o) ordini.set(o.id, o);
   }
   const { data: sped } = ordini.size
-    ? await db.from('spedizioni_tracking').select('ordine_id, numero, spedito_at, stato, ultimo_evento, ultimo_at, eventi, consegnata_at, sollecito_gls_at').in('ordine_id', [...ordini.keys()])
+    ? await db.from('spedizioni_tracking').select('ordine_id, numero, spedito_at, stato, ultimo_evento, ultimo_at, eventi, consegnata_at, sollecito_gls_at, cliente_gls, deposito').in('ordine_id', [...ordini.keys()])
     : { data: [] };
   const scelte = scegliSpedizioni(testo, (sped || []).filter((s: Row) => s.numero && !s.consegnata_at && s.stato !== 'consegnata')
     .map((s: Row) => ({ ...s, ordine: ordini.get(s.ordine_id)! })), citati);

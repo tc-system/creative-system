@@ -79,7 +79,7 @@ async function spedizione(db: SupabaseClient, email: string, ordineId?: string):
   }
   if (!ordini.length) throw new Error('Non trovo l\'ordine del cliente: scegli l\'ordine sotto i modelli');
   const { data: sped } = await db.from('spedizioni_tracking')
-    .select('ordine_id, numero, spedito_at, stato, problema, ultimo_evento, ultimo_at, eventi, consegnata_at, sollecito_gls_at')
+    .select('ordine_id, numero, spedito_at, stato, problema, ultimo_evento, ultimo_at, eventi, consegnata_at, sollecito_gls_at, cliente_gls, deposito')
     .in('ordine_id', ordini.map(o => o.id));
   const perOrdine = new Map((sped || []).map((s: Row) => [s.ordine_id, s]));
   const o = ordini.find(x => perOrdine.has(x.id));
@@ -95,7 +95,7 @@ export async function preparaSollecito(db: SupabaseClient, mail: Row, ordineId?:
   const scritto = [contatti.scritto_at, s.sollecito_gls_at].filter(Boolean).sort().pop() || null;
   const secondo = !!scritto;
   const testi = await testiMail(db);
-  const gls = mailOriginale(testi, secondo ? 'gls-sollecito-secondo' : 'gls-sollecito', valori(s, scritto));
+  const gls = mailOriginale(testi, secondo ? 'gls-sollecito-secondo' : 'gls-sollecito', valori(s, scritto, verifica.giorni));
   const nome = String(mail.da_nome || s.ordine.cliente || '').trim().split(/\s+/)[0] || '';
   const cliente = mailOriginale(testi, 'cliente-sollecito', {
     nome, ordine: s.ordine.numero, tracking: s.numero, situazione: verifica.situazione, primo: !secondo, secondo,
