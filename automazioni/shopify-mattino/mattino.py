@@ -629,6 +629,19 @@ def disegna_scorta(c, sotto, sopra, testo):
     c.restoreState()
 
 
+def disegna_puntino_stampa(c, y, pezzi, totale):
+    """Stampa già in scorta (foglio Tutti i calzini → Stampe, 2026-12-23): puntino verde a sinistra della riga,
+    col numero dentro se dalla scorta arriva solo una parte dei pezzi."""
+    c.saveState()
+    c.setFillColorRGB(0.05, 0.55, 0.25)
+    c.circle(75, y, 7, stroke=0, fill=1)
+    if pezzi < totale:
+        c.setFillColorRGB(1, 1, 1)
+        c.setFont('NotoB', 7.5)
+        c.drawCentredString(75, y - 2.6, str(pezzi))
+    c.restoreState()
+
+
 def ordine_flash_sale(o):
     """None se non ha prodotti Flash Sale, 0 se ha solo quelli, 1 se ne ha anche altri (evasione standard)."""
     flash = [libreria_calzini.e_flash_sale(l) for l in righe_ddt(o)]
@@ -775,6 +788,8 @@ def disegna_ddt(c, o, shop, problemi, cache, articoli=False, ordinati=False, exc
         img = miniatura((l.get('image') or {}).get('url'), cache)
         if img:
             c.drawImage(img, 91, y - 18 - alto / 2, 36, 36, preserveAspectRatio=True, anchor='c')
+        if l.get('_stampa'):
+            disegna_puntino_stampa(c, y - alto / 2, l['_stampa'], l['unfulfilledQuantity'] - (l.get('_scorta') or 0))
         c.setFont('Noto', CORPO)
         for i, (pezzi, sfondo) in enumerate(testi):
             disegna_riga(c, 139, y - 11 - i * 14, pezzi, sfondo)
@@ -1595,6 +1610,7 @@ def giro(args, applica, reg):
     # 3b. Scorte dei calzini (sql/mattino-scorte.sql): in ordine di arrivo, i calzini che nel foglio ci sono già stampati
     # si prendono dalla scorta. Un ordine già scalato in un giro passato riusa le stesse righe e non toglie altro dal foglio
     scorta_libera, gia_prese, prese = {}, {}, {}
+    stampe_libere, gia_stampe = {}, {}   # stampe già fatte (Tutti i calzini → Stampe), stessa logica con taglia 'STAMPA'
     ordini_scorte = [o['name'] for n, _, _, _, ordini in per_negozio if n['id'] == NEGOZIO_SCORTE
                      for o in ordini if (n['id'], o['name']) not in da_fermare]
     if ordini_scorte:
@@ -1602,8 +1618,9 @@ def giro(args, applica, reg):
             d = chiama_gestionale('tc_mattino_scorte', p_negozio=NEGOZIO_SCORTE, p_ordini=ordini_scorte)
             for h, q in (d.get('quantita') or {}).items():
                 scorta_libera[h] = {t: int(v) for t, v in (q or {}).items() if t in TAGLIE_SCORTA and str(v).isdigit()}
+            stampe_libere = {h: int(v) for h, v in (d.get('stampe_q') or {}).items() if str(v).isdigit()}
             for x in d.get('prese') or []:
-                gia_prese.setdefault(x['ordine'], []).append([x['h'], x['t'], int(x['n'])])
+                (gia_stampe if x['t'] == 'STAMPA' else gia_prese).setdefault(x['ordine'], []).append([x['h'], x['t'], int(x['n'])])
         except Exception as e:
             errori.append(f"Scorte dei calzini non lette, si stampa tutto ({type(e).__name__}: {str(e)[:120]})")
 
@@ -1614,8 +1631,8 @@ def giro(args, applica, reg):
         h, t = (l.get('product') or {}).get('handle'), taglia_scorta(l)
         if not h or not t:
             return 0
-        if ordine in gia_prese:
-            for x in gia_prese[ordine]:
+        if ordine in gia_prese or ordine in gia_stampe:   # già scalato in un giro passato
+            for x in gia_prese.get(ordine, []):
                 if x[0] == h and x[1] == t and x[2] > 0:
                     presi = min(x[2], l['unfulfilledQuantity'])
                     x[2] -= presi
@@ -1626,6 +1643,27 @@ def giro(args, applica, reg):
         if presi:
             scorta_libera[h][t] = libero - presi
             prese.setdefault(ordine, []).append((h, t, presi))
+        return presi
+
+    def dalle_stampe(negozio, ordine, l, pezzi):
+        """Pezzi di questa riga la cui stampa è già in scorta: non si stampano (0 se nessuno)."""
+        if negozio != NEGOZIO_SCORTE or pezzi <= 0 or not libreria_calzini.e_calzino(negozio, l) or libreria_calzini.personalizzata(l):
+            return 0
+        k = libreria_calzini.chiave(l)
+        if not k:
+            return 0
+        if ordine in gia_prese or ordine in gia_stampe:   # ordine già scalato in un giro passato: le stesse prese
+            for x in gia_stampe.get(ordine, []):
+                if x[0] == k and x[2] > 0:
+                    presi = min(x[2], pezzi)
+                    x[2] -= presi
+                    return presi
+            return 0
+        libero = stampe_libere.get(k, 0)
+        presi = min(libero, pezzi)
+        if presi:
+            stampe_libere[k] = libero - presi
+            prese.setdefault(ordine, []).append((k, 'STAMPA', presi))
         return presi
 
     # 4. File di stampa: esclusi gli ordini con articoli o scritte da modificare o da annullare, per non stampare un file sbagliato
@@ -1657,6 +1695,12 @@ def giro(args, applica, reg):
                 if scorta:
                     l['_scorta'] = scorta   # sul DDT col riquadro SCORTA
                     pezzi -= scorta
+                    if pezzi <= 0:
+                        continue
+                stampa = dalle_stampe(n['id'], o['name'], l, pezzi)
+                if stampa:
+                    l['_stampa'] = stampa   # sul DDT col puntino verde
+                    pezzi -= stampa
                     if pezzi <= 0:
                         continue
                 url = url_file_stampa(l)
@@ -1967,7 +2011,7 @@ def giro(args, applica, reg):
     if applica and not fascia and da_scalare:
         try:
             r = chiama_gestionale('tc_mattino_scorte_scala', p_negozio=NEGOZIO_SCORTE, p_giorno=oggi.isoformat(), p_prese=da_scalare)
-            reg.scrivi(f"Scorte dei calzini: tolti {r['tolti']} pezzi dal foglio Tutti i calzini")
+            reg.scrivi(f"Scorte dei calzini: tolti {r['tolti']} pezzi e {r.get('stampe', 0)} stampe dal foglio Tutti i calzini")
         except Exception as e:
             errori.append(f"Scorte dei calzini NON tolte dal foglio ({type(e).__name__}: {str(e)[:100]}): "
                           + '; '.join(f"{x['ordine']} {x['h']} {x['t']} x{x['n']}" for x in da_scalare))

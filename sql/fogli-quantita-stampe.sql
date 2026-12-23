@@ -65,3 +65,63 @@ revoke all on function _tc_quantita_storico_stampe() from public, anon, authenti
 drop trigger if exists fogli_quantita_storico_stampe on fogli_quantita;
 create trigger fogli_quantita_storico_stampe after update of stampe_q on fogli_quantita
   for each row when (new.stampe_q is distinct from old.stampe_q) execute function _tc_quantita_storico_stampe();
+
+-- ── Giro delle 5 (2026-12-23) ────────────────────────────
+-- Il calzino da stampare la cui stampa è già in scorta (stampe_q) non va nel PDF: puntino verde sul DDT e un pezzo in meno.
+-- Le prese stanno in mattino_scorte_prese con taglia = 'STAMPA' e handle = chiave della stampa (handle[__colore]):
+-- un ordine si scala una volta sola, come i calzini.
+create or replace function tc_mattino_scorte(p_chiave text, p_negozio text, p_ordini text[])
+returns jsonb security definer set search_path = public language plpgsql stable as $$
+declare f fogli_quantita;
+begin
+  if not _tc_chiave_automazione_ok(p_chiave) then return jsonb_build_object('success', false, 'error', 'Chiave non valida'); end if;
+  select * into f from fogli_quantita where negozio = p_negozio and attivo order by creato_at limit 1;
+  if not found then return jsonb_build_object('success', true, 'quantita', null, 'stampe_q', null, 'prese', '[]'::jsonb); end if;
+  return jsonb_build_object('success', true, 'quantita', f.quantita, 'stampe_q', f.stampe_q,
+    'prese', coalesce((select jsonb_agg(jsonb_build_object('ordine', ordine, 'h', handle, 't', taglia, 'n', pezzi) order by id)
+                         from mattino_scorte_prese where negozio = p_negozio and ordine = any(p_ordini)), '[]'::jsonb));
+end; $$;
+
+create or replace function tc_mattino_scorte_scala(p_chiave text, p_negozio text, p_giorno date, p_prese jsonb)
+returns jsonb security definer set search_path = public language plpgsql as $$
+declare
+  f fogli_quantita;
+  q jsonb;
+  sq jsonb;
+  r record;
+  v_tolti int := 0;
+  v_stampe int := 0;
+  v_ordini text[];
+begin
+  if not _tc_chiave_automazione_ok(p_chiave) then return jsonb_build_object('success', false, 'error', 'Chiave non valida'); end if;
+  if jsonb_typeof(p_prese) is distinct from 'array' then raise exception 'Prese non valide'; end if;
+  select * into f from fogli_quantita where negozio = p_negozio and attivo order by creato_at limit 1 for update;
+  if not found then return jsonb_build_object('success', false, 'error', 'Foglio dei calzini non trovato'); end if;
+  select array_agg(distinct ordine) into v_ordini from mattino_scorte_prese where negozio = p_negozio
+     and ordine in (select x->>'ordine' from jsonb_array_elements(p_prese) x);
+  q := f.quantita;
+  sq := f.stampe_q;
+  for r in
+    select x->>'ordine' as ordine, x->>'h' as h, x->>'t' as t, (x->>'n')::int as n
+      from jsonb_array_elements(p_prese) x
+     where x->>'t' in ('XS', 'S', 'M', 'L', 'XL', 'STAMPA') and (x->>'n') ~ '^[0-9]{1,4}$' and (x->>'n')::int > 0
+       and not (x->>'ordine' = any(coalesce(v_ordini, '{}')))
+  loop
+    if r.t = 'STAMPA' then
+      sq := case when coalesce((sq->>r.h)::int, 0) - r.n > 0 then jsonb_set(sq, array[r.h], to_jsonb((sq->>r.h)::int - r.n)) else sq - r.h end;
+      v_stampe := v_stampe + r.n;
+    else
+      q := jsonb_set(q, array[r.h], coalesce(q->r.h, '{}'::jsonb)
+             || jsonb_build_object(r.t, greatest(0, coalesce((q->r.h->>r.t)::int, 0) - r.n)));
+      v_tolti := v_tolti + r.n;
+    end if;
+    insert into mattino_scorte_prese (giorno, negozio, ordine, handle, taglia, pezzi) values (p_giorno, p_negozio, r.ordine, r.h, r.t, r.n);
+  end loop;
+  if q is distinct from f.quantita or sq is distinct from f.stampe_q then
+    update fogli_quantita set quantita = q, stampe_q = sq, aggiornato_at = now() where id = f.id;   -- lo storico lo scrivono i trigger
+  end if;
+  return jsonb_build_object('success', true, 'tolti', v_tolti, 'stampe', v_stampe);
+end; $$;
+
+revoke all on function tc_mattino_scorte(text, text, text[]), tc_mattino_scorte_scala(text, text, date, jsonb) from public;
+grant execute on function tc_mattino_scorte(text, text, text[]), tc_mattino_scorte_scala(text, text, date, jsonb) to anon, authenticated;
