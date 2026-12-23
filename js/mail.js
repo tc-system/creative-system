@@ -885,6 +885,7 @@ function renderMailReader() {
       <div class="mail-reply-actions">
         ${mailNotaTaskInvio(taskAperti) || '<small>Parte da ' + escapeHtml(casella?.indirizzo || 'la casella del negozio') + ', con copia nella cartella Inviata.</small>'}
         ${MailBox.bozzaId ? `<button type="button" class="btn btn-ghost btn-sm" onclick="scartaMailBozzaRisposta()">Scarta bozza</button>` : ''}
+        ${MailBox.ordini.some(o => (o.tracking || []).some(t => t.numero)) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="apriSollecito()" ${MailBox.invio ? 'disabled' : ''} title="Controlla il ritardo e prepara il sollecito a GLS con la risposta al cliente">${Icons.truck(14)} Sollecito</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" onclick="saveMailBozzaRisposta(this)" ${MailBox.invio ? 'disabled' : ''}>Salva bozza</button>
         <button type="submit" class="btn btn-primary btn-sm" id="mail-send" ${MailBox.invio ? 'disabled' : ''}>${Icons.reply(14)} ${MailBox.invio ? 'Invio…' : 'Invia risposta'}</button>
       </div>
@@ -1438,28 +1439,143 @@ async function sendMailReply() {
     }
     if (!data?.success) throw new Error(data?.error || 'Invio non riuscito');
     showToast(`Risposta inviata${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
-    if (MailBox.bozzaId) {
-      await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
-      MailBox.bozzaId = null;
-      await MailBozze.load();
-    }
-    MailBox.bozza = '';
-    MailAllegati.risposta = [];
-    MailBox.invio = false;
-    if (data.task_completati && window.Ctrl?.loadBadge) Ctrl.loadBadge();
-    // La mail risposta passa da sola in «In attesa» o «Risolte»: elenco e numeri subito, senza aspettare il giro dopo
-    await Promise.all([MailBox.loadLista(), MailBox.loadCaselle().catch(() => {})]);
-    renderMailBoxes();
-    renderMailList();
-    MailBox.loadBadge();
-    // Riapre la stessa conversazione, ora con la risposta
-    const i = MailBox.fili.findIndex(f => MailBox.chiave(f) === k);
-    if (i >= 0) openMailThread(i); else { MailBox.bozzaDi = null; closeMailThread(); }
-    apriSecondoSollecito(data);
+    await mailDopoRisposta(data, k);
   } catch (e) {
     MailBox.invio = false;
     renderMailReaderKeepText();
     showToast(e.message, 'error');
+  }
+}
+
+// Risposta partita (dal riquadro o dal sollecito): bozza e allegati via, elenco e conversazione aggiornati
+async function mailDopoRisposta(data, k) {
+  if (MailBox.bozzaId) {
+    await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
+    MailBox.bozzaId = null;
+    await MailBozze.load();
+  }
+  MailBox.bozza = '';
+  MailAllegati.risposta = [];
+  MailBox.invio = false;
+  if (data.task_completati && window.Ctrl?.loadBadge) Ctrl.loadBadge();
+  // La mail risposta passa da sola in «In attesa» o «Risolte»: elenco e numeri subito, senza aspettare il giro dopo
+  await Promise.all([MailBox.loadLista(), MailBox.loadCaselle().catch(() => {})]);
+  renderMailBoxes();
+  renderMailList();
+  MailBox.loadBadge();
+  // Riapre la stessa conversazione, ora con la risposta
+  const i = MailBox.fili.findIndex(f => MailBox.chiave(f) === k);
+  if (i >= 0) openMailThread(i); else { MailBox.bozzaDi = null; closeMailThread(); }
+  apriSecondoSollecito(data);
+}
+
+// ─────────────────────────────────────────────
+// SOLLECITO A GLS (tasto «Sollecito» nella risposta)
+// Il gestionale controlla se la consegna è in ritardo e prepara la mail a GLS e la risposta al cliente.
+// Non parte niente da solo: con «Invia sollecito» parte prima GLS, poi la risposta (mail-send, fase 'invia').
+// ─────────────────────────────────────────────
+
+const MailSollecito = { dati: null, mailId: null, k: null, invio: false };
+
+async function mailInvocaSend(body) {
+  const { data, error } = await supabaseClient.functions.invoke('mail-send', { body });
+  if (error) {
+    const dett = await error.context?.json?.().catch(() => null);
+    throw new Error(dett?.error || error.message || 'Richiesta non riuscita');
+  }
+  if (!data?.success) throw new Error(data?.error || 'Richiesta non riuscita');
+  return data;
+}
+
+async function apriSollecito() {
+  const c = MailBox.conversazione;
+  const m = c && [...c.messaggi].reverse().find(x => x.direzione === 'in' && x.da_email);
+  if (!m) return;
+  const conTracking = MailBox.ordini.filter(o => (o.tracking || []).some(t => t.numero));
+  const ordine = conTracking.find(o => o.id === MailBox.ordine?.id) || conTracking[0];
+  const modal = document.getElementById('mail-modal');
+  modal.innerHTML = `<div class="modal mail-dialog mail-sollecito" role="dialog" aria-modal="true" aria-labelledby="ms-title">
+      <div class="modal-header"><h2 id="ms-title">Sollecito a GLS</h2>
+        <button class="btn-icon" onclick="closeModal('mail-modal')" aria-label="Chiudi">${Icons.x()}</button></div>
+      <div class="modal-body"><div class="empty-list">Controllo la spedizione${ordine ? ` di ${escapeHtml(ordine.numero)}` : ''}…</div></div></div>`;
+  modal.classList.add('active');
+  modal.onclick = (e) => { if (e.target === modal && !MailSollecito.invio) closeModal('mail-modal'); };
+  Object.assign(MailSollecito, { dati: null, mailId: m.id, k: MailBox.chiave(MailBox.aperto), invio: false });
+  try {
+    if (!MailFirme.caricate) await MailFirme.load().catch(() => {});
+    const d = await mailInvocaSend({ sollecito: { fase: 'prepara', mail_id: m.id, ordine_id: ordine?.id || null } });
+    if (MailSollecito.mailId !== m.id) return;
+    MailSollecito.dati = d;
+    renderSollecito(m);
+  } catch (e) {
+    modal.querySelector('.modal-body').innerHTML = `<div class="mail-warn">${escapeHtml(e.message)}</div>
+      <div class="mail-form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal('mail-modal')">Chiudi</button></div>`;
+  }
+}
+
+function renderSollecito(m) {
+  const d = MailSollecito.dati, v = d.verifica;
+  const casella = MailBox.aperto?.casella_id;
+  // Testo già scritto nel riquadro (oltre a saluto e firma): resta quello, altrimenti la risposta preparata
+  const firma = MailFirme.di(casella);
+  const scritto = (MailBox.bozza || '').replace(firma, '').trim();
+  const cliente = scritto.length > 60 ? MailBox.bozza.trim() : MailFirme.applica(d.cliente.testo, casella);
+  const stato = v.consegnata
+    ? `<div class="mail-warn ms-verifica"><strong>Risulta consegnata.</strong> ${escapeHtml(v.riepilogo)}</div>`
+    : v.ritardo
+      ? `<div class="mail-warn ms-verifica"><strong>In ritardo</strong> · ${escapeHtml(d.tracking)}<ul>${v.motivi.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul><small>${escapeHtml(v.riepilogo)}</small></div>`
+      : `<div class="mail-info ms-verifica"><strong>Non risulta in ritardo</strong> · ${escapeHtml(d.tracking)}<br>${escapeHtml(v.riepilogo)}</div>`;
+  const precedente = d.secondo ? `<div class="mail-info">A GLS abbiamo già scritto il ${escapeHtml(d.scritto_il || '')}: questo è il <strong>secondo sollecito</strong>.${d.risposta_gls ? ` Ultima risposta di GLS (${escapeHtml(d.risposta_gls.il)}): «${escapeHtml(d.risposta_gls.testo)}»` : ' GLS non ha ancora risposto.'}</div>` : '';
+  const pronto = v.ritardo && !v.consegnata;
+  document.querySelector('#mail-modal .modal-body').outerHTML = `
+    <form class="modal-body mail-form" onsubmit="event.preventDefault();inviaSollecito()">
+      ${stato}
+      ${precedente}
+      <section class="ms-box">
+        <h3>Mail a GLS <span>da riccardo@tcfactory.it a ${escapeHtml(mailConGls(d.gls.a))}</span></h3>
+        <div class="form-group"><label class="form-label" for="ms-oggetto">Oggetto</label>
+          <input id="ms-oggetto" type="text" class="form-input" required maxlength="200" value="${escapeHtml(d.gls.oggetto)}"></div>
+        <div class="form-group"><label class="form-label" for="ms-gls">Testo</label>
+          <textarea id="ms-gls" class="form-textarea" rows="12" maxlength="20000" required>${escapeHtml(MailFirme.applica(d.gls.testo, d.gls.casella))}</textarea></div>
+      </section>
+      <section class="ms-box">
+        <h3>Risposta a ${escapeHtml(m.da_nome || m.da_email)} <span>parte subito dopo il sollecito, nella stessa conversazione</span></h3>
+        <textarea id="ms-cliente" class="form-textarea" rows="9" maxlength="20000" required aria-label="Risposta al cliente">${escapeHtml(cliente)}</textarea>
+      </section>
+      <div class="mail-form-actions">
+        <small>Non parte niente finché non premi il tasto. Prima GLS, poi il cliente.</small>
+        <button type="button" class="btn btn-secondary" onclick="closeModal('mail-modal')">Annulla</button>
+        <button type="submit" class="btn btn-primary" id="ms-invia">${Icons.reply(14)} ${pronto ? 'Invia sollecito e risposta' : 'Invia comunque'}</button>
+      </div>
+    </form>`;
+}
+
+async function inviaSollecito() {
+  const d = MailSollecito.dati;
+  if (!d || MailSollecito.invio) return;
+  const oggetto = document.getElementById('ms-oggetto').value.trim();
+  const testoGls = document.getElementById('ms-gls').value.trim();
+  const testo = document.getElementById('ms-cliente').value.trim();
+  if (!oggetto || !testoGls || !testo) { showToast('Compila la mail a GLS e la risposta al cliente', 'error'); return; }
+  const btn = document.getElementById('ms-invia');
+  MailSollecito.invio = true;
+  btn.disabled = true; btn.textContent = 'Invio…';
+  try {
+    const data = await mailInvocaSend({ sollecito: { fase: 'invia', mail_id: MailSollecito.mailId, ordine_id: d.ordine.id, oggetto, testo_gls: testoGls }, testo });
+    MailSollecito.invio = false;
+    closeModal('mail-modal');
+    showToast(`Sollecito inviato a GLS e risposta inviata al cliente${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
+    await mailDopoRisposta(data, MailSollecito.k).catch(() => {});
+  } catch (e) {
+    MailSollecito.invio = false;
+    btn.disabled = false; btn.innerHTML = `${Icons.reply(14)} Riprova`;
+    // GLS partita ma il cliente no: il testo resta nel riquadro della risposta, da rimandare con «Invia risposta»
+    if (/^Sollecito a GLS inviato/.test(e.message)) {
+      MailBox.bozza = testo;
+      closeModal('mail-modal');
+      renderMailReaderKeepText();
+      uiAlert(`${e.message}. La risposta è nel riquadro: inviala con «Invia risposta».`);
+    } else showToast(e.message, 'error');
   }
 }
 
