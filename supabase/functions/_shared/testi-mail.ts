@@ -276,31 +276,17 @@ Grazie per la collaborazione.`,
   'gls-sollecito': {
     oggetto: '{tracking} - Sollecito consegna - ordine {ordine} - {cliente}',
     testo: `Buongiorno,
-vi sollecitiamo la consegna della spedizione {tracking}: il destinatario non l'ha ancora ricevuta.
+sollecitiamo la consegna di questa spedizione.
 
-{problema}
+Tracking: {tracking}
+Mittente: {mittente}
+Destinatario: {destinatario}
 
-SPEDIZIONE
-Numero: {tracking}
-Codice cliente GLS: {codice_cliente}
-Nostro riferimento: ordine {ordine}
-Spedita il: {spedita_il}
-Sede di destinazione: {sede_destinazione}
+Problema: {problema}
 
-DESTINATARIO
-{cliente}
-{indirizzo}
-Telefono: {telefono}
+Vi chiediamo di consegnarla il prima possibile e di comunicarci la data di consegna.
 
-STORICO DEL TRACKING
-{storico}
-
-Vi chiediamo di:
-- verificare dove si trova il pacco e perché non è stato consegnato;
-- farlo consegnare il prima possibile, chiamando il destinatario se serve;
-- risponderci con la data di consegna prevista.
-
-Grazie per la collaborazione.`,
+Grazie.`,
   },
   'cliente-sollecito': {
     oggetto: 'Re: {ordine}',
@@ -315,31 +301,17 @@ Numero di spedizione GLS: {tracking}`,
   'gls-sollecito-secondo': {
     oggetto: '{tracking} - Secondo sollecito consegna - ordine {ordine} - {cliente}',
     testo: `Buongiorno,
-vi scriviamo di nuovo per la spedizione {tracking}: vi avevamo già sollecitato il {scritto_il} e il destinatario non l'ha ancora ricevuta.
+secondo sollecito per questa spedizione: vi avevamo già scritto il {scritto_il}.
 
-{problema}
+Tracking: {tracking}
+Mittente: {mittente}
+Destinatario: {destinatario}
 
-SPEDIZIONE
-Numero: {tracking}
-Codice cliente GLS: {codice_cliente}
-Nostro riferimento: ordine {ordine}
-Spedita il: {spedita_il}
-Sede di destinazione: {sede_destinazione}
+Problema: {problema}
 
-DESTINATARIO
-{cliente}
-{indirizzo}
-Telefono: {telefono}
+Vi chiediamo di consegnarla il prima possibile e di comunicarci la data di consegna.
 
-STORICO DEL TRACKING
-{storico}
-
-Vi chiediamo di:
-- verificare dove si trova il pacco e perché non è stato consegnato;
-- farlo consegnare il prima possibile, chiamando il destinatario se serve;
-- risponderci con la data di consegna prevista.
-
-Grazie per la collaborazione.`,
+Grazie.`,
   },
   'gls-rietichettata': {
     oggetto: 'Verifica ritiro - Spedizione {tracking} - ordine {ordine} - {cliente}',
