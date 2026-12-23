@@ -32,7 +32,7 @@ export async function contattiGls(db: SupabaseClient, numero: string): Promise<{
 }
 
 // Dati del modello; non_ritirata: nessuna scansione dopo la creazione dell'etichetta
-function valori(s: Row, scritto: string | null) {
+export function valori(s: Row, scritto: string | null) {
   const i = s.ordine.indirizzo || {};
   return {
     tracking: s.numero, ordine: s.ordine.numero, cliente: s.ordine.cliente || i.nome || '',
