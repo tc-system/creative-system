@@ -47,6 +47,9 @@ export async function verificaRitardo(db: SupabaseClient, s: Row): Promise<Verif
   else if (giorniInConsegna && rimandata) motivi.push('Era in consegna ma è stata rimandata');
   if (['problema', 'ritardo'].includes(s.stato) && s.problema) motivi.push(String(s.problema));
   if (!eventi.length && (giorni ?? 0) >= 2) motivi.push('Nessuna scansione GLS dopo la creazione dell\'etichetta');
+  // Il controllo del tracking scrive già «In ritardo: N giorni dalla spedizione»: al suo posto la riga con la data
+  const i = motivi.findIndex(m => /^In ritardo:/i.test(m));
+  if (i >= 0 && giorni !== null && giorni >= GIORNI_RITARDO) motivi.splice(i, 1);
   if (giorni !== null && giorni >= GIORNI_RITARDO) motivi.push(`${giorni} giorni lavorativi dalla spedizione (${spedita})`);
   const unici = [...new Set(motivi)];
 
