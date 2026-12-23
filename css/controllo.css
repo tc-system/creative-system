@@ -30,6 +30,8 @@
 .ctrl-group { margin-bottom: var(--space-md, 16px); }
 .ctrl-group .page-card-head { flex-wrap: wrap; }
 .ctrl-group-hint { font-size: 0.78rem; color: var(--text-muted); margin-left: auto; font-weight: 450; }
+/* Telefono: la nota va sotto il titolo, il titolo resta su una riga (2026-12-23) */
+@media (max-width: 640px) { .page-card-head:has(> .ctrl-group-hint) { flex-wrap: wrap; } .page-card-head > .ctrl-group-hint { flex-basis: 100%; margin-left: 0; } }
 
 /* ── Riga del task ── */
 
@@ -639,7 +641,8 @@ html.dark .is-task .td-tag { color: color-mix(in srgb, var(--c) 45%, #fff); }
 .ctrl-items b { color: var(--text-primary); font-weight: 700; font-variant-numeric: tabular-nums; }
 .ctrl-items li span { color: var(--text-muted); }
 
-.ctrl-ord { --cols: 96px 92px minmax(100px, 0.8fr) minmax(120px, 0.95fr) 136px minmax(220px, 2.4fr) 92px 86px 64px; gap: 14px; }
+/* minimi più bassi: sul 13" con la barra aperta la colonna del DDT usciva dal riquadro (2026-12-23); mail e indirizzo coi puntini */
+.ctrl-ord { --cols: 96px 92px minmax(80px, 0.8fr) minmax(0, 0.95fr) 136px minmax(140px, 2.4fr) 92px 86px 64px; gap: 14px; }
 .ctrl-click {
   min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--text-secondary);
   text-align: left; cursor: pointer; text-decoration: underline dotted transparent; text-underline-offset: 3px;
@@ -725,6 +728,7 @@ html.dark .is-task .td-tag { color: color-mix(in srgb, var(--c) 45%, #fff); }
 .gz-tipo, .gz-stato { padding: 3px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
 .gz-tipo { background: color-mix(in srgb, #ef4444 14%, transparent); color: #b91c1c; }
 .gz-stato { background: color-mix(in srgb, var(--gz) 16%, transparent); color: var(--text-primary); }
+.gz-stato { white-space: normal; max-width: 100%; }   /* frase lunga a capo dentro la scheda, mai fuori (telefono, 2026-12-23) */
 .gz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 18px; }
 .gz-f { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 0.84rem; }
 .gz-f > span { font-size: 0.7rem; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-muted); }

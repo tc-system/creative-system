@@ -28,7 +28,7 @@ function renderNonPagatiBottone() {
     </button>`;
 }
 
-const NON_PAGATI_METODI = { 'Bank Deposit': 'Bonifico', manual: 'Manuale', paypal: 'PayPal', shopify_payments: 'Carta', 'Cash on Delivery (COD)': 'Contrassegno' };
+const NON_PAGATI_METODI = { 'Bank Deposit': 'Bonifico', shopify_payments_bank_deposit: 'Bonifico', manual: 'Manuale', paypal: 'PayPal', shopify_payments: 'Carta', 'Cash on Delivery (COD)': 'Contrassegno' };
 
 function nonPagatiRiga(o) {
   ctrlOrdiniVisti.set(o.id, o);
@@ -47,7 +47,7 @@ function nonPagatiRiga(o) {
       <div class="ctrl-cell"><span title="Da ${escapeHtml(ctrlTestoGiorni(eta))}">${data}</span></div>
       <div class="ctrl-cell">${TCAuth.isAdmin() && (o.email || o.telefono) ? `<button type="button" class="ctrl-click ctrl-ell is-strong" onclick="apriStoricoCliente('${o.id}')" title="Storico ordini del cliente">${cliente}</button>` : `<strong class="ctrl-ell">${cliente}</strong>`}</div>
       <div class="ctrl-cell">${o.email ? `<button type="button" class="ctrl-click ctrl-ell" onclick="ordineScriviMail('${o.id}')" title="Scrivi a ${escapeHtml(o.email)}">${escapeHtml(o.email)}</button>` : '<small>—</small>'}</div>
-      <div class="ctrl-cell"><span>${escapeHtml(NON_PAGATI_METODI[o.pagamento] || o.pagamento || '—')}</span></div>
+      <div class="ctrl-cell"><span class="ctrl-ell" title="${escapeHtml(o.pagamento || '')}">${escapeHtml(NON_PAGATI_METODI[o.pagamento] || o.pagamento || '—')}</span></div>
       <div class="ctrl-cell"><span class="td-tag" style="--c:${evasione[1]};">${escapeHtml(evasione[0])}</span></div>
       <div class="ctrl-cell is-num"><strong>${ctrlSoldi(o.totale, o.valuta)}</strong>${o.stato_pagamento === 'PENDING' ? '' : `<span class="td-tag" style="--c:#dc2626;">${escapeHtml(SHOP_PAGAMENTO[o.stato_pagamento] || o.stato_pagamento)}</span>`}</div>
     </article>`;
