@@ -376,6 +376,22 @@ def e_aggiunta(l):
     return l['title'] == 'Stampa Nome' or any(a['key'].startswith(('_gpo_parent', '_customily-upsell-id')) for a in l['customAttributes'])
 
 
+def nome_non_pagato(l, righe):
+    """Il nome scritto dal cliente se è rimasto sul calzino senza "Stampa Nome" pagato, altrimenti None.
+    Customily tiene i nomi ("Stampa 1", "Stampa 2") e li mette nel file anche quando il cliente toglie l'opzione
+    da 2 € (CIC-8889, 2026-12-23). Pagato = "Stampa Nome (...)" acceso o la riga "Stampa Nome" con lo stesso codice."""
+    attr = {a['key']: (a['value'] or '').strip() for a in l['customAttributes']}
+    codice = attr.get('_customily-upsell-main-id')
+    if not codice:
+        return None
+    if any(k.lower().startswith('stampa nome') and v.lower() not in ('', 'off', 'no', 'false') for k, v in attr.items()):
+        return None
+    if any(a['key'] == '_customily-upsell-id' and a['value'] == codice for r in righe for a in r['customAttributes']):
+        return None
+    nomi = list(dict.fromkeys(v for k, v in attr.items() if re.fullmatch(r'stampa \d+', k.strip().lower()) and v))
+    return ' / '.join(nomi) or None
+
+
 def righe_ddt(o):
     return [l for l in o['lineItems']['nodes'] if l['requiresShipping'] and l['unfulfilledQuantity'] > 0 and not e_aggiunta(l)]
 
@@ -1778,6 +1794,11 @@ def giro(args, applica, reg):
                 trovati.append(x if ': controllare la grafica ' in x else f'FILE MANCANTE: {x}')
         if (i, nome) in falliti_stampa:
             trovati.append("FILE DI STAMPA NON ANCORA RIUSCITO: esce più tardi, stamattina stessa")
+        for l in righe_ddt(o):
+            nomi = nome_non_pagato(l, o['lineItems']['nodes'])
+            if nomi:
+                trovati.append(f"NOME NON PAGATO: {l['title']} ha «{nomi}» nel file ma il cliente ha tolto Stampa Nome: "
+                               "stampare senza nome")
         return righe + trovati
 
     def con_calzini(i, o):
