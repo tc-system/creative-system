@@ -4087,7 +4087,10 @@ function ddtHtml(o, shop, exchange = false, rinvio = null) {
   const indirizzo = (a) => !a ? [] : [a.name, a.company, a.address1, a.address2,
     [a.zip, a.city, a.provinceCode].filter(Boolean).join(' '), a.countryCodeV2 === 'IT' ? 'Italia' : a.country].filter(Boolean);
   const aggiunta = (l) => l.title === 'Stampa Nome' || (l.customAttributes || []).some(a => a.key.startsWith('_gpo_parent') || a.key.startsWith('_customily-upsell-id'));
-  const spedibili = o.lineItems.nodes.filter(l => l.requiresShipping && !aggiunta(l));
+  const tutte = o.lineItems.nodes.filter(l => l.requiresShipping && !aggiunta(l));
+  // Righe tolte modificando l'ordine (cambio colore o taglia): su Shopify restano con 0 pezzi. Ordine annullato: tutte a 0, si mostrano
+  const rimaste = tutte.filter(l => l.currentQuantity !== 0);
+  const spedibili = rimaste.length ? rimaste : tutte;
   const aperte = spedibili.filter(l => l.unfulfilledQuantity > 0);
   const soloAperte = aperte.length && !rinvio;
   const righe = soloAperte ? aperte : spedibili;   // ordine già evaso: tutte le righe
@@ -4151,6 +4154,8 @@ function ddtHtml(o, shop, exchange = false, rinvio = null) {
   .motivi { flex-wrap: wrap; top: 53px; padding-top: 0; }
   .bar.motivi button { background: #333; color: #fff; padding: 8px 14px; font-size: 12px; }
   .bar.motivi button.on { background: #fff; color: #000; }
+  .bar button:disabled { opacity: 0.4; cursor: default; }
+  .scegli { flex-basis: 100%; margin: 4px 0 0; text-align: center; color: #fff; font-weight: 700; } body:has(.scelta.si) .scegli { display: none; }
   .motivi input { font: 600 12px/1 inherit; padding: 8px 14px; border: 0; border-radius: 999px; width: 170px; }
   .scelta { cursor: pointer; } .scelta td { padding: 8px 6px; } tbody:has(.si) .scelta:not(.si) td { opacity: 0.35; }
   .scelta.si { background: #e8e8e8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -4162,8 +4167,8 @@ function ddtHtml(o, shop, exchange = false, rinvio = null) {
   .scelta:not(.si) .pz { pointer-events: none; }
   @media print { body { background: #fff; } .bar { display: none; } .page { margin: 0; } .nuova input, .pz { border: 0; padding: 0; background: none; } .pz { width: 20px; appearance: textfield; -moz-appearance: textfield; } .pz::-webkit-inner-spin-button { display: none; } }
 </style></head><body>
-<div class="bar"><button onclick="print()">Stampa</button><button onclick="close()">Chiudi</button></div>
-${rinvio ? `<div class="bar motivi">${RINVIO_MOTIVI.map(m => `<button type="button" onclick="motivo(this.textContent)">${m}</button>`).join('')}<input placeholder="Altro motivo" maxlength="40" oninput="motivo(this.value, true)" aria-label="Altro motivo"></div>` : ''}
+<div class="bar"><button onclick="print()"${rinvio && !scelte.length ? ' disabled' : ''}>Stampa</button><button onclick="close()">Chiudi</button></div>
+${rinvio ? `<div class="bar motivi">${RINVIO_MOTIVI.map(m => `<button type="button" onclick="motivo(this.textContent)">${m}</button>`).join('')}<input placeholder="Altro motivo" maxlength="40" oninput="motivo(this.value, true)" aria-label="Altro motivo"><p class="scegli">Clicca l'articolo da rinviare</p></div>` : ''}
 <div class="page">
   ${annullo ? `<div class="fascia">ORDINE ${annullo}: NON SPEDIRE</div>` : pagato ? '' : `<div class="fascia">ORDINE NON PAGATO (${e(String(o.displayFinancialStatus || '').toLowerCase().replace(/_/g, ' '))}): NON SPEDIRE</div>`}
   <header><div class="neg"><h1>${e((shop.name || '').toUpperCase())}</h1>${rinvio ? '<strong class="exchange" id="exchange"></strong>' : exchange ? '<strong class="exchange">EXCHANGE</strong>' : ''}</div><div>Ordine ${e(o.name)}<br>${giorno} ${DDT_MESI[mese - 1]} ${anno}</div></header>
@@ -4191,7 +4196,8 @@ ${rinvio ? `<script>
     document.body.classList.toggle('cambio', m.startsWith('CAMBIO'));
     document.querySelectorAll('.nuova span').forEach(s => { s.textContent = m === 'CAMBIO TAGLIA' ? 'NUOVA TAGLIA:' : 'NUOVO ARTICOLO:'; });
   }
-  function segna(ev, riga) { if (!ev.target.closest('a, label') && !(riga.classList.contains('si') && ev.target.closest('input'))) riga.classList.toggle('si'); }
+  function segna(ev, riga) { if (!ev.target.closest('a, label') && !(riga.classList.contains('si') && ev.target.closest('input'))) riga.classList.toggle('si');
+    document.querySelector('.bar button').disabled = !document.querySelector('.scelta.si'); }
   motivo(${JSON.stringify(rinvio.motivo || '')});
 <\/script>` : ''}</body></html>`;
 }
