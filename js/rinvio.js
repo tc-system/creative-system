@@ -56,29 +56,78 @@ function rinvioTaglie(testi) {
   return null;
 }
 
+// «Ricevuto X invece di Y», «doveva arrivare Y e invece…»: conta Y, quello che il cliente aspetta
+function rinvioAtteso(testo) {
+  const t = String(testo || '');
+  const m = t.match(/\b(?:ricevut|arrivat|inviat|spedit|mandat|trovat)\w*\b[^.!?\n]{0,90}?\b(?:invece|al posto|anzich[eé])\s+(?:(?:di|che|del|dello|della|dei|degli|delle)\b|dell['’])?([^.!?\n]+)/i)
+    || t.match(/\bdovev\w*\s+(?:arriv|esser|ricever)\w*([^.!?\n]+?)\binvece\b/i);
+  return m ? m[1] : '';
+}
+
+// Parole dei titoli che si trovano in qualsiasi mail: da sole non indicano un articolo
+const RINVIO_COMUNI = new Set(['giornata', 'essere', 'poteva', 'voluto', 'qualsiasi', 'bello', 'bella', 'buon', 'buona', 'grazie', 'ordine', 'sono', 'solo', 'fare', 'fatto', 'tutto', 'tutti', 'sempre', 'quando', 'nome', 'logo', 'personalizzati', 'personalizzata']);
+
+// Articoli nominati nel testo: nome intero, poi quasi intero, poi la parola che ha solo lui vicino a «calze», «paio»…
+function rinvioNominati(righe, testo) {
+  const t = ` ${rinvioPulito(testo)} `;
+  const tutte = righe.map((_, i) => i);
+  const parole = righe.map(r => rinvioPulito(r.title).split(' ').filter(p => p.length > 2 && !RINVIO_GENERICHE.has(p)));
+  const intero = tutte.filter(i => {
+    const nome = rinvioPulito(String(righe[i].title).split(' - ').slice(1).join(' ') || righe[i].title);
+    return nome && t.includes(` ${nome} `);
+  });
+  if (intero.length) return intero;
+  const quasi = tutte.filter(i => parole[i].length > 1 && parole[i].filter(p => t.includes(` ${p} `)).length / parole[i].length >= 0.6);
+  if (quasi.length) return quasi;
+  const sola = (i, p) => p.length > 3 && !RINVIO_COMUNI.has(p) && righe.every((r, j) => r.title === righe[i].title || !parole[j].includes(p));
+  return tutte.filter(i => parole[i].some(p => sola(i, p) && new RegExp(` (calz\\w*|pai[ao]|\\w*shirt|magli\\w*|felp\\w*|patch|modell\\w*|articol\\w*|prodott\\w*) (\\w+ ){0,4}?${p} `).test(t)));
+}
+
+// Quanti pezzi della variante (taglia, colore) sono scritti nel testo: «bianchi» vale Bianco, S M L solo maiuscole
+function rinvioPunti(riga, testo, taglie) {
+  const t = ` ${rinvioPulito(testo)} `;
+  return String(riga.variantTitle || '').split(' / ').filter(v => {
+    if (!v) return false;
+    const taglia = /^(\d?X{0,3}[SML]|\d{2}\s?-\s?\d{2})$/.test(v);
+    if (taglia && taglie) return v === taglie.da;
+    if (taglia) return new RegExp(`(^|[^\\p{L}\\d'’])${v}(?![\\p{L}\\d'’])`, v.length > 1 ? 'iu' : 'u').test(testo);
+    const p = rinvioPulito(v);
+    return p.length > 3 ? t.includes(` ${p.replace(/[aeio]$/, '')}`) : t.includes(` ${p} `);
+  }).length;
+}
+
+// Stesso articolo in più varianti: una sola, prima quella che il cliente aspettava. Se non si capisce, nessuna
+function rinvioVariante(righe, indici, testi, taglie) {
+  const uguali = (l) => l.every(i => righe[i].variantTitle === righe[l[0]].variantTitle);
+  if (uguali(indici)) return indici.slice(0, 1);
+  for (const testo of [...testi.map(rinvioAtteso), ...testi].filter(Boolean)) {
+    const punti = indici.map(i => rinvioPunti(righe[i], testo, taglie));
+    const max = Math.max(...punti);
+    const migliori = indici.filter((_, k) => punti[k] === max);
+    if (max && uguali(migliori)) return migliori.slice(0, 1);
+  }
+  return [];
+}
+
+// Mai tutto l'ordine nel dubbio (CIC-9119, 2026-12-28): si segna solo l'articolo riconosciuto, altrimenti lo sceglie chi stampa
 function rinvioRighe(righe, testi) {
   if (righe.length < 2) return righe.map((_, i) => i);
   const taglie = rinvioTaglie(testi);
   for (const testo of testi) {
+    const attesi = rinvioNominati(righe, rinvioAtteso(testo));
+    const nominati = attesi.length ? attesi : rinvioNominati(righe, testo);
+    if (!nominati.length) continue;
+    const titoli = [...new Set(nominati.map(i => righe[i].title))];
+    return titoli.flatMap(x => rinvioVariante(righe, nominati.filter(i => righe[i].title === x), testi, taglie));
+  }
+  // Nessun nome, solo «calzini» o «maglia»: vale se ce n'è uno solo, o se il cliente dice che sono tutti
+  for (const testo of testi) {
     const t = ` ${rinvioPulito(testo)} `;
-    const nomi = righe.map(r => {
-      const nome = rinvioPulito(String(r.title).split(' - ').slice(1).join(' ') || r.title);
-      if (nome && t.includes(` ${nome} `)) return 2;
-      const parole = rinvioPulito(r.title).split(' ').filter(p => p.length > 2 && !RINVIO_GENERICHE.has(p));
-      const trovate = parole.filter(p => t.includes(` ${p} `)).length;
-      return parole.length > 1 && trovate / parole.length >= 0.6 ? 1 : 0;
-    });
-    let scelte = righe.map((_, i) => i).filter(i => nomi[i] && nomi[i] === Math.max(...nomi));
-    if (!scelte.length) {
-      const genere = RINVIO_GENERI.find(([, re]) => re.test(t));
-      if (genere) scelte = righe.map((_, i) => i).filter(i => rinvioPulito(righe[i].title).includes(genere[0]));
-    }
-    if (!scelte.length) continue;
-    // Stesso articolo in più varianti: vince quella con più pezzi (taglia, colore) scritti nel testo
-    const punti = (i) => String(righe[i].variantTitle || '').split(' / ').filter(v => v && (taglie ? v === taglie.da
-      : v.length < 4 ? new RegExp(`(^|[^\\p{L}\\d'’])${v}(?![\\p{L}\\d'’])`, 'u').test(testo) : t.includes(` ${rinvioPulito(v)} `))).length;
-    const max = Math.max(...scelte.map(punti));
-    return scelte.filter(i => punti(i) === max);
+    const genere = RINVIO_GENERI.find(([, re]) => re.test(t));
+    const simili = genere ? righe.map((_, i) => i).filter(i => rinvioPulito(righe[i].title).includes(genere[0])) : [];
+    if (!simili.length) continue;
+    if (simili.length === 1 || /\b(tutt[ie] (i|e|gli|le)|entramb[ie])\b/.test(t)) return simili;
+    return rinvioVariante(righe, simili, testi, taglie);
   }
   return [];
 }
