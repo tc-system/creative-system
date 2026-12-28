@@ -611,10 +611,9 @@ def disegna_flash_sale(c, sotto, sopra):
 
 # Scorte dei calzini (richiesta utente 2026-12-19, sql/mattino-scorte.sql): i calzini del foglio «Tutti i calzini» già
 # stampati si prendono dalla scorta e non vanno nei file di stampa. Gli ordini con calzini dalla scorta o della Flash Sale
-# hanno il loro DDT («Ciucciami - Flash Sale e scorte DDT.pdf») e accanto il PDF dei soli calzini da stampare
+# stanno insieme agli altri, in ordine di arrivo (richiesta utente 2026-12-28; prima in «Flash Sale e scorte» a parte)
 NEGOZIO_SCORTE = 'ciucciamilcalzino'
 TAGLIE_SCORTA = ('XS', 'S', 'M', 'L', 'XL')
-SPECIALI = 'Flash Sale e scorte'
 
 
 def taglia_scorta(l):
@@ -623,11 +622,6 @@ def taglia_scorta(l):
         if v in TAGLIE_SCORTA:
             return v
     return None
-
-
-def ordine_speciale(o):
-    """Ordine con prodotti Flash Sale o con calzini presi dalla scorta."""
-    return any(libreria_calzini.e_flash_sale(l) or l.get('_scorta') for l in righe_ddt(o))
 
 
 def disegna_scorta(c, sotto, sopra, testo):
@@ -944,7 +938,10 @@ def incorpora_profilo(pdf, profilo):
     tmp.replace(pdf)
 
 
-ORDINI_PER_FILE = 10   # DDT e PDF di stampa a gruppi di 10 ordini, quanti che siano i calzini (richiesta utente 2026-12-21)
+# DDT e PDF di stampa: un file solo fino a 20 ordini e 30 fogli di stampa; oltre, in 2 parti eque, poi 3 e così via
+# (richiesta utente 2026-12-28; prima gruppi fissi di 10 ordini)
+ORDINI_PER_FILE = 20
+FOGLI_PER_FILE = 30
 # Calzini col file di Customily stampato solo nella metà alta (metà bassa vuota): due nello stesso PDF
 # vanno in una pagina sola, il secondo capovolto nella metà bassa
 DUE_PER_PAGINA = ('alzati e fattura',)
@@ -1079,8 +1076,8 @@ def scarica_file_stampa(url):
 def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libreria=None, riserva=None, blocchi=()):
     """I file di stampa in ordine di arrivo degli ordini, una pagina per ogni pezzo: 5 calzini uguali = 5 pagine.
     I calzini di DUE_PER_PAGINA (grafica solo nella metà alta) vanno a due per pagina, il secondo capovolto.
-    blocchi = [(nome senza estensione o None, [ordini])]: un PDF per blocco, con tutte le pagine dei suoi ordini. Senza nome
-    si chiama col primo e l'ultimo ordine che ha pagine; un blocco senza pagine non ha PDF.
+    blocchi = [(nome senza estensione, [ordini])]: un PDF per blocco, con tutte le pagine dei suoi ordini; un blocco
+    senza pagine non ha PDF.
     Con il profilo (Textile della SC-F500) le grafiche sono convertite e il profilo è incorporato nel PDF.
     alla_libreria(voce, dati): riceve il file originale di Customily, per la libreria dei calzini.
     riserva(voce): il file della libreria per quel calzino, o None: si usa se quello di Customily non va.
@@ -1159,7 +1156,7 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
         for nome, ordini in blocchi:
             ordini = [o for o in ordini if o in pagine_di]
             if ordini:
-                gruppi.append((f'{nome}.pdf' if nome else nome_pdf_stampa(prefisso, ordini), ordini, [x for o in ordini for x in pagine_di[o]]))
+                gruppi.append((f'{nome}.pdf', ordini, [x for o in ordini for x in pagine_di[o]]))
         if sum(len(x[1]) for x in gruppi) != len(per_ordine):
             raise RuntimeError('ordini rimasti fuori dai gruppi dei file di stampa')
         for nome, ordini, pagine in gruppi:
@@ -1167,7 +1164,6 @@ def crea_pdf_stampa(cartella, prefisso, voci, problemi, profilo=None, alla_libre
             pagine = accoppia(pagine, meta_sopra, tmp)
             try:
                 scrivi_pdf_stampa(tmp_pdf, pagine, profilo)   # qui: i file temporanei servono fino alla scrittura
-                # Il nome dice il primo e l'ultimo ordine del PDF
                 finale = nome_libero(cartella, nome)
                 conferma_pdf(tmp_pdf, finale, len(pagine))
                 creati.append((finale, len(pagine), ordini))
@@ -1238,7 +1234,7 @@ def recupero_calzini(cartella, nome, voci, negozio, profilo):
         def riserva(k):
             riga = voci[k][5] and voci[k][5][0]
             return libreria.file(negozio, riga) if riga and not libreria_calzini.personalizzata(riga) else None
-        blocchi = [(f'{nome} {intervallo(b)}', b) for b in a_gruppi(list(dict.fromkeys(v[0] for v in voci)))]
+        blocchi = [(f'{nome} {intervallo(b)}', b) for b in a_gruppi(list(dict.fromkeys(v[0] for v in voci)), conta_fogli(voci))]
         creati, falliti = crea_pdf_stampa(cartella, nome, voci, [], profilo, riserva=riserva, blocchi=blocchi)
         return [x[0] for x in creati], recupero_calzini(cartella, nome, [voci[k] for k in falliti], negozio, profilo) if falliti else None
     return riprova
@@ -1304,19 +1300,47 @@ def numero_ordine(nome):
     return int(cifre) if cifre else 0
 
 
-def a_gruppi(x):
-    return [x[k:k + ORDINI_PER_FILE] for k in range(0, len(x), ORDINI_PER_FILE)]
+def conta_fogli(voci):
+    """{ordine: fogli di stampa} dalle voci (ordine, titolo, file, pezzi, ...)."""
+    fogli = {}
+    for v in voci:
+        fogli[v[0]] = fogli.get(v[0], 0) + max(1, int(v[3] or 1))
+    return fogli
+
+
+def a_gruppi(ordini, fogli=None):
+    """Divide gli ordini, nell'ordine in cui sono, nel minor numero di parti con al massimo ORDINI_PER_FILE ordini e
+    FOGLI_PER_FILE fogli, il più uguali possibile. Un ordine non si spezza: se da solo passa i fogli ha un file suo."""
+    fogli = fogli or {}
+    tot = [0]
+    for o in ordini:
+        tot.append(tot[-1] + fogli.get(o, 0))
+
+    def peso(a, b):   # quanto è piena la parte ordini[a:b]; None se passa il limite
+        pieno = max((b - a) / ORDINI_PER_FILE, (tot[b] - tot[a]) / FOGLI_PER_FILE)
+        return pieno if pieno <= 1 or b - a == 1 else None
+    # migliori[b] = (parte più piena, somma dei quadrati, tagli) per i primi b ordini, con una parte in più a ogni passo:
+    # vince la divisione in cui la parte più piena lo è di meno
+    migliori = {0: (0, 0, [])}
+    while migliori:
+        if len(ordini) in migliori:
+            tagli = migliori[len(ordini)][2]
+            return [ordini[a:b] for a, b in zip([0] + tagli, tagli)]
+        nuovi = {}
+        for a, (massimo, somma, tagli) in migliori.items():
+            for b in range(a + 1, min(a + ORDINI_PER_FILE, len(ordini)) + 1):
+                p = peso(a, b)
+                if p is not None:
+                    nuovo = (max(massimo, p), somma + p * p, tagli + [b])
+                    if b not in nuovi or nuovo < nuovi[b]:
+                        nuovi[b] = nuovo
+        migliori = nuovi
 
 
 def intervallo(ordini):
     """Primo e ultimo ordine, es. "6373-6425"; con un solo ordine "6373"."""
     numeri = sorted({numero_ordine(o) for o in ordini})
     return f'{numeri[0]}' if len(numeri) == 1 else f'{numeri[0]}-{numeri[-1]}'
-
-
-def nome_pdf_stampa(negozio, ordini):
-    """Es. "Ciucciami - 6373-6425.pdf"."""
-    return f'{negozio} - {intervallo(ordini)}.pdf'
 
 
 def conferma_pdf(temporaneo, finale, pagine_attese):
@@ -1750,7 +1774,7 @@ def giro(args, applica, reg):
                 elif serve_file(n['id'], l['title']):
                     senza_file[n['id']].append(senza_file_motivo(o, l))
 
-    # PDF per negozio a gruppi di ORDINI_PER_FILE ordini: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine, ordini)]
+    # PDF per negozio, divisi da a_gruppi: (negozio, ordine) dei file non riusciti, pdf_stampa[negozio] = [(file, pagine, ordini)]
     falliti_stampa = set()
     pdf_stampa = {}
     profilo_stampa = None
@@ -1772,9 +1796,6 @@ def giro(args, applica, reg):
             pdf_stampa.setdefault(i, []).append((cartella / nome, 0, dentro))
             # Al giro questi ordini avevano il file (anche dalla libreria dei calzini, che qui può mancare)
             senza_file[i] = [x for x in senza_file[i] if not any(x.startswith((f'{o},', f'{o}:')) for o in dentro)]
-    # Ordini con Flash Sale o calzini dalla scorta: i loro calzini da stampare in un PDF a parte, accanto al loro DDT
-    speciali = {(n['id'], o['name']) for n, _, _, _, ordini in per_negozio for o in ordini if ordine_speciale(o)}
-    pdf_speciali = {}
     dtf_a_mano = {n['id']: [] for n in negozi}
 
     def problemi_ddt(i, o):
@@ -1801,29 +1822,30 @@ def giro(args, applica, reg):
                                "stampare senza nome")
         return righe + trovati
 
-    def con_calzini(i, o):
-        return any(not libreria_calzini.e_flash_sale(l) and (url_file_stampa(l) or libreria_calzini.e_calzino(i, l) or serve_file(i, l['title']))
-                   and not (i in NEGOZI_DTF and capo_dtf(l)) for l in righe_ddt(o))
-
-    # Gruppi di 10 ordini, gli stessi per il PDF di stampa e per il suo DDT: blocchi_stampa[negozio, cartella, speciali] = [(nome, ordini)].
-    # Nei 10 contano anche gli ordini senza pagine col problema scritto sul DDT (non pagati, da modificare, file mancante);
-    # quelli più vecchi di tutti, es. un non pagato di giorni fa, stanno in "DDT altri ordini"
+    # Ordini normali, Flash Sale e con scorte tutti insieme in ordine di arrivo, divisi da a_gruppi (richiesta utente 2026-12-28).
+    # Gli stessi gruppi per il PDF di stampa e per il suo DDT: blocchi_stampa[negozio, cartella] = [(nome, ordini)].
+    # Ci sono anche gli ordini senza niente da stampare; per i negozi col DDT unico solo quelli con le pagine
     blocchi_stampa = {}
     for n, _, _, _, ordini in per_negozio:
         i = n['id']
+        if i not in NEGOZI_FILE_STAMPA:
+            continue
+        fogli = conta_fogli([v[1:] for v in voci_stampa if v[0] == i])
         for dove in cartelle:
-            qui = sorted([o for o in ordini + non_pagati[i] if cartella_di(i, o['name']) == dove], key=lambda o: o['createdAt'])
-            blocchi_stampa[i, dove, True] = [(coppia_libera(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - {SPECIALI} {intervallo(b)}"), b)
-                                             for b in a_gruppi([o['name'] for o in qui if ordine_speciale(o)])]
-            stampati = {v[1] for v in voci_stampa if v[0] == i}
-            normali = [o for o in qui if not ordine_speciale(o)]
-            primo = min((numero_ordine(o['name']) for o in normali if o['name'] in stampati), default=None)
-            blocchi_stampa[i, dove, False] = [(None, b) for b in a_gruppi([
-                o['name'] for o in normali if o['name'] in stampati
-                or (primo is not None and numero_ordine(o['name']) >= primo and con_calzini(i, o) and problemi_ddt(i, o))])]
+            qui = [o['name'] for o in sorted(ordini + non_pagati[i], key=lambda o: o['createdAt'])
+                   if cartella_di(i, o['name']) == dove and (o['name'] in fogli or i not in NEGOZI_DDT_UNICO)]
+            fatti_prima = pdf_stampa.get(i) if args.gruppi else None
+            if fatti_prima:   # solo DDT: ogni ordine accanto al PDF già fatto col suo numero
+                primi = [min(map(numero_ordine, x[2]), default=0) for x in fatti_prima]
+                gruppi = [[] for _ in fatti_prima]
+                for o in qui:
+                    gruppi[max((k for k, x in enumerate(primi) if x <= numero_ordine(o)), key=lambda k: primi[k], default=0)].append(o)
+                blocchi_stampa[i, dove] = [(x[0].stem, g) for x, g in zip(fatti_prima, gruppi) if g]
+            else:
+                blocchi_stampa[i, dove] = [(coppia_libera(dove, f'{NEGOZI_FILE_STAMPA[i]} - {intervallo(b)}'), b) for b in a_gruppi(qui, fogli)]
     for i, prefisso in ([] if args.gruppi else NEGOZI_FILE_STAMPA.items()):
-        for dove, unico in [(c, u) for c in cartelle for u in (False, True)]:
-            voci = [v[1:] for v in voci_stampa if v[0] == i and ((i, v[1]) in speciali) == unico and cartella_di(i, v[1]) == dove]
+        for dove in cartelle:
+            voci = [v[1:] for v in voci_stampa if v[0] == i and cartella_di(i, v[1]) == dove]
             if not voci:
                 continue
 
@@ -1834,28 +1856,27 @@ def giro(args, applica, reg):
             def riserva(k, voci=voci, i=i):
                 riga = voci[k][5] and voci[k][5][0]
                 return libreria.file(i, riga) if riga and not libreria_calzini.personalizzata(riga) else None
-            nome = f'{prefisso} - {SPECIALI}' if unico else prefisso
             falliti = list(range(len(voci)))
             for tentativo in range(3):   # un PDF non riuscito si rifà subito
                 avvisi = []
                 try:
                     if profilo_stampa is None:
                         profilo_stampa = trova_profilo_stampa(args.cartella / CARTELLA_PROTETTA) or b''
-                    if not profilo_stampa and not unico:
+                    if not profilo_stampa:
                         avvisi.append(f'PDF SENZA il profilo {NOME_PROFILO} (file {PROFILO_STAMPA} non trovato): i colori non sono quelli di Illustrator')
-                    creati, falliti = crea_pdf_stampa(dove, nome, voci, avvisi, profilo_stampa or None, alla_libreria, riserva=riserva,
-                                                      blocchi=blocchi_stampa[i, dove, unico])
+                    creati, falliti = crea_pdf_stampa(dove, prefisso, voci, avvisi, profilo_stampa or None, alla_libreria, riserva=riserva,
+                                                      blocchi=blocchi_stampa[i, dove])
                     avvisi_stampa[i] += avvisi
                     if creati:
-                        (pdf_speciali if unico else pdf_stampa).setdefault(i, []).extend(creati)
+                        pdf_stampa.setdefault(i, []).extend(creati)
                     break
                 except Exception as e:
                     if tentativo < 2:
-                        reg.scrivi(f'{nome}: PDF non riuscito, riprovo ({type(e).__name__}: {str(e)[:100]})')
+                        reg.scrivi(f'{prefisso}: PDF non riuscito, riprovo ({type(e).__name__}: {str(e)[:100]})')
                         time.sleep(10)
                         continue
                     falliti_stampa |= {(i, v[0]) for v in voci}
-                    errori.append(f"{nomi[i]}: PDF dei file di stampa{f' {SPECIALI}' if unico else ''} non riuscito, si riprova da solo ({type(e).__name__}: {str(e)[:100]})")
+                    errori.append(f"{nomi[i]}: PDF dei file di stampa non riuscito, si riprova da solo ({type(e).__name__}: {str(e)[:100]})")
                     errori_negozio[i] = errori[-1]
                     problemi[i].append(errori[-1])
             if falliti:
@@ -1941,23 +1962,9 @@ def giro(args, applica, reg):
     # DDT divisi (richiesta utente 2026-12-10): accanto a ogni PDF di stampa il suo DDT, con gli stessi ordini nello
     # stesso ordine ("Ciucciami - 6373-6390 DDT.pdf"). Niente più "DDT ordini con problemi" (2026-12-21): gli ordini con un
     # problema stanno al loro posto tra gli altri, col problema scritto in cima al DDT.
-    # Gli altri ordini senza PDF di stampa (DTF, Ronin Tape, Asteroidi...) in "<negozio> - DDT altri ordini 6373-6390.pdf"
-    # Ogni ordine con prodotti Flash Sale o calzini dalla scorta sta a parte in "Ciucciami - Flash Sale e scorte 6373-6390 DDT.pdf",
-    # accanto a "Ciucciami - Flash Sale e scorte 6373-6390.pdf" coi suoi calzini da stampare (2026-12-19; prima «DDT Flash Sale» coi misti nelle Keywords)
+    # Dal 2026-12-28 ci sono tutti gli ordini del negozio, anche Flash Sale, scorte e quelli senza niente da stampare.
+    # I negozi senza PDF di stampa (Asteroidi) in "<negozio> - DDT altri ordini 6373-6390.pdf"
     cache = {}
-    def gruppo_di(i, o):
-        """Il PDF di stampa accanto a cui va il DDT di un ordine rimasto senza pagine: quello del suo gruppo di 10.
-        None (DDT altri ordini) se non sta in nessun gruppo o il gruppo non ha pagine."""
-        dove = cartella_di(i, o['name'])
-        if args.gruppi:   # PDF già fatti: quello col suo numero
-            if not con_calzini(i, o):
-                return None
-            prima = [k for k, (f, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, []))
-                     if nomi_gruppo and f.parent == dove and min(map(numero_ordine, nomi_gruppo)) <= numero_ordine(o['name'])]
-            return prima[-1] if prima else None
-        blocco = next((set(b) for _, b in blocchi_stampa.get((i, dove, False), []) if o['name'] in b), set())
-        return next((k for k, (_, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, [])) if blocco & set(nomi_gruppo)), None)
-
     def scrivi_ddt(dove, nome, voci):
         """voci = [(negozio, shop, ordine)]. Torna le pagine scritte."""
         finale = nome_libero(dove, nome)
@@ -1983,26 +1990,11 @@ def giro(args, applica, reg):
                 pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT {intervallo([o['name'] for o in tutti])}.pdf",
                                          [(n, shop, o) for o in tutti])
             continue
-        # Flash Sale e calzini dalla scorta (2026-12-19): in DDT a parte, accanto al PDF dei loro calzini da stampare
-        for nome, blocco in blocchi_stampa[i, dove, True]:
+        for nome, blocco in blocchi_stampa.get((i, dove), []):
             pagine_ddt += scrivi_ddt(dove, f'{nome} DDT.pdf', [(n, shop, resto.pop(x)) for x in blocco])
-        con_pagine = {x for _, _, nomi_gruppo in pdf_stampa.get(i, []) for x in nomi_gruppo}
-        aggiunti = {}   # ordini col problema, senza pagine nel PDF di stampa: al loro posto tra gli altri
-        for o in resto.values():
-            if o['name'] not in con_pagine and problemi_ddt(i, o):
-                aggiunti.setdefault(gruppo_di(i, o), []).append(o['name'])
-        for k, (finale, _, nomi_gruppo) in enumerate(pdf_stampa.get(i, [])):
-            if finale.parent != dove:
-                continue
-            nomi_ddt = list(nomi_gruppo) + aggiunti.get(k, [])
-            if aggiunti.get(k):
-                nomi_ddt.sort(key=lambda x: numero_ordine(x))
-            voci = [(n, shop, resto.pop(x)) for x in nomi_ddt if x in resto]
-            if voci:
-                pagine_ddt += scrivi_ddt(dove, f'{finale.stem} DDT.pdf', voci)
-        for blocco in a_gruppi(sorted(resto.values(), key=lambda o: o['createdAt'])):
-            pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini {intervallo([o['name'] for o in blocco])}.pdf",
-                                     [(n, shop, o) for o in blocco])
+        for blocco in a_gruppi(sorted(resto, key=lambda x: resto[x]['createdAt'])):
+            pagine_ddt += scrivi_ddt(dove, f"{NEGOZI_FILE_STAMPA.get(i, n['nome'])} - DDT altri ordini {intervallo(blocco)}.pdf",
+                                     [(n, shop, resto[x]) for x in blocco])
 
     # 6. Tag: per tutti i DDT salvati. Un file non riuscito non rimanda l'ordine a domani: si riprova dopo il giro
     taggati, saltati = 0, []
@@ -2061,7 +2053,7 @@ def giro(args, applica, reg):
         errori.append(f"File del mattino non caricati nel gestionale ({type(e).__name__}: {str(e)[:120]})")
 
     n_ordini = sum(len(x[4]) for x in per_negozio)
-    tutti_pdf = [x for d in (pdf_stampa, pdf_speciali) for v in d.values() for x in v]
+    tutti_pdf = [x for v in pdf_stampa.values() for x in v]
     pagine_stampa = sum(pag for _, pag, _ in tutti_pdf)
     mb_stampa = sum(f.stat().st_size for f, _, _ in tutti_pdf if f.exists()) // 1024 ** 2
     reg.scrivi(f"--- {dt.datetime.now(ROMA):%Y-%m-%d %H:%M} {'giro vero' if applica else 'rigenerazione, nessun tag' if fascia else 'prova, nessun tag'}")
@@ -2069,8 +2061,7 @@ def giro(args, applica, reg):
     reg.scrivi(f"DDT: {n_ordini} ordini, {len(file_ddt)} PDF, {pagine_ddt} pagine, {sum(f.stat().st_size for f in file_ddt) // 1024} KB")
     reg.scrivi(f"DTF: {sum(len(v) for v in dtf_creati.values())} fogli, {sum(len(v) for v in dtf_a_mano.values())} pezzi da fare a mano")
     reg.scrivi(f"Stampa: {pagine_stampa} pagine, {mb_stampa} MB"
-               + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_stampa.items()))
-               + ''.join(f" ({nomi[i]} {SPECIALI}: {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_speciali.items())))
+               + ''.join(f" ({nomi[i]}: {len(v)} PDF, {sum(pag for _, pag, _ in v)} pagine)" for i, v in sorted(pdf_stampa.items())))
     conta = lambda d: sum(len(v) for v in d.values())
     reg.scrivi(f"Non pagati (solo DDT): {conta(non_pagati)}")
     reg.scrivi(f"Da modificare: {len(richieste)}, righe senza file: {conta(senza_file)}")
