@@ -221,6 +221,8 @@ create or replace function _tc_mail_riga(p_casella text, p_filo text, p_email te
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare v_store text; v_dominio text; v_tel text; v_num text; v_o record; v_testi text; v_azione jsonb;
 begin
+  -- Caselle senza Shopify (T&C Factory, Live Printing): l'ordine resta vuoto, altrimenti leggere v_o in fondo dà errore
+  select o.id, o.numero, o.shopify_id, o.tracking, o.telefono as tel into v_o from shopify_orders o where false;   -- stessi tipi della ricerca sotto
   select c.store_id, s.dominio into v_store, v_dominio from mail_caselle c left join shopify_stores s on s.id = c.store_id where c.id = p_casella;
 
   select string_agg(coalesce(m.oggetto, '') || E'\n' || coalesce(m.testo, ''), E'\n' order by m.ricevuto_at desc) into v_testi
