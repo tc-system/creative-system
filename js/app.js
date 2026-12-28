@@ -4258,9 +4258,32 @@ async function startApp() {
   Presenze.start();
   MailBox.start();
   Salvaschermo.start();
+  AvvisoClaude.start();
   if (typeof DtfCartella !== 'undefined') DtfCartella.avvia();   // cartella DTF: controllo ogni 5 minuti
   if (typeof SchedaOrdine !== 'undefined') SchedaOrdine.avvia(); // ?ordine=<id> dal QR del modulo, lettore di codici
 }
+
+// Claude bloccato dal tetto di spesa (o credito finito): riquadro rosso fisso in cima per gli admin,
+// finché il cervello non torna a rispondere. Dal 21/12/2026 si era fermato per due giorni senza che nessuno lo sapesse.
+const AvvisoClaude = {
+  _timer: null,
+  start() {
+    if (!TCAuth.isAdmin()) return;
+    this.controlla();
+    this._timer = setInterval(() => this.controlla(), 5 * 60 * 1000);
+  },
+  stop() { clearInterval(this._timer); this._timer = null; document.getElementById('avviso-claude')?.remove(); },
+  async controlla() {
+    const { data } = await supabaseClient.rpc('tc_claude_stato').catch(() => ({ data: null }));
+    let el = document.getElementById('avviso-claude');
+    if (!data?.bloccato) { el?.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'avviso-claude'; el.className = 'avviso-claude'; el.setAttribute('role', 'alert'); document.body.appendChild(el); }
+    const dal = new Date(data.dal).toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    el.innerHTML = `<div class="avviso-claude-testo"><strong>Claude è bloccato: ${escapeHtml(data.motivo)}</strong>
+      <span>Da ${escapeHtml(dal)} · ${data.mail} mail non analizzate: niente bozze, svincoli né risposte automatiche.</span></div>
+      <a class="btn btn-sm avviso-claude-btn" href="https://platform.claude.com/spending/spend-limits" target="_blank" rel="noopener">Alza il limite</a>`;
+  },
+};
 
 async function doLogout() {
   if (!(await uiConfirm('Vuoi uscire?', { ok: 'Esci' }))) return;
@@ -4269,6 +4292,7 @@ async function doLogout() {
   Presenze.stop();
   MailBox.stop();
   Salvaschermo.stop();
+  AvvisoClaude.stop();
   ['msg-modal', 'msg-compose-modal', 'ctrl-modal'].forEach(closeModal);
   TCFactory.reset();
   await TCAuth.logout();

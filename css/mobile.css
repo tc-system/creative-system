@@ -482,7 +482,7 @@ html.tocco .com-negozio-btn.is-drag { touch-action: none; transform-origin: cent
 /* Tabelle di numeri (Centro di controllo: spedizioni, margini, costi…): sul telefono e sul tablet
    si scorrono di lato col dito con la prima colonna ferma, come nei fogli di calcolo */
 @media (max-width: 1024px) {
-  html .cv-scroll, html .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  html .cv-scroll, html .table-scroll, html .list-shell .table-scroll:has(> table:not(.cards-sm)) { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }   /* anche dentro le liste (Corrispettivi usciva dallo schermo, 2026-12-23) */
   html .cv-scroll > table, html .cv-scroll > table.data-table:not(.cards-sm) { min-width: 100%; }
   html .cv-scroll > table :is(th, td):first-child {
     position: sticky; left: 0; z-index: 1;
@@ -581,3 +581,20 @@ html:is(.tocco,.dev-telefono) .cal-utenti > label:has(input:checked) {
   background: color-mix(in srgb, var(--brand-gold, #f5b700) 22%, transparent); font-weight: 700;
 }
 html:is(.tocco,.dev-telefono) .cal-utenti input[type="checkbox"] { width: 20px; height: 20px; }
+
+/* ───────────────────────────────────────────────
+   Impostazioni sul telefono (2026-12-23): niente che esce dai riquadri
+   ─────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  /* Salvaschermo e gli altri gruppi di scelta: vanno a capo invece di scorrere nascosti */
+  html .settings-block .segmented { flex-wrap: wrap; overflow: visible; }
+  /* Pulsanti ordine: le scritte lunghe vanno a capo, la riga del pulsante si divide in due */
+  html .settings-block .check-inline { white-space: normal; }
+  html .pulsante-cfg-head { flex-wrap: wrap; }
+  html .pulsante-cfg-head .pulsante-cfg-toggle { flex: 1 1 100%; order: 9; }
+  /* Società che fatturano: il tasto Modifica resta intero */
+  html .fatt-soc-riga > button, html .fatt-soc-riga > .btn { flex-shrink: 0; }
+  html .fatt-soc-riga > :first-child { min-width: 0; }
+  /* DTF: il numero resta nella sua colonna, l'unità accanto */
+  html .settings-field.dtf-mat .form-input { width: 100%; min-width: 0; }
+}

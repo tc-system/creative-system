@@ -288,7 +288,7 @@ function openMailFirme(scheda = 'mie') {
           <button type="button" role="tab" aria-selected="${negozio}" class="${negozio ? 'active' : ''}" onclick="openMailFirme('negozio')">Firma del negozio</button>
         </div>` : ''}
         <p class="mail-form-hint">${negozio
-          ? 'Neutra, con il nome del negozio: va in fondo alle mail che il gestionale manda da solo (risposte automatiche, avvisi di giacenza, svincoli automatici).'
+          ? 'Neutra, con il nome del negozio: va in fondo alle mail che il gestionale manda da solo (risposte automatiche, avvisi di giacenza, svincoli automatici). La frase «Questa mail è stata generata automaticamente.» la aggiunge il gestionale.'
           : 'Va in fondo a ogni mail che scrivi da quella casella, anche nelle risposte del Centro di controllo.'}
           ${negozio ? 'Ogni negozio ha già il suo logo.' : 'Senza un\'immagine tua, accanto alla firma va il logo del negozio; puoi metterne una tua (anche una firma già fatta, PNG, JPG o GIF).'}
           Niente numeri di telefono.</p>
@@ -345,12 +345,14 @@ async function renderMailFirmaAnteprima(id) {
   const larg = v.immagine ? v.larghezza : negozioLogo?.larghezza || v.larghezza;
   const url = v.immagine ? v.anteprima : percorso ? await MailFirme.anteprima(percorso) : null;
   const righe = (v.testo || '').split('\n').map(r => r.trim()).filter(r => r && !MAIL_TELEFONO.test(r));
+  // Nelle mail automatiche, dove una persona avrebbe il suo nome (FRASE_AUTOMATICA in _shared/mail.ts)
+  const frase = MailFirmeEdit.scheda === 'negozio' ? 'Questa mail è stata generata automaticamente.' : '';
   const riga = (r, i) => /^(https?:\/\/|www\.)\S+$/i.test(r) ? `<span class="mfa-link">${escapeHtml(r.replace(/^https?:\/\//i, ''))}</span>` : i === 0 ? `<b>${escapeHtml(r)}</b>` : escapeHtml(r);
-  box.innerHTML = (url || righe.length) ? `
+  box.innerHTML = (url || righe.length || frase) ? `
     <small>Come la vede il cliente</small>
     <div class="mfa-card">
       ${url ? `<img src="${url}" alt="" style="width:${larg}px">` : ''}
-      ${righe.length ? `<div class="mfa-testo ${url ? 'con-logo' : ''}">${righe.map(riga).join('<br>')}</div>` : ''}
+      ${righe.length || frase ? `<div class="mfa-testo ${url ? 'con-logo' : ''}">${frase ? `${frase}${righe.length ? '<br>' : ''}` : ''}${righe.map(riga).join('<br>')}</div>` : ''}
     </div>` : '';
 }
 

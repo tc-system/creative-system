@@ -3,7 +3,8 @@
 //
 // Firma:
 //   'negozio' (predefinita: mail che partono da sole) → firma neutra della casella (mail_firme_negozio,
-//             o nome del negozio e sito): prende il posto della riga col nome del negozio in fondo al testo
+//             o nome del negozio e sito): prende il posto della riga col nome del negozio in fondo al testo.
+//             Dove una persona avrebbe il suo nome c'è FRASE_AUTOMATICA (Riccardo 2026-12-28)
 //   { persona } (mail scritte da qualcuno) → il testo ha già la firma della persona, scritta dalla pagina;
 //             qui si aggiunge solo la sua immagine, se ne ha una
 // Con un'immagine la mail parte anche in HTML, con l'immagine incorporata (cid).
@@ -42,6 +43,14 @@ export type Allegato = { nome: string; tipo: string; contenuto: Uint8Array };
 export type Firma = 'negozio' | { persona: string };
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// Nelle mail che partono da sole, al posto del nome della persona. Se il testo lo dice già (richiesta dati,
+// giacenza…) non si ripete. Copiata in js/mail.js per l'anteprima della firma del negozio.
+export const FRASE_AUTOMATICA = 'Questa mail è stata generata automaticamente.';
+export const conFraseAutomatica = (testo: string, firma: string): string => {
+  if (/generata automaticamente/i.test(testo)) return firma;
+  return firma ? `${FRASE_AUTOMATICA}\n${firma}` : FRASE_AUTOMATICA;
+};
 
 // La firma neutra va al posto del nome del negozio messo in fondo (cervello, avvisi), o si aggiunge
 export function conFirmaNegozio(testo: string, firma: string, nomiNegozio: string[]): string {
@@ -89,6 +98,7 @@ function rigaFirma(r: string, i: number): string {
   const t = r.trim(), e = escapeHtml(t);
   if (/^(https?:\/\/|www\.)\S+$/i.test(t)) return `<a href="${/^https?:/i.test(t) ? '' : 'https://'}${e}" style="color:#666666;text-decoration:none">${e.replace(/^https?:\/\//i, '')}</a>`;
   if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(t)) return `<a href="mailto:${e}" style="color:#666666;text-decoration:none">${e}</a>`;
+  if (t === FRASE_AUTOMATICA) return e;
   return i === 0 ? `<strong style="color:#111111;font-size:14px">${e}</strong>` : e;
 }
 
@@ -98,7 +108,7 @@ function firmaHtml(righe: string[], conImmagine: boolean, larghezza: number, alt
     ? `<td style="padding:0;vertical-align:middle"><img src="cid:firma@cs" alt="${escapeHtml(alt)}" width="${larghezza}" style="display:block;width:${larghezza}px;max-width:${larghezza}px;height:auto;border:0"></td>`
     : '';
   const testo = righe.length
-    ? `<td style="vertical-align:middle;${conImmagine ? 'padding:0 0 0 16px;border-left:2px solid #e6e6e6;' : 'padding:0;'}font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#555555">${righe.map(rigaFirma).join('<br>')}</td>`
+    ? `<td style="vertical-align:middle;${conImmagine ? 'padding:0 0 0 16px;border-left:2px solid #e6e6e6;' : 'padding:0;'}font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#555555">${righe.map((r, i) => rigaFirma(r, righe[0] === FRASE_AUTOMATICA ? i - 1 : i)).join('<br>')}</td>`
     : '';
   const separa = conImmagine && righe.length ? '<td style="width:16px;font-size:0;line-height:0">&nbsp;</td>' : '';
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:18px;border-collapse:collapse"><tr>${img}${separa}${testo}</tr></table>`;
@@ -118,6 +128,10 @@ async function componi(db: SupabaseClient, casella: Row, testoDato: string, firm
       ? await db.from('negozi_conoscenza').select('campi').eq('store_id', casella.store_id).maybeSingle()
       : { data: null };
     if (firmaTesto) testo = conFirmaNegozio(testo, firmaTesto, [casella.nome, con?.campi?.['assistenza.firma']]);
+    // Prima si toglie la firma del negozio, poi si rimette con la frase davanti
+    const corpo = firmaTesto ? testo.slice(0, testo.length - firmaTesto.length) : `${testo}\n\n`;
+    firmaTesto = conFraseAutomatica(corpo, firmaTesto);
+    testo = corpo + firmaTesto;
     immagine = neg?.immagine || null;
     larghezza = neg?.larghezza || 160;
   } else {
