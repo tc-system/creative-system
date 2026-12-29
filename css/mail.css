@@ -423,22 +423,7 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 .mail-tag-menu button span { flex: 1; }
 .mail-tag-menu i { width: 9px; height: 9px; border-radius: 50%; background: var(--t); }
 
-/* Filtro per tag: riempie la larghezza della pagina e va a capo, così si vedono tutti */
-.mail-tag-bar { display: flex; flex-wrap: wrap; gap: 5px; }
-.mail-tag-bar:empty { display: none; }
-.mail-tag-filtro {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: 1 0 auto; min-height: 28px; padding: 2px 10px; border-radius: 999px;
-  border: 1px solid var(--border); background: transparent; font: inherit; font-size: 0.72rem; font-weight: 600;
-  color: var(--text-secondary); cursor: pointer; white-space: nowrap;
-}
-.mail-tag-filtro i { width: 7px; height: 7px; border-radius: 50%; background: var(--t); }
-.mail-tag-filtro:hover { background: var(--fill-hover); }
-.mail-tag-filtro.is-on { border-color: var(--t, var(--text-primary)); background: color-mix(in srgb, var(--t, var(--text-primary)) 16%, transparent); color: var(--text-primary); }
-.mail-tag-filtro:focus-visible, .mail-tag-add:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-@media (max-width: 860px) {
-  .mail-tag-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .mail-tag-filtro { flex: none; }
-}
+.mail-tag-add:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* Gestione dei tag */
 .mail-form-sub { font-size: 0.8rem; font-weight: 750; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-top: 4px; }
