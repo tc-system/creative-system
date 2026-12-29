@@ -1018,7 +1018,8 @@ html.dark .dtf-tag.warn { background: #3A1C1C; color: #FCA5A5; }
 .of-lav-tipo { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.8rem; font-weight: 600; cursor: pointer; user-select: none; transition: background var(--transition), color var(--transition); }
 .of-lav-tipo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .of-lav-costo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
-.of-lav-costo > span:first-child { white-space: nowrap; }
+.of-lav-costo > span:first-child { min-width: 0; }
+.of-lav-costo small { font-weight: 600; }
 .of-lav-costo .of-money-input { height: 44px; width: 120px; flex: none; }
 .of-lav-costo .of-money-input input { text-align: right; }
 .of-lav-tipo::before { content: ''; width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid currentColor; opacity: 0.6; }

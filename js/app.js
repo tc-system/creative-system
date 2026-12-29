@@ -1876,6 +1876,7 @@ function renderOrderDetail() {
         </div></div>`}
         ${trk ? `<div class="od-fase"><span class="od-fase-nome">Tracking</span><div class="od-fase-pills"><span class="od-trk">${Icons.truck(15)} <strong>${escapeHtml(trk)}</strong></span></div></div>` : ''}
       </div>
+      ${odCostoEsternaHtml(order)}
     </section>`;
 
   // Modulo d'ordine: le righe, in breve
@@ -1960,6 +1961,34 @@ function renderOrderDetail() {
       </div>
     </div>
   `;
+}
+
+// Costo della lavorazione esterna: si scrive direttamente dalla scheda dell'ordine (conta nella redditività)
+const haLavEsterna = (o) => !TCFactory.isNeutro(o) && (!!o.lavorazioneEsterna || (o.orderModule?.rows || []).some(r => r.esterna));
+function odCostoEsternaHtml(order) {
+  if (!haLavEsterna(order)) return '';
+  const v = order.orderModule?.costoEsterne, manca = v == null || v === '';
+  return `
+      <label class="of-lav-costo" for="od-costo-esterne"><span>Costo lavorazione esterna <small class="${manca ? 'od-rosso' : 'od-muted'}">${manca ? 'da scrivere' : 'senza IVA'}</small></span>
+        <span class="of-money-input small"><span>€</span><input id="od-costo-esterne" type="text" inputmode="decimal" autocomplete="off"
+          value="${manca ? '' : escapeHtml(String(v).replace('.', ','))}" placeholder="0,00" onkeydown="if (event.key === 'Enter') this.blur()"
+          onchange="odSalvaCostoEsterna('${order.id}', this.value)"></span></label>`;
+}
+function odSalvaCostoEsterna(id, testo) {
+  return odAzione(id, async () => {
+    // «1.250,50», «1250,50» e «1250.50» valgono uguale
+    let t = String(testo).replace(/[€\s]/g, '');
+    if (t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');   // «1.250» = milleduecentocinquanta
+    if (t !== '' && !/^\d+(\.\d+)?$/.test(t)) { showToast('Scrivi un importo, per esempio 120,50', 'error'); return; }
+    const o = TCFactory.getOrderById(id);
+    if (!o) return;
+    const costo = t === '' ? null : Math.round(parseFloat(t) * 100) / 100;
+    try {
+      await TCFactory.updateOrder(id, { orderModule: { ...o.orderModule, costoEsterne: costo } }, { baseModule: o.orderModule });
+      delete OdMargine[id];
+      showToast(costo == null ? 'Costo della lavorazione esterna tolto' : 'Costo della lavorazione esterna salvato');
+    } catch (e) { console.error('[costo esterna]', e); showToast('Costo non salvato: ' + (e.message || e), 'error'); }
+  });
 }
 
 // Margine dell'ordine (solo admin): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
@@ -2565,7 +2594,7 @@ function ofLavTipiHtml() {
   if (AppState.formLavNeutro) return '';
   // Costo della lavorazione esterna: diverso ogni volta, si scrive sull'ordine (conta nel margine)
   const costo = AppState.formLavEsterna ? `
-      <label class="of-lav-costo" for="of-costo-esterne"><span>Costo lavorazione esterna</span>
+      <label class="of-lav-costo" for="of-costo-esterne"><span>Costo lavorazione esterna <small class="od-muted">senza IVA</small></span>
         <span class="of-money-input small"><span>€</span><input id="of-costo-esterne" type="number" step="0.01" min="0" inputmode="decimal"
           value="${escapeHtml(String(AppState.formCostoEsterne ?? ''))}" placeholder="0,00" oninput="AppState.formCostoEsterne = this.value"></span></label>` : '';
   return group('interne', 'INTERNA', AppState.formLavInterna) + group('esterne', 'ESTERNA', AppState.formLavEsterna) + costo;
@@ -3364,7 +3393,7 @@ async function submitOrderForm(opts = {}) {
       lavInterne: AppState.formLavInterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.interne] : [],
       lavEsterne: AppState.formLavEsterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.esterne] : [],
       ...(AppState.formLavEsterna && !AppState.formLavNeutro && String(AppState.formCostoEsterne ?? '').trim() !== ''
-            && !isNaN(parseFloat(AppState.formCostoEsterne)) ? { costoEsterne: Math.round(parseFloat(AppState.formCostoEsterne) * 100) / 100 } : {}),
+            && !isNaN(parseFloat(AppState.formCostoEsterne)) ? { costoEsterne: Math.round(parseFloat(AppState.formCostoEsterne) * 100) / 100 } : AppState.formLavEsterna && AppState.formBaseModule?.costoEsterne != null ? { costoEsterne: null } : {}),   // campo svuotato
       ...(AppState.formTags.includes('Salvatore') ? { imbustato: AppState.formImbustato !== false } : {}),
       ...(ofErroriModulo() || AppState.formBaseModule?.errori ? { errori: ofErroriModulo() } : {}),
       bozza },
