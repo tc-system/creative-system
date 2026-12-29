@@ -456,6 +456,7 @@ function renderDtfInterno() {
 
   // Tipologie tolte (2026-12-13): in stampa niente preferenze, si va per priorità
 
+  const statoCartella = typeof DtfCartella !== 'undefined' ? DtfCartella.html().trim() : '';
   root.innerHTML = `
     ${altrove ? `<p class="dtf-note">Trovati anche ${altrove} tra <button type="button" class="link-btn" onclick="dtfOpenHistory()">Stampati</button>.</p>` : ''}
     <div class="dtf-cq-kpi">
@@ -470,14 +471,7 @@ function renderDtfInterno() {
         ${Icons.archive(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Stampati</span><span class="lav-box-archivio-n">${typeof DtfCartella !== 'undefined' && Array.isArray(DtfCartella.info()?.stampato) ? DtfCartella.info().stampato.length : printed.length}</span></span>
       </button>
     </div>
-    <div class="dtf-cq-stato">
-      ${typeof DtfCartella !== 'undefined' ? DtfCartella.html() : ''}
-      ${(() => {
-        const pr = DtfPrep.precisione(), da = DtfPrep.daControllare().length;
-        if (DtfPrep.modo() === 'automatica') return '';
-        return `<span class="dtf-cq-pill ${da ? 'is-giallo' : ''}">DTF automatico in prova${da ? ` · <strong>${da} da controllare</strong>` : ''} · precisione ${pr.totale ? `${pr.giusti}/${pr.totale}` : '—'}${pr.totale === 10 && pr.giusti === 10 ? ' · si può passare all\'automatico' : ''}</span>`;
-      })()}
-    </div>
+    ${statoCartella ? `<div class="dtf-cq-stato">${statoCartella}</div>` : ''}
     ${fisseHtml}
     ${listaCoda.length
       ? `<ol class="dtf-timeline" aria-label="Ordini da stampare">${listaCoda.map(({ x, i }, n) => card(x, i).replace(/(<span class="dtf-pos" aria-hidden="true">)\d+(<\/span>)/, `$1${n + 1}$2`)).join('')}</ol>`

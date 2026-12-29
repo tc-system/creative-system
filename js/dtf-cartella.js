@@ -280,7 +280,7 @@ const DtfCartella = {
     return pari ? 'ambiguo' : best;
   },
 
-  // ── Riga della cartella in DTF interno: sempre visibile ──
+  // ── Riga della cartella in DTF interno: solo se c'è un problema ──
   html() {
     const ora = (d) => d ? new Date(d).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
     const elenco = (arr) => arr.map(escapeHtml).join(', ');
@@ -289,14 +289,13 @@ const DtfCartella = {
         <span class="dtf-cartella-text">${Icons.paperclip(13)} ${testo}</span>
         ${azioni.length ? `<span class="dtf-cartella-actions">${azioni.join('')}</span>` : ''}
       </div>`;
-    const extra = (e) => `${e.senzaOrdine?.length ? `<p class="dtf-note dtf-missing-note">${e.senzaOrdine.length === 1 ? 'Una cartella senza ordine' : `${e.senzaOrdine.length} cartelle senza ordine`} (${elenco(e.senzaOrdine)}): sono nella lista qui sotto, da trascinare alla loro priorità, e nei task urgenti.</p>` : ''}
-      ${e.ambigue?.length ? `<p class="dtf-note">Più ordini con lo stesso nome, file da aggiungere a mano: ${elenco(e.ambigue)}</p>` : ''}`;
+    const extra = (e) => `${e.ambigue?.length ? `<p class="dtf-note">Più ordini con lo stesso nome, file da aggiungere a mano: ${elenco(e.ambigue)}</p>` : ''}`;
 
     const sv = this.server();
     if (sv) {
-      const testo = `Cartella «1. Stampare» letta dal Mac mini alle ${ora(sv.at)} · ${sv.abbinate || 0} ${sv.abbinate === 1 ? 'ordine abbinato' : 'ordini abbinati'}`
-        + (sv.errori?.length ? ` · <span class="dtf-cartella-err">${sv.errori.length} non spostate (file aperto?)</span>` : '');
-      return bar(testo, []) + extra(sv);
+      // Tutto a posto: nessuna riga (2026-12-29). Si vede solo quello che va sistemato a mano
+      const err = sv.errori?.length ? bar(`<span class="dtf-cartella-err">Cartella «1. Stampare»: ${sv.errori.length} non spostate (file aperto?)</span>`, []) : '';
+      return err + extra(sv);
     }
 
     // Qui si arriva solo se il Mac mini non legge la cartella da più di 25 minuti (spento, senza rete o servizio fermo)
