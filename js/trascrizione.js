@@ -234,7 +234,8 @@ function trRiga(l, n) {
   if (r.codice && !p && !r.ripetuti.includes('codice')) r.dubbi.codice ||= 'Questo codice non è in anagrafica: controlla che sia scritto così';
   const colori = p ? modSplitList(p.colori) : [];
   // Sotto 500 è solo una somiglianza di lettere (Kelly / Kaki), non lo stesso colore
-  if (r.colore && colori.length && !r.ripetuti.includes('colore') && !(modVarMatches(r.colore, colori, 'colore', true).some(c => modVarScore(modVarNorm(r.colore), c, 'colore') >= 500))) {
+  const coloreNoto = () => [r.colore, ...r.colore.split(/[\s\/]+/).filter(x => x.length > 3)].some(x => colori.some(c => modVarScore(modVarNorm(x), c, 'colore') >= 500));
+  if (r.colore && colori.length && !r.ripetuti.includes('colore') && !coloreNoto()) {
     r.dubbi.colore ||= `Colore non tra quelli di ${r.codice}: ${colori.slice(0, 12).join(', ')}${colori.length > 12 ? '…' : ''}`;
   }
   if (r.lavorazione === TR_LAV_STAMPA && !r.ripetuti.includes('lavorazione')) r.dubbi.lavorazione ||= `St = stampa: scegli quale (${getLavInterne().map(x => x.nome).join(', ')}). Vale per tutte le righe St`;
@@ -283,7 +284,8 @@ function trDisegna() {
     </div>`;
   document.body.appendChild(el);
   const modulo = el.querySelector('#tr-modulo');
-  modulo.addEventListener('focusin', (e) => trVai(e.target));
+  modulo.addEventListener('focusin', (e) => { Tr.prima0 = e.target.value; trVai(e.target); });
+  modulo.addEventListener('change', trRipeti);
   modulo.addEventListener('click', (e) => trVai(e.target));
   modulo.addEventListener('input', trScrivi);
   modulo.addEventListener('keydown', trTasti);
@@ -397,6 +399,25 @@ function trScrivi(e) {
   trRisolvi(testata ? { testata } : { riga: +riga, campo });
 }
 
+// Corretto un dato, cambia anche nelle righe sotto dove sul foglio vale «come sopra»
+function trRipeti(e) {
+  const { riga, campo } = e.target.dataset, prima = Tr.prima0;
+  if (!campo || prima === e.target.value || ['qnt', 'tg'].includes(campo)) return;
+  Tr.prima0 = e.target.value;
+  let n = 0;
+  for (const x of Tr.lette.slice(+riga + 1)) {
+    if (!x.ripetuti.includes(campo)) break;
+    if (x.via || String(x[campo]) !== prima) continue;
+    x[campo] = Tr.lette[riga][campo];
+    delete x.dubbi[campo];
+    const cella = trCella({ riga: x.n, campo });
+    cella.value = x[campo];
+    cella.closest('td').classList.remove('is-dubbio');
+    n++;
+  }
+  if (n) { trAggiorna(); showToast(`Corretto anche ${n === 1 ? 'nella riga' : `nelle ${n} righe`} sotto`); }
+}
+
 const trCella = (q) => document.querySelector(q.testata ? `#tr-testata [data-testata="${q.testata}"]` : `#tr-righe [data-riga="${q.riga}"][data-campo="${q.campo}"]`);
 const trDubbio = (q) => q.testata ? Tr.dubbiTestata[q.testata] : Tr.lette[q.riga]?.dubbi[q.campo];
 
@@ -448,8 +469,9 @@ function trVai(target) {
     || target.closest?.('td, .tr-campo')?.querySelector('[data-campo], [data-testata]')?.dataset;
   if (!d) return;
   const q = d.testata ? { testata: d.testata } : { riga: +d.riga, campo: d.campo };
-  if (Tr.qui && Tr.qui.testata === q.testata && Tr.qui.riga === q.riga && Tr.qui.campo === q.campo) return;
+  if (Tr.scorsa == null && Tr.qui && Tr.qui.testata === q.testata && Tr.qui.riga === q.riga && Tr.qui.campo === q.campo) return;
   Tr.qui = q;
+  Tr.scorsa = null;   // finito di scorrere: si torna sulla casella
   document.querySelectorAll('#tr-righe tr.is-qui').forEach(x => x.classList.remove('is-qui'));
   if (!q.testata) document.querySelector(`#tr-righe tr[data-n="${q.riga}"]`)?.classList.add('is-qui');
   trMotivo();
