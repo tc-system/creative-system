@@ -96,10 +96,95 @@ Modulo cartaceo T&C Factory compilato a penna (intestazione T&C FACTORY CREATIVE
 Un codice in anagrafica vale solo se è dello stesso fornitore scritto nel file: lo stesso codice può esistere da un altro fornitore per un altro articolo. In quel caso tieni ciò che è scritto nel file.
 Non inventare: se un dato non c'è lascialo vuoto.`;
 
+// ── Trascrizione col foglio a fianco (body.trascrizione) ──
+// Le pagine arrivano come immagini già ridimensionate dal gestionale: per ogni riga Claude dice anche dove sta
+// sul foglio (pixel) e quali caselle non ha letto con sicurezza. La risposta arriva a pezzi, una riga alla volta.
+
+const CAMPI_RIGA = ['catalogo', 'codice', 'descrizione', 'colore', 'tg', 'qnt', 'prezzo', 'lavorazione'];
+const CAMPI_TESTATA = ['cliente', 'data_ordine', 'deadline', 'urgente', 'descrizione', 'note', 'totale'];
+const int = { type: 'integer' };
+// deno-lint-ignore no-explicit-any
+const oggetto = (properties: Record<string, any>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+const elenco = (items: unknown) => ({ type: 'array', items });
+const dubbiSu = (campi: string[]) => elenco(oggetto({ campo: { type: 'string', enum: campi }, motivo: str }));
+const SCHEMA_TRASCRIZIONE = oggetto({
+  cliente: str, data_ordine: str, deadline: str, urgente: { type: 'boolean' }, descrizione: str, note: str, totale: num,
+  posizioni: elenco(oggetto({ campo: { type: 'string', enum: CAMPI_TESTATA }, pagina: int, x0: int, y0: int, x1: int, y1: int })),
+  incerti: dubbiSu(CAMPI_TESTATA),
+  colonne: elenco(oggetto({ pagina: int, campo: { type: 'string', enum: CAMPI_RIGA }, x0: int, x1: int })),
+  righe: elenco(oggetto({
+    ...SCHEMA.properties.righe.items.properties,
+    pagina: int, y0: int, y1: int,
+    ripetuti: elenco({ type: 'string', enum: CAMPI_RIGA }),
+    incerti: dubbiSu(CAMPI_RIGA),
+  })),
+  dubbi: str,
+});
+const SYSTEM_TRASCRIZIONE = `
+
+Questa lettura serve a mostrare il foglio accanto alla trascrizione, quindi indica anche dove hai letto ogni dato. Le coordinate sono in pixel assoluti dell'immagine della pagina, origine in alto a sinistra; pagina parte da 1, nell'ordine delle immagini.
+- posizioni: il riquadro stretto attorno alla scritta di ogni campo dell'intestazione che hai compilato (per urgente la scritta "urgente", per note la nota principale). Niente riquadro per i campi vuoti o dedotti.
+- colonne: per ogni pagina e per ogni campo delle righe, da x0 a x1, lo spazio occupato davvero dalle scritte a mano di quella colonna, non solo dall'intestazione stampata. lavorazione è la colonna con le sigle Ric, St, NT.
+- righe: nell'ordine del foglio, dall'alto in basso. y0 e y1 sono il bordo alto e basso della scritta di quella riga, precisi: due righe vicine non devono avere la stessa fascia.
+- ripetuti: i campi che in quella riga non sono scritti ma valgono "come sopra" (virgolette, linea verticale, cella vuota).
+- incerti: i campi che non hai letto con sicurezza, con un motivo di poche parole che dica l'alternativa (es. "può essere Kaky o Kelly", "cifra corretta: 2 o 3"). Segna solo i dubbi veri, ma non tralasciarne: codici e colori insoliti, cifre ripassate o corrette, parole che non riconosci. Se il dubbio è su un valore ripetuto, segnalo solo nella prima riga in cui compare.
+- dubbi: solo ciò che non riguarda una casella precisa.`;
+
 const listText = (title: string, items: unknown, max: number) => {
   const list = Array.isArray(items) ? items.map(x => String(x ?? '').trim().slice(0, 160)).filter(Boolean).slice(0, max) : [];
   return list.length ? `${title}:\n${list.join('\n')}` : `${title}: nessuno`;
 };
+
+// Risposta a righe JSON: { d: testo } mentre scrive, poi { ordine } oppure { errore }
+// deno-lint-ignore no-explicit-any
+function trascrivi(admin: any, utente: string, images: Record<string, unknown>[], content: Anthropic.Beta.BetaContentBlockParam[]) {
+  const misure = images.map((img, i) => `pagina ${i + 1}: ${Number(img.w) || 0}x${Number(img.h) || 0} pixel`).join('; ');
+  const stream = new Anthropic().beta.messages.stream({
+    model: 'claude-opus-5-5',
+    max_tokens: 64000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA_TRASCRIZIONE } },
+    system: SYSTEM + SYSTEM_TRASCRIZIONE,
+    messages: [{ role: 'user', content: [...content, { type: 'text', text: `Misure delle immagini: ${misure}.` }] }],
+  } as Parameters<Anthropic['beta']['messages']['stream']>[0]);
+
+  const enc = new TextEncoder();
+  let chiuso = false;
+  const corpo = new ReadableStream({
+    async start(controller) {
+      const manda = (x: unknown) => { if (!chiuso) controller.enqueue(enc.encode(JSON.stringify(x) + '\n')); };
+      // Mentre Claude ragiona non arriva testo: un segno di vita tiene aperta la connessione
+      const vivo = setInterval(() => manda({ vivo: true }), 10000);
+      try {
+        for await (const ev of stream) {
+          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') manda({ d: ev.delta.text });
+        }
+        const res = await stream.finalMessage();
+        const uso = consumoChiamata(res.model || 'claude-opus-5-5', res.usage);
+        const { error } = await admin.from('claude_consumi').insert({ ...uso, categoria: 'compila_da_file', utente, dettaglio: `trascrizione, ${images.length} pag.` });
+        if (error) console.error('Consumo', error.message);
+        if (res.stop_reason === 'refusal') manda({ errore: 'Non è stato possibile leggere questo foglio' });
+        else if (res.stop_reason === 'max_tokens') manda({ errore: 'Il foglio è troppo lungo: trascrivi meno pagine per volta' });
+        else {
+          const testo = res.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('');
+          try { manda({ ordine: JSON.parse(testo) }); } catch { manda({ errore: 'Risposta non leggibile, riprova' }); }
+        }
+      } catch (e) {
+        if (!chiuso) console.error('Trascrizione', e instanceof Error ? e.message : e);
+        manda({ errore: e instanceof Anthropic.RateLimitError ? 'Troppe richieste: riprova tra poco'
+          : e instanceof Anthropic.APIError && /usage limit/i.test(e.message) ? 'Raggiunto il limite di spesa mensile di Claude: alza il limite su console.anthropic.com'
+          : 'Lettura non riuscita, riprova' });
+      } finally {
+        clearInterval(vivo);
+        if (!chiuso) { chiuso = true; controller.close(); }
+      }
+    },
+    cancel() { chiuso = true; stream.abort(); },
+  });
+  return new Response(corpo, { headers: { ...cors, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
 
 // ─────────────────────────────────────────────
 
@@ -168,6 +253,11 @@ Deno.serve(async (req) => {
       'Leggi l\'ordine nei file.',
     ].filter(Boolean).join('\n\n'),
   });
+
+  if (body.trascrizione === true) {
+    if (pdfs.length || texts.length) return fail('Per la trascrizione servono le pagine come immagini');
+    return trascrivi(admin, me.nickname, images, content);
+  }
 
   try {
     const client = new Anthropic();

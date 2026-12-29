@@ -1430,8 +1430,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-card .of-lav { width: 100%; display: flex; } .of-card .of-lav button { flex: 1; min-width: 0; }
 .of-card .of-lav-tipi:not(:empty) { margin-top: 0; }
 .of-card .form-textarea { min-height: 70px; }
-/* Documenti: due riquadri (Bozze · Allegati), tinti col colore della card */
-.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
+/* Documenti: tre riquadri (Modulo d'ordine · Bozze · Allegati), tinti col colore della card */
+.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
 .of-drop-riga { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .of-doc-box {
   display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md);
@@ -1457,6 +1457,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-trascrivi { flex: none; height: 28px; padding: 0 12px; border: none; border-radius: 999px; background: #EEF2FF; color: #4338CA; font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
 #of-files-list .of-file-riga { flex-wrap: wrap; }
 #of-files-list .of-file-nome { min-width: 80px; }
+.of-trascrivi.is-grande { width: 100%; height: 40px; background: linear-gradient(135deg, #4F46E5, #7C3AED); color: #fff; font-size: 0.82rem; }
+.of-trascrivi.is-grande:hover { filter: brightness(1.08); }
 .of-trascrivi:hover { background: #E0E7FF; }
 .of-trascrivi:disabled { opacity: 0.6; cursor: progress; }
 /* Riepilogo economico: saldo in evidenza su fondo verde chiaro */

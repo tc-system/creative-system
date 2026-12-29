@@ -1914,6 +1914,7 @@ function renderOrderDetail() {
   const perCat = (cat) => (order.files || []).filter(f => (f.categoria || '') === cat);
   const gruppiFile = [
     ['Bozze', [...(nBozze ? [`<button type="button" class="od-file od-file-nas" onclick="closeModal('order-detail-modal');apriBozzeOrdine('${id}')">${Icons.maglietta(15)} <span>${nBozze === 1 ? 'Bozza dal NAS' : `${nBozze} bozze dal NAS`}</span></button>`] : []), ...perCat('bozza').map(f => fileBtn(f, '🎨'))]],
+    ['Modulo d\'ordine', perCat('modulo').map(f => fileBtn(f, '📝'))],
     ['Fattura', (order.invoiceFiles || []).map(f => fileBtn(f, '🧾'))],
     ['Pagamento', perCat('pagamento').map(f => fileBtn(f, '💶'))],
     ['Altri allegati', perCat('').map(f => fileBtn(f, '📎'))],
@@ -2263,6 +2264,11 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
             <h3 class="of-card-title">Documenti e allegati</h3>
             <div class="of-docs">
               <div class="of-doc-box">
+                <h4 class="of-doc-title">Modulo d'ordine</h4>
+                ${ofDrop('of-modulo', "Modulo d'ordine", 'image/*,application/pdf,.pdf', "handleFormFiles(event,'modulo')", 'Foglio scritto a mano')}
+                <div id="of-modulo-trascrivi"></div>
+              </div>
+              <div class="of-doc-box">
                 <h4 class="of-doc-title">Bozze</h4>
                 ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'Trascina o seleziona file')}
               </div>
@@ -2453,7 +2459,6 @@ function selectTagChip(name, toggle = true) {
   });
   const costi = document.getElementById('of-lav-costi');
   if (costi) costi.innerHTML = ofLavCostiHtml();
-  ofTrascriviAuto();
 }
 
 // ── Form ordine: cliente con suggerimenti, lavorazione, saldo ──
@@ -2682,7 +2687,7 @@ function ofUpdateSaldo() {
 }
 
 
-// Allegati dell'ordine per categoria (in files: categoria 'bozza' o 'pagamento', senza = altri allegati)
+// Allegati dell'ordine per categoria (in files: categoria 'modulo', 'bozza' o 'pagamento', senza = altri allegati)
 const ofFileRiga = (f, onRemove, icona, extra = '') => `
     <div class="of-file-riga">
       <span aria-hidden="true">${icona || (f.type?.startsWith('image/') ? '🖼' : '📄')}</span>
@@ -2692,12 +2697,13 @@ const ofFileRiga = (f, onRemove, icona, extra = '') => `
       <button type="button" class="btn-icon" onclick="${onRemove}" aria-label="Togli ${escapeHtml(f.name)}" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
     </div>`;
 function renderFormFilesList() {
-  const liste = { 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };
+  const liste = { 'of-modulo-list': 'modulo', 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };
   for (const [id, cat] of Object.entries(liste)) {
     const c = document.getElementById(id);
     if (!c) continue;
-    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`, '', cat ? '' : ofTrascriviBtn(f, i)) : '').join('');
+    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`, '', cat ? '' : trBtnFile(f, i)) : '').join('');
   }
+  trTastoModulo();
 }
 
 function removeFormFile(i) {
@@ -2718,7 +2724,8 @@ function ofProdottoLetto(codice, fornitore) {
 
 // Campi e righe letti da "Compila da file" (js/ordine-da-file.js)
 // tieni: ordine già creato, cliente e date che ci sono non si toccano
-function ofApplyFileOrder(o, { tieni = false } = {}) {
+// rivisto: righe già controllate a mano nella trascrizione, valgono come sono scritte
+function ofApplyFileOrder(o, { tieni = false, rivisto = false } = {}) {
   const text = (v) => String(v ?? '').trim();
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(text(v));
   const set = (id, v) => { const el = document.getElementById(id); if (el && text(v)) el.value = text(v); };
@@ -2751,7 +2758,7 @@ function ofApplyFileOrder(o, { tieni = false } = {}) {
       row.productId = p.id;
       row.codice = p.codice;
       row.catalogo = TCFactory.supplierName(p.fornitore_id) || row.catalogo;
-      row.descrizione = p.descrizione || row.descrizione;
+      row.descrizione = (rivisto && row.descrizione) || p.descrizione || row.descrizione;
       if (row.prezzo === '' && p.prezzo !== null && p.prezzo !== undefined) row.prezzo = p.prezzo;
     }
     return row;
@@ -3575,7 +3582,6 @@ async function handleFormFiles(event, categoria = '') {
   }
   event.target.value = '';
   renderFormFilesList();
-  if (!categoria) ofTrascriviAuto();
 }
 
 // ─────────────────────────────────────────────
