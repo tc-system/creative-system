@@ -19,8 +19,8 @@
 .mail-list-head { display: flex; flex-direction: column; gap: 10px; }
 .mail-boxes:empty { display: none; }
 /* Schede larghe quanto la pagina, tutte uguali; se lo spazio è poco vanno su due righe */
-.mail-list-head .segmented { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 640px; overflow: visible; }
-.mail-list-head .segmented button { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+.mail-list-head .segmented { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: none; overflow: visible; }
+.mail-list-head .segmented button { white-space: nowrap; min-height: 46px; padding: 10px 6px; font-size: 0.98rem; }
 .mail-rispondere-n { margin-left: 3px; font-variant-numeric: tabular-nums; }
 .mail-search { width: 100%; }
 .mail-search input { width: 100%; }
@@ -371,8 +371,8 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 
 /* Tablet e smartphone */
 @media (max-width: 860px) {
-  .mail-list-head .segmented { max-width: none; }
-  .mail-list-head .segmented button { font-size: 0.72rem; padding-left: 2px; padding-right: 2px; }
+  .mail-list-head .segmented { gap: 6px; }
+  .mail-list-head .segmented button { min-height: 42px; font-size: 0.78rem; padding-left: 2px; padding-right: 2px; }
   .mail-thread { padding: 12px; }
   .mail-msg.is-out { margin-left: 12px; }
   .mail-read-actions { margin-left: 0; width: 100%; }
@@ -465,7 +465,7 @@ span.mail-att-open { display: inline-flex; align-items: center; gap: 5px; paddin
 .mail-bozza-apri:hover { background: var(--fill-hover); }
 .mail-bozza-apri span, .mail-bozza-apri small { font-size: 0.78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .mail-bozze-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent, #c8302a); color: #fff; font-size: 0.7rem; }
-.mail-list-head [data-vista] .mail-bozze-n { margin-left: 3px; min-width: 15px; height: 15px; padding: 0 4px; font-size: 0.66rem; }
+.mail-list-head [data-vista] .mail-bozze-n { margin-left: 3px; min-width: 18px; height: 18px; padding: 0 5px; font-size: 0.74rem; }
 .mail-bozze-n[hidden] { display: none; }
 .mail-riga-testa > span:nth-child(8) { margin-left: 14px; }   /* «Contesto» allineato al contenuto */
 
