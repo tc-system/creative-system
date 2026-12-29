@@ -40,7 +40,7 @@ const num = { type: ['number', 'null'] };
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['cliente', 'data_ordine', 'deadline', 'urgente', 'descrizione', 'note', 'righe', 'dubbi'],
+  required: ['cliente', 'data_ordine', 'deadline', 'urgente', 'descrizione', 'note', 'righe', 'totale', 'dubbi'],
   properties: {
     cliente: str,
     data_ordine: str,
@@ -53,13 +53,14 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['catalogo', 'codice', 'descrizione', 'colore', 'qnt', 'tg', 'prezzo', 'interna', 'esterna', 'neutro'],
+        required: ['catalogo', 'codice', 'descrizione', 'colore', 'qnt', 'tg', 'prezzo', 'interna', 'esterna', 'stampa', 'neutro'],
         properties: {
           catalogo: str, codice: str, descrizione: str, colore: str, qnt: num, tg: str, prezzo: num,
-          interna: str, esterna: str, neutro: { type: 'boolean' },
+          interna: str, esterna: str, stampa: { type: 'boolean' }, neutro: { type: 'boolean' },
         },
       },
     },
+    totale: num,
     dubbi: str,
   },
 };
@@ -76,9 +77,23 @@ Campi:
 - note: tutto il resto che serve a chi lavora l'ordine (posizione e colori di stampa o ricamo, loghi, nomi e numeri, indirizzo, acconti, telefono…), in frasi brevi. Non ripetere ciò che è già nelle righe.
 - righe: una riga per ogni combinazione di articolo, colore e taglia, con la sua quantità. "10 M, 5 L" sono due righe. Se una riga ha solo il totale senza taglie, mettila con tg "". Se il codice corrisponde a un prodotto in anagrafica, usa codice e catalogo (fornitore) dell'anagrafica. prezzo è il prezzo unitario se scritto, altrimenti null; qnt null se non leggibile. Taglie in maiuscolo (XS, S, M, L, XL, XXL, 3XL…) o come scritte per i bambini (es. "6/8").
   interna ed esterna: la lavorazione della riga (stampa, ricamo, DTF, UV, laser…), scelta tra le lavorazioni interne ed esterne in anagrafica e scritta con il loro nome esatto; "" se il file non la indica o nessuna corrisponde. Una lavorazione indicata per tutto l'ordine vale per tutte le sue righe. Se il file non basta a capire quale lavorazione dell'anagrafica è, lasciala "" e scrivilo nei dubbi.
+  stampa: true se la riga va stampata ma il file non dice con quale lavorazione (es. "St", "stampa"); in quel caso interna resta "" e non serve scriverlo nei dubbi.
   neutro: true solo se il file dice che quei capi vanno senza lavorazione (neutri, lisci, senza stampa).
+- totale: il totale dell'ordine se scritto, altrimenti null. Non calcolarlo tu.
 - dubbi: in italiano, brevemente, le cose che non sei riuscito a leggere con sicurezza; "" se è tutto chiaro.
 
+Modulo cartaceo T&C Factory compilato a penna (intestazione T&C FACTORY CREATIVE LAB, colonne CAT., CODICE, COLORE, DESCRIZIONE, TAGLIA, Q.TA, PREZZO, ORD, LAV):
+- CAT. è il fornitore (Payper, TopTex, Sipec…) e va in catalogo. Spesso è scritto solo sulla prima riga.
+- Virgolette, trattini di ripetizione, linee verticali e celle vuote sotto un valore significano "come sopra": ripeti in ogni riga fornitore, codice, descrizione, colore, prezzo e lavorazione. Una linea verticale vale fino a dove finisce. Quando cambia il codice il colore e la descrizione di prima non valgono più.
+- Le colonne ORD e LAV a volte sono scambiate o usate una per l'altra: guarda il contenuto. Ric = ricamo; St o Str = stampa; N, NT o Neutro = neutro. Le date a matita (es. 11/12) dicono quando la merce è stata ordinata: ignorale.
+- I numeri piccoli a matita oltre il bordo destro sono il costo d'acquisto: non sono il prezzo e non vanno riportati.
+- Evidenziatore e cerchi servono solo a chi ordina la merce. Le parole coperte di segni sono cancellate: vale la correzione scritta accanto o collegata con una freccia, anche per codice e fornitore.
+- Il prezzo è unitario, tranne per stampati e simili (biglietti da visita, volantini, calendari…): lì spesso c'è una quantità grande, a volte nella colonna TAGLIA, e il prezzo dell'intera riga. In quel caso qnt è la quantità, tg è "" e prezzo è il totale della riga diviso la quantità.
+- Il totale è in fondo a destra. I numeri in colonna in basso sono i conti parziali per articolo: usali per controllare quantità e prezzi. Se i conti non tornano rileggi le righe; se ancora non tornano scrivi nei dubbi quale articolo non torna.
+- Le scritte libere sotto le righe (posizione del logo, "logo solito", pagamento come "30/60/90 FM") vanno nelle note.
+- Più pagine ("pag 1", "pag 2") sono lo stesso ordine.
+
+Un codice in anagrafica vale solo se è dello stesso fornitore scritto nel file: lo stesso codice può esistere da un altro fornitore per un altro articolo. In quel caso tieni ciò che è scritto nel file.
 Non inventare: se un dato non c'è lascialo vuoto.`;
 
 const listText = (title: string, items: unknown, max: number) => {

@@ -1453,7 +1453,12 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-drop-list:empty { display: none; }
 .of-file-riga { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--surface, #fff); box-shadow: 0 1px 3px rgba(20, 24, 36, 0.1); border-radius: var(--radius-sm); font-size: 0.78rem; }
 .of-file-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.of-file-kb { color: var(--text-muted); }
+.of-file-kb { color: var(--text-muted); white-space: nowrap; }
+.of-trascrivi { flex: none; height: 28px; padding: 0 12px; border: none; border-radius: 999px; background: #EEF2FF; color: #4338CA; font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+#of-files-list .of-file-riga { flex-wrap: wrap; }
+#of-files-list .of-file-nome { min-width: 80px; }
+.of-trascrivi:hover { background: #E0E7FF; }
+.of-trascrivi:disabled { opacity: 0.6; cursor: progress; }
 /* Riepilogo economico: saldo in evidenza su fondo verde chiaro */
 .of-riepilogo { display: flex; flex-direction: column; gap: 10px; }
 .of-riep-riga { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: var(--text-muted); }

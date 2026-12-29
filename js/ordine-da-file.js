@@ -5,6 +5,7 @@
  * i prodotti riconosciuti si completano dall'anagrafica. I file restano negli allegati.
  *
  * Immagini e PDF arrivano a Claude così come sono (i PDF anche se scansionati o scritti a mano).
+ * I moduli a mano già tra gli allegati si leggono col tasto «Trascrivi»; negli ordini Salvatore da soli.
  * Excel, Word, PowerPoint, OpenDocument, mail e testi diventano testo qui nel browser.
  */
 
@@ -192,17 +193,32 @@ async function ofPrepareFile(file) {
   return { testo: await ofTextPart(file, kind), allegato: file };
 }
 
-async function ofReadFiles(event) {
+// Una lettura alla volta, legata al form aperto: se nel frattempo si apre un altro ordine
+// il risultato si butta, non finisce nell'ordine sbagliato
+const OfLettura = { form: 0, inCorso: 0, letti: new Set() };
+function ofLetturaNuovoForm() { OfLettura.form++; OfLettura.inCorso = 0; OfLettura.letti = new Set(); }
+const ofLetturaInCorso = () => OfLettura.inCorso === OfLettura.form && OfLettura.form > 0;
+
+function ofReadFiles(event) {
   const files = Array.from(event.target.files || []);
   event.target.value = '';
-  if (!files.length) return;
-  if (files.length > OF_FILE_MAX) { showToast(`Al massimo ${OF_FILE_MAX} file per volta`, 'error'); return; }
+  if (files.length) return ofLeggi(files, { allega: true });
+}
+
+// files: File da leggere. allega: vanno anche tra gli allegati (quelli già allegati no)
+async function ofLeggi(files, { allega = false } = {}) {
+  if (files.length > OF_FILE_MAX) { showToast(`Al massimo ${OF_FILE_MAX} file per volta`, 'error'); return false; }
+  if (ofLetturaInCorso()) { showToast('Sto già leggendo un file: aspetta che finisca', 'error'); return false; }
+  const form = OfLettura.form;
+  const stessoForm = () => OfLettura.form === form && document.getElementById('order-form-modal')?.classList.contains('active');
+  OfLettura.inCorso = form;
   const btn = document.getElementById('of-photo-btn');
   const msg = document.getElementById('of-photo-msg');
   const box = document.getElementById('of-photo');
   if (btn) { btn.disabled = true; btn.textContent = 'Lettura in corso…'; }
   if (msg) msg.textContent = `Leggo ${files.length === 1 ? 'il file' : `${files.length} file`}: ci vuole qualche secondo…`;
   box?.classList.remove('done', 'warn');
+  renderFormFilesList();
   try {
     if (files.filter(f => ofFileKind(f) === 'pdf').reduce((s, f) => s + f.size, 0) > OF_PDF_TOTAL_BYTES) {
       throw new Error('I PDF insieme superano 20 MB: caricane meno per volta');
@@ -225,18 +241,76 @@ async function ofReadFiles(event) {
       if (!m && error?.context?.json) { try { m = (await error.context.json()).error; } catch {} }
       throw new Error(m || 'Lettura non riuscita');
     }
-    const n = ofApplyFileOrder(data.ordine || {});
-    const dubbi = String(data.ordine?.dubbi || '').trim();
-    if (msg) msg.textContent = `Compilato dal file: ${n} ${n === 1 ? 'riga' : 'righe'} nel modulo. Controlla prima di salvare.` + (dubbi ? ` Da verificare: ${dubbi}` : '');
-    box?.classList.add(dubbi ? 'warn' : 'done');
-    ofAttachFiles(parti.map(p => p.allegato));
+    if (!stessoForm()) return false;
+    const ordine = data.ordine || {};
+    const n = ofApplyFileOrder(ordine, { tieni: !!AppState.formEditOrder });
+    const avvisi = ofAvvisiLettura(ordine);
+    if (msg) msg.textContent = (n ? `Compilato dal file: ${n} ${n === 1 ? 'riga' : 'righe'} nel modulo. Controlla prima di salvare.` : 'Nel file non ho trovato righe d\'ordine.')
+      + (avvisi.length ? ` Da verificare: ${avvisi.join(' · ')}` : '');
+    box?.classList.add(avvisi.length || !n ? 'warn' : 'done');
+    if (allega) ofAttachFiles(parti.map(p => p.allegato));
+    return true;
   } catch (e) {
+    if (!stessoForm()) return false;
     if (msg) msg.textContent = e.message || 'Lettura non riuscita';
     box?.classList.add('warn');
     showToast(e.message || 'Lettura non riuscita', 'error');
+    return false;
   } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="of-ai-stella" aria-hidden="true">✦</span> Compilazione intelligente'; }
+    if (OfLettura.form === form) {
+      OfLettura.inCorso = 0;
+      if (btn) { btn.disabled = false; btn.innerHTML = '<span class="of-ai-stella" aria-hidden="true">✦</span> Compilazione intelligente'; }
+      renderFormFilesList();
+    }
   }
+}
+
+// Cosa ricontrollare: dubbi di chi legge, totale del foglio diverso dalle righe, stampa senza tipo
+function ofAvvisiLettura(o) {
+  const righe = Array.isArray(o.righe) ? o.righe : [];
+  const avvisi = [String(o.dubbi || '').trim()].filter(Boolean);
+  const somma = righe.reduce((s, r) => s + (Number(r.qnt) || 0) * (Number(r.prezzo) || 0), 0);
+  const euro = (v) => v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  if (Number(o.totale) > 0 && Math.abs(somma - Number(o.totale)) > 1) avvisi.push(`sul foglio il totale è ${euro(Number(o.totale))}, le righe fanno ${euro(somma)}`);
+  if (righe.some(r => r.stampa && !r.interna && !r.esterna)) avvisi.push(`righe da stampare: scegli la lavorazione (${getLavInterne().map(l => l.nome).join(', ')})`);
+  return avvisi;
+}
+
+// ── Moduli scritti a mano già tra gli allegati ──
+
+const ofLeggibile = (f) => !f.categoria && ['pdf', 'immagine'].includes(ofFileKind({ name: f.name || '', type: f.type || '' }));
+const ofModuloVuoto = () => !AppState.formModuleRows.some(r => r.catalogo || r.codice || r.descrizione || r.qnt);
+
+const ofTrascriviBtn = (f, i) => ofLeggibile(f) ? `<button type="button" class="of-trascrivi" onclick="ofTrascrivi([${i}])" ${ofLetturaInCorso() ? 'disabled' : ''}
+        title="Legge il foglio, anche scritto a mano, e compila il modulo d'ordine">✦ Trascrivi</button>` : '';
+
+async function ofTrascrivi(indici) {
+  const scelti = indici.map(i => AppState.formFiles[i]).filter(Boolean);
+  const form = OfLettura.form;
+  if (!scelti.length || ofLetturaInCorso()) return;
+  if (!ofModuloVuoto() && !(await uiConfirm('Il modulo ha già delle righe: quelle lette dal foglio si aggiungono sotto. Continuare?', { ok: 'Aggiungi le righe' }))) return;
+  let files;
+  try {
+    files = await Promise.all(scelti.map(async f => {
+      const res = await fetch(await TCFactory.getFileUrl(f));
+      if (!res.ok) throw new Error();
+      return new File([await res.blob()], f.name, { type: f.type });
+    }));
+  } catch { showToast('Non riesco ad aprire l\'allegato', 'error'); return; }
+  if (OfLettura.form !== form) return;
+  scelti.forEach(f => OfLettura.letti.add(f.path));
+  document.getElementById('of-photo')?.scrollIntoView({ block: 'nearest' });
+  await ofLeggi(files);
+}
+
+// Ordini Salvatore: il foglio allegato si trascrive da solo, se il modulo è ancora vuoto
+function ofTrascriviAuto() {
+  if (!AppState.formTags.includes('Salvatore') || !ofModuloVuoto() || ofLetturaInCorso()) return;
+  const giaSalvati = new Set((AppState.formEditOrder?.files || []).map(f => f.path));
+  const indici = AppState.formFiles.map((f, i) => i)
+    .filter(i => { const f = AppState.formFiles[i]; return ofLeggibile(f) && !giaSalvati.has(f.path) && !OfLettura.letti.has(f.path); })
+    .slice(0, OF_FILE_MAX);
+  if (indici.length) ofTrascrivi(indici);
 }
 
 // I file dell'ordine restano tra gli allegati

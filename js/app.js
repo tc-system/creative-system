@@ -2127,6 +2127,7 @@ async function fileGalleryShow(i) {
 // ─────────────────────────────────────────────
 
 function openOrderForm(order = null, defaultDate = null, defaultClientId = null) {
+  ofLetturaNuovoForm();
   AppState.formEditOrder    = order;
   // Il modulo com'era all'apertura: al salvataggio si controlla che nessun altro l'abbia cambiato nel frattempo
   AppState.formBaseModule   = order ? JSON.parse(JSON.stringify(order.orderModule || { rows: [], acconto: '' })) : null;
@@ -2452,6 +2453,7 @@ function selectTagChip(name, toggle = true) {
   });
   const costi = document.getElementById('of-lav-costi');
   if (costi) costi.innerHTML = ofLavCostiHtml();
+  ofTrascriviAuto();
 }
 
 // ── Form ordine: cliente con suggerimenti, lavorazione, saldo ──
@@ -2681,11 +2683,12 @@ function ofUpdateSaldo() {
 
 
 // Allegati dell'ordine per categoria (in files: categoria 'bozza' o 'pagamento', senza = altri allegati)
-const ofFileRiga = (f, onRemove, icona) => `
+const ofFileRiga = (f, onRemove, icona, extra = '') => `
     <div class="of-file-riga">
       <span aria-hidden="true">${icona || (f.type?.startsWith('image/') ? '🖼' : '📄')}</span>
       <span class="of-file-nome">${escapeHtml(f.name)}</span>
       <span class="of-file-kb">${(f.size/1024).toFixed(0)} KB</span>
+      ${extra}
       <button type="button" class="btn-icon" onclick="${onRemove}" aria-label="Togli ${escapeHtml(f.name)}" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
     </div>`;
 function renderFormFilesList() {
@@ -2693,7 +2696,7 @@ function renderFormFilesList() {
   for (const [id, cat] of Object.entries(liste)) {
     const c = document.getElementById(id);
     if (!c) continue;
-    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`) : '').join('');
+    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`, '', cat ? '' : ofTrascriviBtn(f, i)) : '').join('');
   }
 }
 
@@ -2702,20 +2705,33 @@ function removeFormFile(i) {
   renderFormFilesList();
 }
 
+// Prodotto dell'anagrafica per una riga letta: lo stesso codice può essere di un altro fornitore
+// (B050 è un cappellino TopTex e un calendario Silan), quindi se il fornitore scritto è un altro non vale
+function ofProdottoLetto(codice, fornitore) {
+  const n = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const c = n(codice), f = n(fornitore);
+  if (!c) return null;
+  const stessi = TCFactory._products.filter(p => n(p.codice) === c);
+  const noto = f && TCFactory._suppliers.some(s => n(s.nome) === f);
+  return noto ? stessi.find(p => n(TCFactory.supplierName(p.fornitore_id)) === f) || null : stessi[0] || null;
+}
+
 // Campi e righe letti da "Compila da file" (js/ordine-da-file.js)
-function ofApplyFileOrder(o) {
+// tieni: ordine già creato, cliente e date che ci sono non si toccano
+function ofApplyFileOrder(o, { tieni = false } = {}) {
   const text = (v) => String(v ?? '').trim();
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(text(v));
   const set = (id, v) => { const el = document.getElementById(id); if (el && text(v)) el.value = text(v); };
 
-  if (text(o.cliente)) {
+  const pieno = (id) => tieni && !!text(document.getElementById(id)?.value);
+  if (text(o.cliente) && !pieno('of-nome')) {
     const c = ofMatchClient(o.cliente);
     if (c) ofPickClient(c.id);
     else { set('of-nome', ofUpper(o.cliente)); AppState.formClientId = null; ofShowLinkedClient(); }
   }
   if (!text(document.getElementById('of-descrizione')?.value)) set('of-descrizione', o.descrizione);
-  if (isDate(o.data_ordine)) set('of-data', o.data_ordine);
-  if (isDate(o.deadline)) set('of-deadline', o.deadline);
+  if (isDate(o.data_ordine) && !pieno('of-data')) set('of-data', o.data_ordine);
+  if (isDate(o.deadline) && !pieno('of-deadline')) set('of-deadline', o.deadline);
   const urgent = document.getElementById('of-urgent');
   if (o.urgente && urgent && !urgent.checked) { urgent.checked = true; ofUrgentChange(true); }
   ofCheckDeadline();
@@ -2730,7 +2746,7 @@ function ofApplyFileOrder(o) {
       qnt: Number(r.qnt) > 0 ? Number(r.qnt) : '', tg: text(r.tg), prezzo: Number(r.prezzo) > 0 ? Number(r.prezzo) : '',
       ordinato: false, interna: lavIdByName('interne', r.interna), esterna: lavIdByName('esterne', r.esterna), lavEsterna: false, neutro: false };
     row.neutro = r.neutro === true && !row.interna && !row.esterna;
-    const p = modProductByCode(row.codice);
+    const p = ofProdottoLetto(row.codice, row.catalogo);
     if (p) {
       row.productId = p.id;
       row.codice = p.codice;
@@ -2753,6 +2769,8 @@ function ofApplyFileOrder(o) {
       if (r.interna) storeModInterna(i, r.interna);
       if (r.esterna) storeModEsterna(i, r.esterna);
     });
+    // «St» sul foglio: stampa in casa, il tipo (DTF, plotter…) lo sceglie chi salva
+    if (!AppState.formLavInterna && (o.righe || []).some(r => r.stampa && !text(r.interna) && !text(r.esterna))) ofSetLav(false);
     renderModuleRows();
   }
   return rows.length;
@@ -3392,6 +3410,8 @@ async function submitOrderForm(opts = {}) {
   const priorityId = urgent ? 'urgente'
     : (prevPri && !isUrgentOrder(AppState.formEditOrder) ? prevPri : (TCFactory.getDefaultPriorityId() || 'normale'));
 
+  if (ofLetturaInCorso() && !(await uiConfirm('Sto ancora leggendo il foglio. Salvare senza aspettare le righe?', { ok: 'Salva senza righe' }))) return;
+
   if (!nome) { showToast('Inserisci il cliente', 'error'); document.getElementById('of-nome')?.focus(); return; }
   if (!dataOrdine && !bozza) { showToast('Inserisci una data', 'error'); return; }
   if (AppState.formTags.length === 0 && !bozza) { showToast('Seleziona una tipologia (tag)', 'error'); return; }
@@ -3491,7 +3511,7 @@ function ofSaveErrorText(e) {
 // finiscono in Prodotti → Da inserire, collegate all'ordine
 async function ofPendingFromPhoto(rows, orderId) {
   const codes = new Set(AppState.formPhotoCodes);
-  const items = rows.filter(r => r.codice && codes.has(ofNorm(r.codice)) && !modProductByCode(r.codice));
+  const items = rows.filter(r => r.codice && codes.has(ofNorm(r.codice)) && !ofProdottoLetto(r.codice, r.catalogo));
   if (!items.length) return;
   try {
     await TCFactory.addProductsPending(items.map(r => ({
@@ -3555,6 +3575,7 @@ async function handleFormFiles(event, categoria = '') {
   }
   event.target.value = '';
   renderFormFilesList();
+  if (!categoria) ofTrascriviAuto();
 }
 
 // ─────────────────────────────────────────────
