@@ -2348,7 +2348,7 @@ function modPanelHtml(g) {
           ${prev ? `<span class="prev-badge">Da approvare · non ordinare</span>` : ''}
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" class="btn btn-secondary btn-sm" title="Riordina le righe per fornitore, codice, colore e taglia" onclick="event.stopPropagation();sortModRows(${g})">⇅ Riordina</button>
+          <button type="button" class="btn btn-secondary btn-sm" title="Riordina le righe per fornitore, codice, colore e taglia e unisce quelle uguali sommando le quantità" onclick="event.stopPropagation();sortModRows(${g})">⇅ Riordina</button>
           ${prev
             ? `<button type="button" class="btn btn-sm mod-prev-approve" title="Il cliente ha approvato: le righe diventano da ordinare" onclick="event.stopPropagation();toggleFormPreventivo(${g})">✓ Approva</button>`
             : `<button type="button" class="btn btn-secondary btn-sm" title="Trasforma in preventivo: le righe non si ordinano fino all'approvazione" onclick="event.stopPropagation();toggleFormPreventivo(${g})">📝 Preventivo</button>`}
@@ -3004,7 +3004,7 @@ function updateModuleTotals() {
   }
   ofUpdateSaldo();
 }
-// Riordina le righe di un modulo: fornitore, poi codice, colore e taglia (XS, S, M… non in ordine alfabetico).
+// Riordina le righe di un modulo e unisce quelle uguali: fornitore, poi codice, colore e taglia (XS, S, M… non in ordine alfabetico).
 // Le righe vuote vanno in fondo; le righe degli altri moduli restano dove sono.
 function modTgRank(tg) {
   let t = String(tg || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -3015,6 +3015,34 @@ function modTgRank(tg) {
   const n = parseFloat(t);                       // taglie bambino o numeriche (3/4, 116, 42…) prima delle lettere
   if (!isNaN(n)) return [0, n, t];
   return [3, 0, t];
+}
+// Stesso prodotto, stesso colore e stessa taglia (2XL = XXL)
+function modRigaStessa(r) {
+  const n = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return JSON.stringify([n(r.catalogo), n(r.codice) || n(r.descrizione), n(r.colore), modTgRank(r.tg)]);
+}
+// Righe uguali in una sola, con le quantità sommate (richiesta Riccardo 2026-12-29). Si uniscono solo se è uguale
+// anche il resto (prezzo, ordinato, arrivato, lavorazioni, neutro, evidenziazione…): altrimenti si perderebbe un dato.
+// Senza taglia o quantità la riga è ancora da completare: resta com'è.
+function modUnisciRighe(righe) {
+  const viste = new Map();
+  let unite = 0;
+  const out = [];
+  righe.forEach(r => {
+    const qnt = parseFloat(r.qnt) || 0;
+    if (!(r.codice || r.descrizione) || !String(r.tg || '').trim() || qnt <= 0) { out.push(r); return; }
+    const { qnt: _q, catalogo, codice, colore, tg, productId, arrivo, prezzo, descrizione, ...resto } = r;
+    const altro = Object.keys(resto).filter(k => resto[k]).sort().map(k => [k, resto[k]]);
+    const chiave = modRigaStessa(r) + JSON.stringify([ofNorm(descrizione), parseFloat(prezzo) || 0, !!arrivo, altro]);
+    const prima = viste.get(chiave);
+    if (!prima) { const copia = { ...r }; viste.set(chiave, copia); out.push(copia); return; }
+    prima.qnt = (parseFloat(prima.qnt) || 0) + qnt;
+    if (arrivo && String(arrivo.at || '') > String(prima.arrivo.at || '')) prima.arrivo = arrivo;   // vale l'ultimo arrivo
+    unite++;
+  });
+  const complete = out.filter(r => (r.codice || r.descrizione) && String(r.tg || '').trim() && parseFloat(r.qnt) > 0);
+  const diverse = complete.length - new Set(complete.map(modRigaStessa)).size;
+  return { righe: out, unite, diverse };
 }
 function sortModRows(g) {
   const cmpTxt = (a, b) => String(a || '').trim().localeCompare(String(b || '').trim(), 'it', { numeric: true, sensitivity: 'base' });
@@ -3029,9 +3057,16 @@ function sortModRows(g) {
   const rows = AppState.formModuleRows;
   const pos = rows.map((r, i) => i).filter(i => modGroup(rows[i]) === g);
   if (pos.length < 2) return;
-  const sorted = pos.map(i => rows[i]).sort(cmp);
-  pos.forEach((i, k) => { rows[i] = sorted[k]; });
+  const { righe, unite, diverse } = modUnisciRighe(pos.map(i => rows[i]));
+  righe.sort(cmp);
+  pos.forEach((i, k) => { rows[i] = righe[k]; });
+  AppState.formModuleRows = rows.filter(Boolean);   // i posti delle righe unite
   renderModuleRows();
+  const msg = [
+    unite ? (unite === 1 ? '1 riga unita, quantità sommate' : `${unite} righe unite, quantità sommate`) : '',
+    diverse ? `${diverse === 1 ? '1 riga uguale non unita' : `${diverse} righe uguali non unite`}: cambia un altro dato (prezzo, descrizione, ordinato, arrivo o lavorazione)` : '',
+  ].filter(Boolean).join(' · ');
+  if (msg) showToast(msg);
 }
 
 function addModRow(g = 0) {
