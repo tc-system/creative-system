@@ -37,7 +37,6 @@ const MailBox = {
   gruppo: null,           // pagina Negozi: le caselle del negozio (null = sezione Mail, tutte le caselle)
   vista: 'attive',
   cerca: '',
-  tag: null,              // filtro per tag
   altre: false,           // ci sono altre conversazioni da caricare
   aperto: null,           // { casella_id, filo }
   conversazione: null,    // { messaggi, tasks }
@@ -86,7 +85,7 @@ const MailBox = {
     const prima = altre && this.fili.length ? this.fili[this.fili.length - 1].ultima_at : null;
     const r = await this._conTempo(() => this._rpc('tc_mail_lista', {
       p_casella: this.casella || this.gruppo?.join(',') || null, p_vista: this.cerca ? 'tutto' : this.vista, p_cerca: this.cerca || null,   // con la ricerca: tutte le schede (Tutte, Inviate, Archivio…)
-      p_prima: prima, p_limite: MAIL_PAGINA, p_tag: this.tag,
+      p_prima: prima, p_limite: MAIL_PAGINA, p_tag: null,
     })).catch(e => { if (gen === this._gen) throw e; return null; });   // di un filtro già cambiato non importa l'errore
     if (gen !== this._gen) return false;
     const nuovi = r.fili || [];
@@ -562,7 +561,6 @@ function renderMailPage() {
           <div class="segmented" role="tablist" aria-label="Cartella">
             ${MAIL_VISTE.map(([id, label]) => `<button type="button" role="tab" data-vista="${id}" onclick="setMailVista('${id}')">${label}${id === 'bozze' ? ' <b class="mail-bozze-n" hidden></b>' : id === 'attive' ? ' <b class="mail-rispondere-n" hidden></b>' : ''}</button>`).join('')}
           </div>
-          <div class="mail-tag-bar" id="mail-tag-bar" role="group" aria-label="Filtra per tag"></div>
         </div>
         <section class="glass-card mail-rows-pane" aria-label="Conversazioni">
           <div class="mail-list" id="mail-list" aria-live="polite"></div>
@@ -608,14 +606,6 @@ function renderMailBoxes() {
       ${caselle.map(c => chip(c.id, MailBox.gruppo ? c.indirizzo : mailEtichetta(c.id), c.da_rispondere, mailColore(c.id))).join('')}
     </div>` : ''}
     ${errori.length ? `<div class="mail-warn" role="status">${errori.map(c => `${escapeHtml(c.indirizzo)}: ultima lettura non riuscita (${escapeHtml(c.ultimo_errore.slice(0, 120))})`).join('<br>')}</div>` : ''}`;
-  const barra = document.getElementById('mail-tag-bar');
-  if (barra) {
-    const attivi = MailTag.attivi();
-    barra.innerHTML = attivi.length ? [
-      `<button type="button" class="mail-tag-filtro ${MailBox.tag ? '' : 'is-on'}" aria-pressed="${!MailBox.tag}" onclick="setMailTag(null)">Tutti i tag</button>`,
-      ...attivi.map(t => `<button type="button" class="mail-tag-filtro ${MailBox.tag === t.id ? 'is-on' : ''}" aria-pressed="${MailBox.tag === t.id}" style="--t:${t.colore};" onclick="setMailTag('${t.id}')"><i aria-hidden="true"></i>${escapeHtml(t.nome)}</button>`),
-    ].join('') : '';
-  }
   document.querySelectorAll('.mail-list-head [data-vista]').forEach(b => {
     const on = b.dataset.vista === MailBox.vista;
     b.classList.toggle('active', on);
@@ -2095,7 +2085,6 @@ async function reloadMailList() {
 }
 
 function setMailCasella(id) { MailBox.casella = id; closeMailThread(); reloadMailList(); }
-function setMailTag(id) { MailBox.tag = id; closeMailThread(); reloadMailList(); renderMailBoxes(); }
 function setMailVista(id) { MailBox.vista = id; closeMailThread(); reloadMailList(); }
 function setMailCerca(v) {
   MailBox.cerca = v.trim();
@@ -2265,7 +2254,6 @@ async function deleteMailTag(id) {
   const { error } = await supabaseClient.from('mail_tag').delete().eq('id', id);
   if (error) { showToast('Tag non eliminato', 'error'); return; }
   await MailTag.load();
-  if (MailBox.tag === id) MailBox.tag = null;
   openMailTags();
   renderMailBoxes();
   reloadMailList();
