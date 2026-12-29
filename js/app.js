@@ -1979,7 +1979,7 @@ function odMargineHtml(order) {
     });
   }
   const cur = OdMargine[order.id], m = cur.dati;
-  const titolo = '<h3 class="of-card-title">Margine</h3>';
+  const titolo = '<h3 class="of-card-title">Redditività</h3>';
   if (cur.errore) return `${titolo}<small class="od-muted">${escapeHtml(cur.errore)}</small>`;
   if (!m) return `${titolo}<small class="od-muted">Calcolo…</small>`;
   const e = (n) => `€ ${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1989,17 +1989,21 @@ function odMargineHtml(order) {
     <div class="od-margine">
       <div>
         ${voce('Ricavo senza IVA', m.ricavo, `+ IVA ${e(m.iva)}`)}
-        ${voce('Prodotti', m.prodotti, `${m.pezzi} pz`)}
-        ${voce('Operatore', m.operatore, `${String(m.minuti).replace('.', ',')} min`)}
+        ${voce('Merce', m.prodotti, `${m.pezzi} pz`)}
+        ${voce('Manodopera', m.operatore, `${String(m.minuti).replace('.', ',')} min`)}
         ${voce('DTF', m.dtf, `${String(m.metri_dtf).replace('.', ',')} m`)}
         ${voce('Lavorazioni esterne', m.lavorazioni)}
         ${voce('Imballaggio', m.imballaggio)}${voce('Spedizione', m.spedizione)}
-        ${voce('Commissioni', m.commissioni, m.commissione_di ? escapeHtml(m.commissione_di) : '')}
+        ${voce('Provvigione', m.commissioni, m.commissione_di ? escapeHtml(m.commissione_di) : '')}
+        ${voce('Errori', m.errori, [m.errori_dtf_m ? `${String(m.errori_dtf_m).replace('.', ',')} m DTF` : '', m.errori_capi ? `${m.errori_capi} capi rovinati` : ''].filter(Boolean).join(' · '))}
       </div>
       <div>
         <div class="od-riga"><span>Costi</span><strong>${e(m.costo)}</strong></div>
-        <div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Margine</span><strong>${e(m.margine)}${pct}</strong></div>
-        ${m.mancano.length ? `<small class="od-muted od-rosso">Da impostare in Costi vivi: ${m.mancano.map(escapeHtml).join(' · ')}</small>` : ''}
+        ${m.mancano.length
+          // Finché manca un dato il guadagno sarebbe falso: si dice cosa manca
+          ? `<div class="od-saldo dovuto"><span>Guadagno</span><strong>Incompleto</strong></div>
+             <small class="od-muted od-rosso">Manca: ${m.mancano.map(escapeHtml).join(' · ')}</small>`
+          : `<div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Guadagno</span><strong>${e(m.margine)}${pct}</strong></div>`}
       </div>
     </div>`;
 }
@@ -2105,6 +2109,8 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
   AppState.formModuleRows    = mod.rows.map(r => ({...r}));
   AppState.formModuleAcconto = mod.acconto || '';
   AppState.formCostoEsterne  = mod.costoEsterne ?? '';
+  AppState.formImbustato     = mod.imbustato !== false;   // ordini Salvatore: imbustati salvo spunta tolta
+  AppState.formErrori        = { dtf_m: mod.errori?.dtf_m ?? '', capi: mod.errori?.capi ?? '' };
   AppState.formModuleCount   = AppState.formModuleRows.reduce((m, r) => Math.max(m, modGroup(r)), 0) + 1;
   AppState.formModuleClosed  = [];
   AppState.formPrevGroups    = prevGroupsOf(AppState.formModuleRows);
@@ -2208,6 +2214,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
               <button type="button" data-lav="neutro" aria-pressed="${AppState.formLavNeutro}" class="${AppState.formLavNeutro ? 'active' : ''}" onclick="ofToggleLav('neutro')" title="Nessuna lavorazione: l'ordine va direttamente in Evasione">Neutro</button>
             </div>
             <div class="of-lav-tipi" id="of-lav-tipi">${ofLavTipiHtml()}</div>
+            <div class="of-lav-tipi" id="of-lav-costi">${ofLavCostiHtml()}</div>
           </section>
         </div>
 
@@ -2414,6 +2421,8 @@ function selectTagChip(name, toggle = true) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active);
   });
+  const costi = document.getElementById('of-lav-costi');
+  if (costi) costi.innerHTML = ofLavCostiHtml();
 }
 
 // ── Form ordine: cliente con suggerimenti, lavorazione, saldo ──
@@ -2560,6 +2569,24 @@ function ofLavTipiHtml() {
         <span class="of-money-input small"><span>€</span><input id="of-costo-esterne" type="number" step="0.01" min="0" inputmode="decimal"
           value="${escapeHtml(String(AppState.formCostoEsterne ?? ''))}" placeholder="0,00" oninput="AppState.formCostoEsterne = this.value"></span></label>` : '';
   return group('interne', 'INTERNA', AppState.formLavInterna) + group('esterne', 'ESTERNA', AppState.formLavEsterna) + costo;
+}
+// Dati per la redditività dell'ordine: imbustato (solo Salvatore) ed errori (ordine già creato)
+function ofLavCostiHtml() {
+  const err = AppState.formErrori || {};
+  const campo = (id, label, k, passo) => `
+      <label class="of-lav-costo" for="${id}"><span>${label}</span>
+        <span class="of-money-input small"><input id="${id}" type="number" step="${passo}" min="0" inputmode="decimal"
+          value="${escapeHtml(String(err[k] ?? ''))}" placeholder="0" oninput="AppState.formErrori.${k} = this.value"></span></label>`;
+  return (AppState.formTags.includes('Salvatore') ? `
+      <label class="of-lav-tipo"><input type="checkbox" id="of-imbustato" ${AppState.formImbustato ? 'checked' : ''}
+        onchange="AppState.formImbustato = this.checked"><span>Imbustato</span></label>` : '')
+    + (AppState.formEditOrder ? campo('of-err-dtf', 'DTF ristampato (metri)', 'dtf_m', '0.01') + campo('of-err-capi', 'Capi rovinati', 'capi', '1') : '');
+}
+// Errori da salvare: null se non ce ne sono
+function ofErroriModulo() {
+  const n = (v) => Math.max(0, Math.round((parseFloat(v) || 0) * 100) / 100);
+  const e = { dtf_m: n(AppState.formErrori?.dtf_m), capi: Math.round(n(AppState.formErrori?.capi)) };
+  return e.dtf_m || e.capi ? e : null;
 }
 function ofToggleLavTipo(kind, id, on) {
   const sel = AppState.formLavTipi[kind];
@@ -3338,6 +3365,8 @@ async function submitOrderForm(opts = {}) {
       lavEsterne: AppState.formLavEsterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.esterne] : [],
       ...(AppState.formLavEsterna && !AppState.formLavNeutro && String(AppState.formCostoEsterne ?? '').trim() !== ''
             && !isNaN(parseFloat(AppState.formCostoEsterne)) ? { costoEsterne: Math.round(parseFloat(AppState.formCostoEsterne) * 100) / 100 } : {}),
+      ...(AppState.formTags.includes('Salvatore') ? { imbustato: AppState.formImbustato !== false } : {}),
+      ...(ofErroriModulo() || AppState.formBaseModule?.errori ? { errori: ofErroriModulo() } : {}),
       bozza },
   };
   // Cliente collegato solo se il nome scritto è ancora quello del cliente scelto

@@ -1478,6 +1478,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-card .of-lav { gap: 6px; }
 .of-card .of-lav button { height: 44px; font-size: 0.82rem; }
 .of-card .of-lav-tipi { gap: 14px; }
+#of-lav-costi { --lavc: #009100; }   /* spunta «Imbustato» (ordini Salvatore) */
+#of-lav-costi .of-lav-tipo { min-height: 44px; }
 .of-card .of-lav-tipi-row { --lavc: #7C3AED; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; transition: opacity .2s; }
 .of-card .of-lav-tipi-row + .of-lav-tipi-row { --lavc: #0891B2; }
 .of-card .of-lav-tipi-row.off { opacity: 0.5; }

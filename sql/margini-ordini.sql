@@ -7,6 +7,9 @@
 --   • Operatore: pezzi × secondi a pezzo della tipologia × manodopera (€/h)
 --   • Materiale DTF: metri misurati dei file × €/m
 --   • Lavorazioni esterne: costo scritto sul modulo d'ordine (order_module.costoEsterne)
+--   • (2026-12-29) Ordini del gestionale: imballaggio solo per gli ordini Salvatore imbustati (busta + secondi a capo),
+--     spedizione a parte (costo GLS, non ancora collegato), errori (DTF ristampato e capi rovinati scritti sul modulo),
+--     provvigione del rappresentante anche per tipologia dell'ordine (percentuali e costi SOLO nel database: si scrivono in Costi vivi)
 --   • Imballaggio e spedizione: fascia per numero di pezzi (spedizione solo se parte col corriere)
 --   • Commissioni: Shopify Payments e PayPal (% + fisso sul lordo), rappresentante del cliente (% sul netto)
 --   • IVA: aliquota unica; gestionale = importo IVA esclusa, Shopify = totale IVA compresa
@@ -189,12 +192,17 @@ drop policy if exists "Admin gestisce rappresentanti" on rappresentanti;
 create policy "Admin gestisce rappresentanti" on rappresentanti for all to authenticated using (app_is_admin()) with check (app_is_admin());
 revoke all on rappresentanti from anon;
 
+-- Rappresentante di tutti gli ordini di una tipologia (tag), senza collegarlo a ogni cliente
+alter table rappresentanti add column if not exists tag text;
+create unique index if not exists rappresentanti_tag on rappresentanti (tag) where tag is not null;
+
 alter table clients add column if not exists rappresentante_id uuid references rappresentanti(id) on delete set null;
 
 -- Metodo di pagamento dell'ordine Shopify (paymentGatewayNames, es. "shopify_payments", "paypal")
 alter table shopify_orders add column if not exists pagamento text;
 
 insert into costi_vivi (voce, valore) values ('iva', 22) on conflict (voce) do nothing;
+-- Imbustare un capo (ordini Salvatore): voci 'imb:busta' (prezzo) e 'imb:secondi' (lavoro), scritte in Costi vivi
 -- (2026-12-08) le lavorazioni esterne non hanno più un costo a pezzo: si scrive sull'ordine
 delete from costi_vivi where voce like 'lav:%';
 
@@ -250,7 +258,9 @@ declare
   v_manca text[] := '{}'; r record; l record;
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0;
   v_senza_misura int := 0; v_dtf numeric := 0; v_lav numeric := 0; v_comm numeric := 0; v_netto numeric; v_rapp record;
-  v_stampa boolean;
+  v_stampa boolean; v_servizio boolean;
+  v_pezzi_costo numeric := 0; v_imb numeric := 0; v_err_m numeric; v_err_capi numeric; v_err numeric := 0;
+  v_spedito boolean; v_costo numeric;
 begin
   select * into o from orders where id = p_ordine;
   if not found then return null; end if;
@@ -260,18 +270,30 @@ begin
   v_solo_est := o.lavorazione_esterna and not v_interna;
 
   for r in
+    -- Riga senza prodotto collegato: vale il prodotto dell'anagrafica con lo stesso codice, se è uno solo
     select _tc_num(x->>'qnt') q, x, p.id pid, p.costo,
            coalesce(pc.id, m.id) tip, coalesce(pc.nome, m.nome) tip_nome,
            case when pc.id is not null then pc.secondi_pezzo else m.secondi end secondi
       from jsonb_array_elements(v_rows) x
-      left join products p on p.id::text = x->>'productId'
+      left join lateral (
+        select y.* from products y where y.id::text = x->>'productId'
+        union all
+        select y.* from products y
+         where trim(coalesce(x->>'codice', '')) <> '' and upper(trim(y.codice)) = upper(trim(x->>'codice'))
+           and not exists (select 1 from products z where z.id::text = x->>'productId')
+           and (select count(*) from products z where upper(trim(z.codice)) = upper(trim(x->>'codice'))) = 1
+        limit 1) p on true
       left join product_categories pc on pc.id = p.categoria_id
       left join lateral _tc_categoria_tempo(coalesce(nullif(x->>'descrizione', ''), p.descrizione)) m on pc.id is null
      where coalesce(x->>'preventivo', '') not in ('true') and coalesce(_tc_num(x->>'qnt'), 0) > 0
   loop
+    -- Righe di servizio (ricami, spedizione, impianti…): fanno ricavo ma non sono capi
+    v_servizio := r.pid is null and trim(coalesce(r.x->>'codice', '')) = ''
+                  and coalesce(r.x->>'descrizione', '') ~* '^\s*(ricam|spedizion|trasport|impiant|grafic|cliché|cliche|sconto)';
+    continue when v_servizio;
     v_pezzi := v_pezzi + r.q;
     -- Prodotti
-    if r.pid is not null and coalesce(r.costo, 0) > 0 then v_prod := v_prod + r.q * r.costo;
+    if r.pid is not null and coalesce(r.costo, 0) > 0 then v_prod := v_prod + r.q * r.costo; v_pezzi_costo := v_pezzi_costo + r.q;
     elsif r.pid is not null then v_manca := v_manca || text 'Prodotti: costo in anagrafica';
     else v_manca := v_manca || text 'Prodotti: righe senza prodotto';
     end if;
@@ -309,15 +331,52 @@ begin
       where coalesce(x->>'preventivo', '') not in ('true')) end;
   if coalesce(v_netto, 0) = 0 then v_manca := v_manca || text 'Ricavo: importo dell''ordine'; v_netto := 0; end if;
 
-  -- Rappresentante del cliente: % sul netto
-  select rp.nome, rp.percentuale into v_rapp from clients c join rappresentanti rp on rp.id = c.rappresentante_id where c.id = o.client_id;
+  -- Rappresentante del cliente, altrimenti quello della tipologia dell'ordine: % sul totale senza IVA
+  select rp.nome, rp.percentuale into v_rapp from rappresentanti rp
+    left join clients c on c.id = o.client_id and c.rappresentante_id = rp.id
+   where c.id is not null or rp.tag = any(o.tags)
+   order by (c.id is not null) desc limit 1;
   if v_rapp.nome is not null then v_comm := v_netto * v_rapp.percentuale / 100; end if;
 
-  return _tc_margine_chiudi(jsonb_build_object(
-      'prodotti', round(v_prod, 2), 'minuti', round(v_sec / 60.0, 1), 'operatore', round(v_sec / 3600.0 * v_ora, 2),
-      'metri_dtf', round(v_metri, 2), 'dtf', round(v_dtf, 2), 'lavorazioni', round(v_lav, 2),
-      'commissioni', round(v_comm, 2), 'commissione_di', case when v_rapp.nome is not null then v_rapp.nome || ' ' || v_rapp.percentuale || '%' end),
-    v_pezzi, coalesce(o.stages->'tracking'->>'numero', '') <> '', v_netto, v_netto * (1 + v_iva / 100), v_manca);
+  -- Imballaggio: solo gli ordini Salvatore, imbustati salvo spunta tolta sul modulo. Busta + tempo, a capo
+  if 'Salvatore' = any(o.tags) and coalesce(o.order_module->>'imbustato', 'true') <> 'false' then
+    if v_pezzi = 0 then v_manca := v_manca || text 'Imballaggio: capi dell''ordine';
+    elsif _tc_cv('imb:busta') is null or _tc_cv('imb:secondi') is null then v_manca := v_manca || text 'Imballaggio: busta e tempo in Costi vivi';
+    else v_imb := v_pezzi * (coalesce(_tc_cv('imb:busta'), 0) + coalesce(_tc_cv('imb:secondi'), 0) / 3600.0 * v_ora); end if;
+  end if;
+
+  -- Spedizione: solo se è partito col corriere. Il costo GLS non è ancora collegato
+  v_spedito := coalesce(o.stages->'tracking'->>'numero', '') <> '';
+  if v_spedito then v_manca := v_manca || text 'Spedizione: costo GLS'; end if;
+
+  -- Errori scritti sul modulo: metri di DTF ristampati, capi rovinati (costo medio del capo + tempo per rifarlo)
+  v_err_m    := _tc_num(o.order_module->'errori'->>'dtf_m');
+  v_err_capi := _tc_num(o.order_module->'errori'->>'capi');
+  if v_err_m > 0 then
+    if coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro'; else v_err := v_err_m * v_dtf_m; end if;
+  end if;
+  if v_err_capi > 0 then
+    if v_pezzi_costo = 0 then v_manca := v_manca || text 'Errori: costo dei capi rovinati';
+    else v_err := v_err + v_err_capi * v_prod / v_pezzi_costo; end if;
+    if v_pezzi > 0 then v_err := v_err + v_err_capi * v_sec / v_pezzi / 3600.0 * v_ora; end if;
+  end if;
+
+  -- Nessun capo sul modulo: il costo della merce non si può sapere
+  if v_pezzi = 0 then v_manca := v_manca || text 'Prodotti: nessun capo sul modulo'; end if;
+
+  v_costo := v_prod + v_sec / 3600.0 * v_ora + v_dtf + v_lav + v_imb + v_comm + v_err;
+  return jsonb_build_object(
+    'prodotti', round(v_prod, 2), 'minuti', round(v_sec / 60.0, 1), 'operatore', round(v_sec / 3600.0 * v_ora, 2),
+    'metri_dtf', round(v_metri, 2), 'dtf', round(v_dtf, 2), 'lavorazioni', round(v_lav, 2),
+    'imballaggio', round(v_imb, 2), 'spedizione', 0, 'spedito', v_spedito,
+    'errori', round(v_err, 2), 'errori_dtf_m', v_err_m, 'errori_capi', v_err_capi,
+    'commissioni', round(v_comm, 2),
+    'commissione_di', case when v_rapp.nome is not null then v_rapp.nome || ' ' || replace(trim_scale(v_rapp.percentuale)::text, '.', ',') || '%' end,
+    'pezzi', v_pezzi, 'costo', round(v_costo, 2),
+    'ricavo_lordo', round(v_netto * (1 + v_iva / 100), 2), 'iva', round(v_netto * v_iva / 100, 2), 'ricavo', round(v_netto, 2),
+    'margine', round(v_netto - v_costo, 2),
+    'margine_pct', case when v_netto > 0 then round((v_netto - v_costo) / v_netto * 100, 1) end,
+    'mancano', to_jsonb(array(select distinct x from unnest(v_manca) x order by 1)));
 end;
 $$;
 revoke execute on function _tc_margine_ordine(text) from public, anon, authenticated;
@@ -472,7 +531,7 @@ begin
          group by 1 order by 2 desc limit 200) x), '[]'::jsonb),
     'fasce', coalesce((select jsonb_agg(to_jsonb(f) order by f.fino_a_pezzi) from costi_spedizione f), '[]'::jsonb),
     'rappresentanti', coalesce((
-      select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale,
+      select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale, 'tag', r.tag,
                'clienti', (select count(*) from clients c where c.rappresentante_id = r.id)) order by r.nome)
         from rappresentanti r), '[]'::jsonb),
     'prodotti_senza_costo', coalesce((

@@ -2258,7 +2258,7 @@ async function cvTogliFascia(id) {
 
 // Rappresentanti: % sul netto degli ordini dei loro clienti (il rappresentante si sceglie nella scheda del cliente)
 const cvSalvaRapp = (id, campo, v) => {
-  const val = campo === 'percentuale' ? Math.min(100, cvNum(v) ?? 0) : String(v).trim();
+  const val = campo === 'percentuale' ? Math.min(100, cvNum(v) ?? 0) : campo === 'tag' ? (v || null) : String(v).trim();
   if (campo === 'nome' && !val) { showToast('Il nome non può essere vuoto', 'error'); return loadCostiVivi(); }
   return cvSalva(async () => cvFail(await supabaseClient.from('rappresentanti').update({ [campo]: val }).eq('id', id)), 'Rappresentante salvato');
 };
@@ -2409,7 +2409,7 @@ function renderMargini() {
         ${m.mancano.length > 15 ? `<p class="ctrl-cell-sub">E altre ${m.mancano.length - 15} voci, in ordini singoli.</p>` : ''}` : ''}
       ${ordini.length ? `<h3 class="tempi-h3">Ordini del gestionale <span class="ctrl-cell-sub">· per i siti conta il totale del negozio</span></h3>
       <div class="cv-scroll"><table class="data-table tempi-table marg-table">
-        <thead><tr><th>Ordine</th><th>Ricavo</th><th>Prodotti</th><th>Operatore</th><th>DTF</th><th>Lavorazioni</th><th>Imballo e sped.</th><th>Commissioni</th><th>Costi</th><th>Margine</th></tr></thead>
+        <thead><tr><th>Ordine</th><th>Ricavo</th><th>Merce</th><th>Manodopera</th><th>DTF</th><th>Lav. esterne</th><th>Imballaggio</th><th>Spedizione</th><th>Provvigione</th><th>Errori</th><th>Costi</th><th>Guadagno</th></tr></thead>
         <tbody>${ordini.map(o => `
           <tr><td>${o.origine === 'Gestionale' ? `<button type="button" class="marg-link" onclick="margApri('${escapeHtml(o.id)}')"><strong>${escapeHtml(o.nome)}</strong></button>` : `<strong>${escapeHtml(o.nome)}</strong>`}
               <div class="ctrl-cell-sub">${escapeHtml(o.origine)} · ${ctrlFmtGiorno(o.giorno).toLowerCase()} · ${o.pezzi} pz</div>
@@ -2419,16 +2419,18 @@ function renderMargini() {
             <td>${cella(o.operatore, o.minuti ? ctrlFmtMin(Math.round(o.minuti)) : '')}</td>
             <td>${cella(o.dtf, o.metri_dtf ? `${String(o.metri_dtf).replace('.', ',')} m` : '')}</td>
             <td>${cella(o.lavorazioni)}</td>
-            <td>${cella(o.imballaggio + o.spedizione, o.spedito ? '' : 'ritiro')}</td>
+            <td>${cella(o.imballaggio)}</td>
+            <td>${cella(o.spedizione)}</td>
             <td>${cella(o.commissioni, o.commissione_di ? escapeHtml(o.commissione_di) : '')}</td>
+            <td>${cella(o.errori)}</td>
             <td>${consEuro(o.costo)}</td>
-            <td><strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)}</div></td></tr>`).join('')}</tbody>
+            <td>${o.mancano.length ? '<span class="td-tag" style="--c:#dc2626;">Incompleto</span>' : `<strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)}</div>`}</td></tr>`).join('')}</tbody>
       </table></div>` : ''}`;
   }
   return `
     <section class="glass-card page-card ctrl-group cv-card">
       <div class="page-card-head"><h2>Margine degli ordini</h2>
-        <span class="ctrl-group-hint">Ricavo senza IVA − prodotti, operatore, DTF, lavorazioni esterne, imballo e spedizione, commissioni</span></div>
+        <span class="ctrl-group-hint">Ricavo senza IVA − merce, manodopera, DTF, lavorazioni esterne, imballaggio, spedizione, provvigione, errori</span></div>
       <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('mese', 'Questo mese', per === 'mese', "setMargPeriodo('mese')")}${chip('scorso', 'Mese scorso', per === 'scorso', "setMargPeriodo('scorso')")}${chip('7', '7 giorni', per === '7', "setMargPeriodo('7')")}</div>
       ${corpo}
     </section>`;
@@ -2506,7 +2508,15 @@ function renderCostiVivi() {
         }).join('')}</tbody>
       </table></div>`)}
 
-    ${sez('Imballaggio e spedizione', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
+    ${sez('Imballaggio ordini Salvatore', 0, 'Solo gli ordini con la spunta «Imbustato» sul modulo: busta + tempo di lavoro, per ogni capo', `
+      <div class="cv-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Busta €</th><th>Secondi a capo</th><th>Costo a capo</th></tr></thead>
+        <tbody><tr><td>${input(val['imb:busta'], "cvSalvaVoce('imb:busta', this.value)", 'Prezzo di una busta')}</td>
+          <td>${input(val['imb:secondi'], "cvSalvaVoce('imb:secondi', this.value)", 'Secondi per imbustare un capo')}</td>
+          <td>${consEuro((Number(val['imb:busta']) || 0) + (Number(val['imb:secondi']) || 0) / 3600 * ora)}</td></tr></tbody>
+      </table></div>`)}
+
+    ${sez('Imballaggio e spedizione dei siti', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
       ${fasce.length ? `<div class="cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Fino a pezzi</th><th>Imballaggio €</th><th>Spedizione €</th><th aria-label="Azioni"></th></tr></thead>
         <tbody>${fasce.map(f => `<tr>
@@ -2529,12 +2539,14 @@ function renderCostiVivi() {
       </table></div>
       <p class="ctrl-cell-sub">Bonifico, contrassegno e pagamenti manuali non hanno commissioni.</p>`)}
 
-    ${sez('Rappresentanti', 0, '% sul ricavo senza IVA degli ordini dei loro clienti · il rappresentante si sceglie nella scheda del cliente', `
+    ${sez('Rappresentanti', 0, '% sul totale senza IVA: di tutti gli ordini di una tipologia, o dei clienti collegati nella loro scheda', `
       ${d.rappresentanti.length ? `<div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Nome</th><th>%</th><th>Clienti</th><th aria-label="Azioni"></th></tr></thead>
+        <thead><tr><th>Nome</th><th>%</th><th>Tipologia ordini</th><th>Clienti</th><th aria-label="Azioni"></th></tr></thead>
         <tbody>${d.rappresentanti.map(r => `<tr>
           <td><input class="form-input" value="${escapeHtml(r.nome)}" maxlength="80" aria-label="Nome" onchange="cvSalvaRapp('${r.id}', 'nome', this.value)"></td>
           <td>${input(r.percentuale, `cvSalvaRapp('${r.id}', 'percentuale', this.value)`, `Percentuale ${r.nome}`)}</td>
+          <td><select class="form-select" aria-label="Tipologia degli ordini di ${escapeHtml(r.nome)}" onchange="cvSalvaRapp('${r.id}', 'tag', this.value)">
+            <option value="">Nessuna</option>${TCFactory.getTags().map(t => `<option ${t.name === r.tag ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}</select></td>
           <td>${r.clienti}</td>
           <td class="ctrl-cell-actions"><button class="btn-icon" onclick="cvTogliRapp('${r.id}', '${escapeHtml(r.nome).replace(/'/g, '&#39;')}')" aria-label="Togli ${escapeHtml(r.nome)}">${Icons.trash()}</button></td></tr>`).join('')}</tbody>
       </table></div>` : '<div class="empty-list">Nessun rappresentante.</div>'}
