@@ -244,14 +244,14 @@ revoke execute on function tc_report(date, date) from public, anon;
 grant  execute on function tc_report(date, date) to authenticated;
 
 -- ─────────────────────────────────────────────
--- 6. Cron: briefing dopo il piano del giorno, controllo ogni 15 minuti
+-- 6. Cron: briefing e controllo dei collegamenti spenti
 -- ─────────────────────────────────────────────
 
 do $$
 begin
   if exists (select 1 from cron.job where jobname = 'briefing')              then perform cron.unschedule('briefing');              end if;
   if exists (select 1 from cron.job where jobname = 'controllo-collegamenti') then perform cron.unschedule('controllo-collegamenti'); end if;
-  perform cron.schedule('briefing', '40 6 * * 1-6', 'select _tc_briefing()');
+  -- briefing spento il 2026-12-30: i task non esistono più (sql/briefing-spento.sql)
 
 end $$;
 
