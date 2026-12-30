@@ -151,6 +151,13 @@ returns text stable language sql security definer set search_path = public as $$
               when (_tc_categoria_tempo(r->>'titolo')).id is not null then 'nome' end;
 $$;
 
+-- Patch da personalizzare (taglio e stampa): tipologia a parte. Tutte le altre patch dei siti sono già pronte, nessuna lavorazione
+insert into product_categories (nome) select 'PATCH PERSONALIZZATE'
+ where not exists (select 1 from product_categories where nome = 'PATCH PERSONALIZZATE');
+insert into tipologie_sinonimi (nome, categoria_id)
+select v.nome, c.id from (values ('PATCH PICCOLA'), ('PATCH MEDIA'), ('PATCH GRANDE')) v(nome), product_categories c
+ where c.nome = 'PATCH PERSONALIZZATE' on conflict (nome) do nothing;
+
 -- Le stime dei lotti e la prova dei tempi usano la tipologia della riga (non solo il titolo)
 do $$
 declare f record;
@@ -385,7 +392,7 @@ revoke execute on function _tc_margine_ordine(text) from public, anon, authentic
 
 -- ─────────────────────────────────────────────
 -- 4b. Stampa DTF dei prodotti dei siti (2026-12-30)
---     file = grafica 28×28 cm (metri nella voce dtf:sito_m) · marchio = solo il marchio (euro nella voce dtf:piccola, come il nome)
+--     file = grafica 28×28 cm (euro nella voce dtf:grafica) · marchio = solo il marchio (euro nella voce dtf:piccola, come il nome)
 --     I valori sono SOLO nel database (Costi vivi → DTF)
 -- ─────────────────────────────────────────────
 
@@ -462,11 +469,10 @@ begin
     end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
   end loop;
-  -- Stampa DTF: grafiche a metri di rotolo, nomi e marchi a prezzo fisso
+  -- Stampa DTF: grafiche, nomi e marchi a prezzo fisso l'uno
   if v_file > 0 then
-    if _tc_cv('dtf:sito_m') is null then v_manca := v_manca || text 'DTF dei siti: metri di una grafica';
-    elsif coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro';
-    else v_metri := v_file * _tc_cv('dtf:sito_m'); v_dtf := v_metri * v_dtf_m; end if;
+    if _tc_cv('dtf:grafica') is null then v_manca := v_manca || text 'DTF dei siti: costo di una grafica';
+    else v_dtf := v_file * _tc_cv('dtf:grafica'); end if;
   end if;
   if v_piccole > 0 then
     if _tc_cv('dtf:piccola') is null then v_manca := v_manca || text 'DTF dei siti: costo di nome e marchio';

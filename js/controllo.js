@@ -1174,13 +1174,11 @@ function renderCostiVivi() {
       </table></div>
       <h3 class="tempi-h3">Stampe degli ordini dei siti</h3>
       <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Stampa</th><th>Valore</th><th>Costo l'una</th></tr></thead>
-        <tbody><tr><td><strong>Grafica 28×28 cm</strong><div class="ctrl-cell-sub">metri di rotolo: due affiancate</div></td>
-            <td>${input(val['dtf:sito_m'], "cvSalvaVoce('dtf:sito_m', this.value)", 'Metri di rotolo di una grafica')} m</td>
-            <td>${val['dtf:sito_m'] != null && Number(d.dtf_costo_m) > 0 ? consEuro(val['dtf:sito_m'] * d.dtf_costo_m) : cvDaImpostare}</td></tr>
+        <thead><tr><th>Stampa</th><th>€ l'una</th></tr></thead>
+        <tbody><tr><td><strong>Grafica 28×28 cm</strong></td>
+            <td>${input(val['dtf:grafica'], "cvSalvaVoce('dtf:grafica', this.value)", 'Costo di una grafica')}</td></tr>
           <tr><td><strong>Nome o solo marchio</strong></td>
-            <td>${input(val['dtf:piccola'], "cvSalvaVoce('dtf:piccola', this.value)", 'Costo di un nome o di un marchio')} €</td>
-            <td>${val['dtf:piccola'] != null ? consEuro(val['dtf:piccola']) : cvDaImpostare}</td></tr></tbody>
+            <td>${input(val['dtf:piccola'], "cvSalvaVoce('dtf:piccola', this.value)", 'Costo di un nome o di un marchio')}</td></tr></tbody>
       </table></div>`)}
 
     ${sez('Imballaggio ordini Salvatore', 0, 'Solo gli ordini con la spunta «Imbustato» sul modulo: busta + tempo di lavoro, per ogni capo', `
