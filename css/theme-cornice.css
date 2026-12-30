@@ -1434,7 +1434,7 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-card .of-lav-tipi:not(:empty) { margin-top: 0; }
 .of-card .form-textarea { min-height: 70px; }
 /* Documenti: tre riquadri (Modulo d'ordine · Bozze · Allegati), tinti col colore della card */
-.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
+.of-docs { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
 .of-drop-riga { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .of-doc-box {
   display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md);
@@ -1443,13 +1443,16 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-doc-title { margin: 0; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in srgb, var(--tono) 75%, var(--text-primary)); }
 .of-drop { display: flex; flex-direction: column; gap: 6px; }
 .of-drop-btn {
-  display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 12px 10px;
+  display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; text-align: left; line-height: 1.25;
   border: none; border-radius: var(--radius-sm); background: var(--surface, #fff);
   box-shadow: 0 1px 2px rgba(20, 24, 36, 0.08), 0 6px 16px -10px rgba(20, 24, 36, 0.35);
   color: var(--text-primary); font: inherit; cursor: pointer; transition: box-shadow var(--transition), transform var(--transition);
 }
 .of-drop-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(20, 24, 36, 0.1), 0 12px 24px -12px color-mix(in srgb, var(--tono) 70%, transparent); }
 .of-drop-btn:focus-visible { outline: 2px solid var(--tono); outline-offset: 2px; }
+/* Freccia a sinistra, a fianco delle due righe di testo */
+.of-drop-testo { display: flex; flex-direction: column; min-width: 0; }
+.of-drop-testo > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .of-drop-btn strong { font-size: 0.82rem; }
 .of-drop-btn small { font-size: 0.72rem; color: var(--text-muted); }
 .of-drop-list { display: flex; flex-direction: column; gap: 4px; }

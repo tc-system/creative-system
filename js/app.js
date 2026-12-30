@@ -2166,7 +2166,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
     <div class="of-drop">
       <input type="file" id="${id}-input" multiple accept="${accept}" style="display:none;" onchange="${onchange}">
       <button type="button" class="of-drop-btn" onclick="document.getElementById('${id}-input').click()">
-        ${Icons.upload ? Icons.upload(16) : '↑'}<strong>${titolo}</strong><small>${hint}</small>
+        ${Icons.upload ? Icons.upload(16) : '↑'}<span class="of-drop-testo"><strong>${titolo}</strong><small>${hint}</small></span>
       </button>
       <div id="${id}-list" class="of-drop-list"></div>
     </div>`;
@@ -2265,12 +2265,12 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
             <div class="of-docs">
               <div class="of-doc-box">
                 <h4 class="of-doc-title">Modulo d'ordine</h4>
-                ${ofDrop('of-modulo', "Modulo d'ordine", 'image/*,application/pdf,.pdf', "handleFormFiles(event,'modulo')", 'Foglio scritto a mano')}
+                ${ofDrop('of-modulo', "Modulo d'ordine", 'image/*,application/pdf,.pdf', "handleFormFiles(event,'modulo')", 'Scritto a mano')}
                 <div id="of-modulo-trascrivi"></div>
               </div>
               <div class="of-doc-box">
                 <h4 class="of-doc-title">Bozze</h4>
-                ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'Trascina o seleziona file')}
+                ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'File e foto')}
               </div>
               <div class="of-doc-box">
                 <h4 class="of-doc-title">Allegati</h4>
