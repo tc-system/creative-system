@@ -157,13 +157,13 @@ const Pulsanti = {
   // Le colonne delle etichette partono larghe quanto il loro contenuto; adattaColonne le allinea poi tra le righe
   gridStyle(view) {
     const mc = (n) => Array(n).fill('max-content');
-    this._evas = view === 'archived' ? 210 : 80;   // il campo del tracking c'è solo negli archiviati
+    this._evas = view === 'archived' ? 210 : 68;   // il campo del tracking c'è solo negli archiviati
     return `grid-template-columns: ${this._cols(mc(this.gruppiCentro(view).length), 'max-content', mc(this.gruppiFondo(view).length))};`;
   },
   // Larghezze fisse: Tipo (sigla), Creato, Scade (data corta)
-  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '80px', '80px', ordine, ...gruppi, `${this._evas || 210}px`, '170px', ...fondo, '62px'].join(' '); },
+  _cols(gruppi, ordine = '62px', fondo = [], nome = '150px') { return [nome, '56px', '72px', '72px', ordine, ...gruppi, `${this._evas || 210}px`, '170px', ...fondo, '62px'].join(' '); },
   // Minimi compatti delle colonne elastiche sul computer: pulsanti, file e pagamento vanno a capo
-  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(100, w)), evasione: (this._evas || 210) > 100 ? 196 : 80, pagamento: Math.max(156, this._pag || 0) }; },
+  _minimi(gruppi, ordine) { return { ordine: Math.min(126, ordine), gruppi: gruppi.map(w => Math.min(100, w)), evasione: (this._evas || 210) > 100 ? 196 : 68, pagamento: Math.max(156, this._pag || 0) }; },
   // Colonne elastiche: crescono in proporzione alla larghezza naturale e si stringono fino ai minimi,
   // così sul computer la riga sta sempre nello schermo (niente scorrimento di lato). Il nome ha la
   // precedenza: resta intero su una riga e si accorcia coi puntini solo se lo schermo è troppo stretto.
@@ -171,10 +171,10 @@ const Pulsanti = {
   _colsFluide(gruppi, ordine, fondo = [], nome = 150, nomeMin = 120) {
     const fr = (min, f) => `minmax(${min}px, ${f}fr)`;
     if (this._telefono()) {
-      return [fr(nome, 2.4), '56px', '80px', '80px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(this._evas || 210, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
+      return [fr(nome, 2.4), '56px', '72px', '72px', fr(ordine, 0.6), ...gruppi.map(w => fr(w, 1.2)), fr(this._evas || 210, 0.8), fr(150, 0.8), ...fondo.map(w => `${w}px`), '62px'].join(' ');
     }
     const m = this._minimi(gruppi, ordine);
-    return [fr(nomeMin, nome), '56px', '80px', '80px', fr(m.ordine, ordine), ...gruppi.map((w, i) => fr(m.gruppi[i], w)),
+    return [fr(nomeMin, nome), '56px', '72px', '72px', fr(m.ordine, ordine), ...gruppi.map((w, i) => fr(m.gruppi[i], w)),
       fr(m.evasione, this._evas || 210), fr(m.pagamento, Math.max(175, m.pagamento)), ...fondo.map(w => `${w}px`), '62px'].join(' ');
   },
   _telefono() { return !!window.matchMedia?.('(max-width: 768px)').matches; },
@@ -183,7 +183,7 @@ const Pulsanti = {
   adattaColonne(root) {
     if (!root || !root.getClientRects().length) return;
     window.Disp?.filtriOrdini?.();
-    this._evas = root.querySelector('.evas-trk, .evas-trk-box') ? 210 : 80;   // tracking solo negli ordini archiviati
+    this._evas = root.querySelector('.evas-trk, .evas-trk-box') ? 210 : 68;   // tracking solo negli ordini archiviati
     const grids = [...root.querySelectorAll('.order-row-grid')];
     const centro = (g) => g.querySelectorAll(':scope > .orc-gruppo:not(.orc-gruppo-fondo)');
     const fondo  = (g) => g.querySelectorAll(':scope > .orc-gruppo-fondo');
@@ -217,7 +217,7 @@ const Pulsanti = {
     if (riga && !this._telefono()) {
       const cs = getComputedStyle(riga), m = this._minimi(widths, ordine);
       const colonne = 9 + widths.length + widthsFondo.length;
-      const altri = 56 + 80 + 80 + 62 + m.ordine + m.evasione + m.pagamento + m.gruppi.reduce((a, b) => a + b, 0)
+      const altri = 56 + 72 + 72 + 62 + m.ordine + m.evasione + m.pagamento + m.gruppi.reduce((a, b) => a + b, 0)
         + widthsFondo.reduce((a, b) => a + b, 0) + (parseFloat(cs.columnGap) || 0) * (colonne - 1);
       const largo = riga.parentElement.clientWidth - (parseFloat(getComputedStyle(riga.parentElement).paddingLeft) || 0) - (parseFloat(getComputedStyle(riga.parentElement).paddingRight) || 0);
       nomeMin = Math.max(120, Math.min(nome, Math.floor(largo - altri)));
@@ -463,6 +463,8 @@ function pulsantiPills(o, colonna, filtro = () => true) {
   return Pulsanti.visibili(o, colonna).filter(filtro).map(p => {
     const st = Pulsanti.stato(o, p);
     const locked = !st.done && !Pulsanti.cliccabile(o, p);
+    // Prima della C: ordinato ai fornitori (js/ordina-fornitori.js)
+    const ord = Pulsanti.stageId(p) === 'merceCompleta' && typeof ordinatoPill === 'function' ? ordinatoPill(o) : '';
     // DTF da fare senza nessun file: rosso, il clic apre Carica DTF (js/dtf-carica.js)
     if (p.collegamento === 'dtf' && !st.done && !st.mezzo && typeof DtfCarica !== 'undefined' && DtfCarica.serve(o)) {
       return `<div class="stage-cell">
@@ -470,7 +472,7 @@ function pulsantiPills(o, colonna, filtro = () => true) {
         title="${escapeHtml(Pulsanti.nome(p))} — manca il file DTF: clic per caricarlo">${escapeHtml(Pulsanti.etichetta(o, p))}</button>
     </div>`;
     }
-    return `<div class="stage-cell">
+    return `${ord}<div class="stage-cell">
       <button class="stage-pill ${st.done ? 'done' : ''} ${st.mezzo ? 'mezzo' : ''} ${locked ? 'locked' : ''}"
         onclick="event.stopPropagation();${locked ? '' : `pulsanteToggle('${o.id}','${escapeHtml(p.id)}',${!st.done})`}" ${locked ? 'aria-disabled="true"' : ''}
         title="${escapeHtml(locked ? Pulsanti.motivo(p) : Pulsanti.nome(p) + (st.done ? ' — fatto' : st.parziale ? ` — ${st.arrivo}: clic per segnarla completa` : st.mezzo ? ` — ${p.intermedio || 'in corso'}: clic per segnarlo fatto` : ''))}">${escapeHtml(Pulsanti.etichetta(o, p))}</button>
