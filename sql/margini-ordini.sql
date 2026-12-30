@@ -227,7 +227,7 @@ begin
     if not found then select * into f from costi_spedizione order by fino_a_pezzi desc limit 1; end if;
     if f.id is null then v_manca := v_manca || text 'Imballaggio e spedizione: fasce';
     else
-      if f.imballaggio is null then v_manca := v_manca || ('Imballaggio: fino a ' || f.fino_a_pezzi || ' pezzi'); else v_imb := f.imballaggio; end if;
+      if f.imballaggio is null then v_manca := v_manca || case when f.fino_a_pezzi >= 100000 then 'Imballaggio dei siti: costo' else 'Imballaggio: fino a ' || f.fino_a_pezzi || ' pezzi' end; else v_imb := f.imballaggio; end if;
       if p_spedito then
         if f.spedizione is null then v_manca := v_manca || ('Spedizione: fino a ' || f.fino_a_pezzi || ' pezzi'); else v_sped := f.spedizione; end if;
       end if;
@@ -398,6 +398,8 @@ declare
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0; v_dtf numeric := 0;
   v_lordo numeric; v_comm numeric := 0; v_pag text; v_metodo text; v_pct numeric; v_fisso numeric;
   v_costo numeric; v_senza boolean := false;
+  -- Calzino bianco dell'anagrafica: vale per tutti i calzini dei siti senza un costo proprio
+  v_calzino numeric := (select nullif(costo, 0) from products where upper(trim(codice)) = 'CALZINO' limit 1);
 begin
   select * into s from shopify_orders where id = p_id;
   if not found then return null; end if;
@@ -407,9 +409,13 @@ begin
       from jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) x
       left join lateral _tc_categoria_riga(x) m on true
   loop
+    -- Supplementi di stampa (nome, bandiera, logo…): fanno ricavo ma non sono capi
+    continue when r.titolo ~* '^\s*(stampa|personalizzazione|cosa vuoi stampare)';
     v_pezzi := v_pezzi + r.q;
     -- Costo del prodotto: a pezzo per gruppo (Brand → Analytics → Margine; da Shopify se c'è il «Costo per articolo»)
-    v_costo := (select c.costo from shopify_costi_gruppi c where c.store_id = s.store_id and c.gruppo = r.gruppo);
+    -- Costo zero = mai scritto. I polsini stanno nella tipologia CALZINI ma non sono calzini
+    v_costo := (select nullif(c.costo, 0) from shopify_costi_gruppi c where c.store_id = s.store_id and c.gruppo = r.gruppo);
+    if v_costo is null and upper(r.nome) = 'CALZINI' and r.titolo !~* '^\s*polsin' then v_costo := v_calzino; end if;
     if v_costo is null then v_senza := true; else v_prod := v_prod + r.q * v_costo; end if;
     if r.id is null then
       -- «Non si lavora» (scelto a mano, senza tipologia): nessun tempo e nessun avviso
@@ -417,6 +423,8 @@ begin
       continue;
     end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
+    -- I metri di DTF degli ordini dei siti non sono collegati: la stampa dei capi non è nel costo
+    if upper(r.nome) in ('T-SHIRT', 'FELPE', 'PANTALONI', 'GIACCHE', 'BAVAGLINI', 'PATCH') then v_manca := v_manca || text 'Shopify: stampa DTF dei capi'; end if;
   end loop;
   -- Costo dei prodotti (stampa compresa) per gruppo: quelli senza costo restano a zero e si segnalano
   if v_senza then v_manca := v_manca || text 'Shopify: prodotti senza costo'; end if;
@@ -442,7 +450,7 @@ begin
       'metri_dtf', round(v_metri, 2), 'dtf', round(v_dtf, 2), 'lavorazioni', 0,
       'commissioni', round(v_comm, 2), 'commissione_di', case v_metodo when 'paypal' then 'PayPal' when 'shopify' then 'Shopify Payments' end,
       'pagamento', s.pagamento),
-    v_pezzi, not s.ritiro, v_lordo / (1 + v_iva / 100), v_lordo, v_manca);
+    greatest(v_pezzi, 1), not s.ritiro, v_lordo / (1 + v_iva / 100), v_lordo, v_manca);
 end;
 $$;
 revoke execute on function _tc_margine_shopify(uuid) from public, anon, authenticated;
@@ -498,7 +506,7 @@ begin
       'origini', coalesce((select jsonb_agg(jsonb_build_object('origine', coalesce(origine, 'Totale'), 'ordini', ordini, 'incompleti', incompleti,
                    'ricavo', round(ricavo, 2), 'costo', round(costo, 2), 'margine', round(ricavo - costo, 2),
                    'margine_pct', case when ricavo > 0 then round((ricavo - costo) / ricavo * 100, 1) end)
-                 order by origine is null, ricavo desc) from somme), '[]'::jsonb),
+                 order by origine is null, origine <> 'Gestionale', ricavo desc) from somme), '[]'::jsonb),
       'mancano', coalesce((select jsonb_agg(jsonb_build_object('voce', voce, 'ordini', n) order by n desc)
                  from (select x voce, count(*) n from tutti, jsonb_array_elements_text(m->'mancano') x group by 1) q), '[]'::jsonb),
       'ordini', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome, 'origine', origine, 'giorno', giorno) || m order by giorno desc, nome)
