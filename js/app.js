@@ -2003,7 +2003,7 @@ function odSalvaCostoEsterna(id, testo) {
   });
 }
 
-// Margine dell'ordine (solo Riccardo, anche nel database: tc_vede_redditivita): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
+// Margine dell'ordine (solo Riccardo e T&C Factory, anche nel database: tc_vede_redditivita): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
 const OdMargine = {};   // id → { chiave, dati, errore }
 function odMargineHtml(order) {
   const chiave = `${order.id}|${order.updated_at || ''}|${order.importo || ''}`;
