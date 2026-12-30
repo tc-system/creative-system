@@ -5348,7 +5348,7 @@ async function openCalEventDialog(eventId, dateStr) {
           </div>
         </div>
 
-        <p id="cal-closed-hint" class="settings-section-hint" style="display:${isChiusura?'block':'none'};margin:0;">In questi giorni si fermano task e automazioni: si riprende tutto al rientro.</p>
+        <p id="cal-closed-hint" class="settings-section-hint" style="display:${isChiusura?'block':'none'};margin:0;">In questi giorni si fermano le automazioni: si riprende tutto al rientro.</p>
 
         <div id="cal-users-group" class="form-group" style="display:${isChiusura?'none':'block'}">
           <label class="form-label">${isFerie ? 'Chi è in ferie' : 'Coinvolti'}</label>

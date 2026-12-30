@@ -287,7 +287,7 @@ async function comApriTask(id) {
   let t = Ctrl.get(id);
   if (!t) {
     const { data } = await supabaseClient.from('tasks').select('*').eq('id', id).maybeSingle();
-    if (!data) { Nav.go('comunicazione'); uiAlert('Il task non esiste più o non hai accesso.'); return; }
+    if (!data) { Nav.go('comunicazione'); uiAlert('La richiesta non esiste più o non hai accesso.'); return; }
     t = data;
     if (!Ctrl.get(id)) Ctrl.tasks.push(t);
   }
