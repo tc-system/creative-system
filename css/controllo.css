@@ -1508,3 +1508,18 @@ html.dark .com-canale b { color: #f87171; }
 .np-check input { width: 22px; height: 22px; margin: 0; accent-color: #16a34a; cursor: pointer; }
 .np-riga.is-invio { opacity: .5; }
 .np-totale { margin-left: auto; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+/* Costi vivi → Prodotti dei siti */
+.cv-siti { list-style: none; margin: 0 16px 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 8px 12px; }
+.cv-siti li { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; border-radius: 12px; background: color-mix(in srgb, #64748B 6%, var(--surface, #fff)); }
+.cv-siti li.is-manca { background: color-mix(in srgb, #DC2626 7%, var(--surface, #fff)); }
+.cv-siti .cv-tip-voce small { font-size: 0.74rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.cv-siti .cv-tip-voce small.cv-sito-prod { color: inherit; font-weight: 600; }
+.cv-siti .ctrl-btn, .cv-siti .btn-icon { flex: none; }
+.cv-siti .cv-tip-sec .tempi-num { background: var(--surface, #fff); }
+.cv-siti .cv-sito-stampa { flex: none; width: auto; min-width: 0; font-size: 0.78rem; }
+.cv-sito-costo { flex: none; font-weight: 700; font-size: 0.86rem; white-space: nowrap; }
+.cv-siti-fatti { margin-bottom: 16px; }
+.cv-siti-fatti > summary { margin: 0 16px; padding: 8px 0; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
+.cv-siti-fatti .tempi-h3 { margin-left: 16px; margin-right: 16px; }
+@media (max-width: 560px) { .cv-siti li { flex-wrap: wrap; } .cv-siti .cv-tip-voce { flex-basis: 100%; } }

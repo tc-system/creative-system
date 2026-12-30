@@ -803,6 +803,95 @@ function cvAssegnaSito(i, v) {
     cat ? `${x.titolo} → ${cvTipNome(cat)}` : `${x.titolo}: non si lavora`);
 }
 
+// ── Prodotti dei siti: quale prodotto dell'anagrafica sono, o il costo scritto a mano ──
+const CtrlAbb = { riga: null, prodotti: null, cerca: '', errore: null };
+const cvSitiManca = (x) => x.costo == null;
+function cvSitoCosto(i, v) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  const n = cvNum(v);
+  if (!n) { showToast('Scrivi un costo maggiore di zero', 'error'); return loadCostiVivi(); }
+  // Collegato a un prodotto ancora senza costo: il costo si scrive sul prodotto
+  if (x.prodotto_id) return cvSalvaProdotto(x.prodotto_id, v);
+  return cvSalva(() => Ctrl._rpc('tc_costo_gruppo', { p_store: x.store, p_gruppo: x.gruppo, p_costo: n }));
+}
+function cvSitoStampa(i, v) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  cvSalva(async () => cvFail(await supabaseClient.from('shopify_stampe_gruppi').upsert({ store_id: x.store, gruppo: x.gruppo, stampa: v, updated_at: new Date().toISOString(), updated_by: Ctrl._me() })), 'Stampa salvata');
+}
+async function cvSitoScollega(i) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  if (!(await uiConfirm(`Togliere il costo di «${x.gruppo}»? Torna fra i prodotti da abbinare.`, { ok: 'Togli', danger: true }))) return;
+  cvSalva(() => Ctrl._rpc('tc_prodotto_gruppo', { p_store: x.store, p_gruppo: x.gruppo, p_prodotto: null }), 'Costo tolto');
+}
+async function cvAbbina(i) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  let modal = document.getElementById('cv-abb-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'cv-abb-modal'; modal.className = 'modal-overlay';
+    modal.onclick = (e) => { if (e.target === modal) closeModal('cv-abb-modal'); };
+    document.body.appendChild(modal);
+  }
+  Object.assign(CtrlAbb, { riga: x, prodotti: null, cerca: '', errore: null });
+  modal.innerHTML = `
+    <div class="modal" style="max-width:680px;" role="dialog" aria-modal="true" aria-labelledby="cv-abb-titolo">
+      <div class="modal-header">
+        <h2 id="cv-abb-titolo">${escapeHtml(x.gruppo)} <small class="cv-tip-sub">${escapeHtml(x.negozio)}</small></h2>
+        <button class="btn-icon" onclick="closeModal('cv-abb-modal')" aria-label="Chiudi">${Icons.x()}</button>
+      </div>
+      <div class="modal-body cv-tip-corpo">
+        <input id="cv-abb-cerca" class="form-input" type="search" autocomplete="off" placeholder="Cerca per nome o codice" aria-label="Cerca il prodotto dell'anagrafica"
+          oninput="CtrlAbb.cerca = this.value; cvAbbRisultati()">
+        <ul class="cv-tip-lista" id="cv-abb-risultati"></ul>
+      </div>
+    </div>`;
+  cvAbbRisultati();
+  modal.classList.add('active');
+  document.getElementById('cv-abb-cerca').focus();
+  const { data, error } = await supabaseClient.from('products').select('id, codice, descrizione, costo, attivo').order('descrizione');
+  if (CtrlAbb.riga !== x) return;
+  CtrlAbb.prodotti = (data || []).filter(p => p.attivo !== false); CtrlAbb.errore = error;
+  cvAbbRisultati();
+}
+function cvAbbRisultati() {
+  const el = document.getElementById('cv-abb-risultati'); if (!el) return;
+  const vuoto = (t) => `<li class="cv-tip-vuoto">${escapeHtml(t)}</li>`;
+  if (CtrlAbb.errore) { el.innerHTML = vuoto(CtrlAbb.errore.message); return; }
+  if (!CtrlAbb.prodotti) { el.innerHTML = vuoto('Caricamento…'); return; }
+  const parole = CtrlAbb.cerca.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const trovati = CtrlAbb.prodotti.filter(p => { const t = `${p.descrizione || ''} ${p.codice || ''}`.toLowerCase(); return parole.every(w => t.includes(w)); });
+  el.innerHTML = trovati.length ? trovati.slice(0, 60).map(p => `
+    <li><div class="cv-tip-voce"><strong>${escapeHtml(p.descrizione || p.codice || '—')}</strong>
+        <small>${escapeHtml(p.codice || '')} · ${Number(p.costo) > 0 ? consEuro(p.costo) : 'senza costo'}</small></div>
+      <button type="button" class="ctrl-btn is-primary" onclick="cvAbbScegli('${p.id}')">Scegli</button></li>`).join('')
+    + (trovati.length > 60 ? vuoto(`Altri ${trovati.length - 60}: scrivi per restringere.`) : '') : vuoto('Nessun prodotto trovato.');
+}
+function cvAbbScegli(id) {
+  const x = CtrlAbb.riga; if (!x) return;
+  closeModal('cv-abb-modal');
+  cvSalva(() => Ctrl._rpc('tc_prodotto_gruppo', { p_store: x.store, p_gruppo: x.gruppo, p_prodotto: id }), 'Prodotto abbinato');
+}
+function cvSitiHtml(lista) {
+  const riga = (x, i) => `
+    <li class="${cvSitiManca(x) ? 'is-manca' : ''}">
+      <div class="cv-tip-voce"><strong>${escapeHtml(x.gruppo)}</strong>
+        <small>${x.pezzi} pz${x.esempio !== x.gruppo ? ` · es. ${escapeHtml(x.esempio)}` : ''}</small>
+        ${x.prodotto_id ? `<small class="cv-sito-prod">= ${escapeHtml(x.prodotto)}${x.codice && x.codice !== x.prodotto ? ` (${escapeHtml(x.codice)})` : ''}${cvSitiManca(x) ? ' · senza costo in anagrafica' : ''}</small>`
+          : cvSitiManca(x) ? '' : `<small class="cv-sito-prod">${x.fonte === 'shopify' ? 'costo da Shopify' : 'costo scritto a mano'}</small>`}</div>
+      <select class="form-select cv-sito-stampa" aria-label="Stampa di ${escapeHtml(x.gruppo)}" onchange="cvSitoStampa(${i}, this.value)">
+        ${[['file', 'Grafica 28×28'], ['marchio', 'Solo marchio'], ['nessuna', 'Niente DTF']].map(([k, l]) => `<option value="${k}" ${x.stampa === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button type="button" class="ctrl-btn ${cvSitiManca(x) && !x.prodotto_id ? 'is-primary' : ''}" onclick="cvAbbina(${i})" aria-label="Scegli il prodotto di ${escapeHtml(x.gruppo)}">${x.prodotto_id ? 'Cambia' : 'Scegli prodotto'}</button>
+      ${x.prodotto_id && !cvSitiManca(x) ? `<span class="cv-sito-costo">${consEuro(x.costo)}</span>`
+        : `<label class="cv-tip-sec"><input class="form-input tempi-num" inputmode="decimal" value="${cvVal(x.costo)}" placeholder="0,00" aria-label="Costo di ${escapeHtml(x.gruppo)}" onchange="cvSitoCosto(${i}, this.value)"><span>€</span></label>`}
+      ${x.fonte === 'manuale' ? `<button type="button" class="btn-icon" onclick="cvSitoScollega(${i})" aria-label="Togli il costo di ${escapeHtml(x.gruppo)}">${Icons.trash()}</button>` : ''}</li>`;
+  const perNegozio = (righe) => [...new Set(righe.map(([x]) => x.negozio))].sort().map(n => `
+    <h3 class="tempi-h3">${escapeHtml(n)}</h3>
+    <ul class="cv-siti">${righe.filter(([x]) => x.negozio === n).map(([x, i]) => riga(x, i)).join('')}</ul>`).join('');
+  const tutte = lista.map((x, i) => [x, i]), manca = tutte.filter(([x]) => cvSitiManca(x)), fatti = tutte.filter(([x]) => !cvSitiManca(x));
+  return `${manca.length ? perNegozio(manca) : '<div class="empty-list">Tutti i prodotti dei siti hanno il loro costo.</div>'}
+    ${fatti.length ? `<details class="cv-siti-fatti" ${CtrlAbb.fatti ? 'open' : ''} ontoggle="CtrlAbb.fatti = this.open"><summary>Già a posto (${fatti.length})</summary>${perNegozio(fatti)}</details>` : ''}`;
+}
+
 // Imballaggio e spedizione per fasce di pezzi
 const cvSalvaFascia = (id, campo, v) => {
   const val = campo === 'fino_a_pezzi' ? Math.round(cvNum(v) || 0) : cvNum(v);
@@ -1028,7 +1117,8 @@ function renderCostiVivi() {
   const comm = [['shopify', 'Shopify Payments', 'Carte e wallet dal checkout di Shopify'], ['paypal', 'PayPal', '']];
   const commSenza = comm.filter(([k]) => val[`comm:${k}_pct`] == null && val[`comm:${k}_eur`] == null).length;
   const fasce = d.fasce, fasceSenza = fasce.length ? fasce.filter(f => f.imballaggio == null || f.spedizione == null).length : 1;
-  const daFare = d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
+  const siti = d.siti_prodotti || [], sitiManca = siti.filter(cvSitiManca).length;
+  const daFare = sitiManca + d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
   return `
     <div class="tempi-totale">
       <div><span>Costi da impostare</span><strong class="${daFare ? 'task-late' : ''}">${daFare}</strong></div>
@@ -1036,6 +1126,8 @@ function renderCostiVivi() {
       <div><span>DTF</span><strong>${Number(d.dtf_costo_m) > 0 ? `${consEuro(d.dtf_costo_m)}/m` : 'Da impostare'}</strong></div>
       <div><span>IVA</span><strong>${String(val.iva ?? 22).replace('.', ',')}%</strong></div>
     </div>
+
+    ${sez('Prodotti dei siti', sitiManca ? `${sitiManca} da abbinare` : 0, 'Venduti negli ultimi 90 giorni: scegli a quale prodotto dell\'anagrafica corrispondono, o scrivi il costo', cvSitiHtml(siti))}
 
     ${sez('Manodopera', 0, 'Costo lordo all\'ora di un dipendente: × il tempo a pezzo delle tipologie', `
       <div class="cv-scroll"><table class="data-table tempi-table">
@@ -1079,6 +1171,16 @@ function renderCostiVivi() {
             <td>${input(set[m], `cvSalvaDtf('${m}', this.value)`, `Metri ${nome}`)}</td>
             <td>${alM ? consEuro(alM) : cvDaImpostare}</td></tr>`;
         }).join('')}</tbody>
+      </table></div>
+      <h3 class="tempi-h3">Stampe degli ordini dei siti</h3>
+      <div class="cv-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Stampa</th><th>Valore</th><th>Costo l'una</th></tr></thead>
+        <tbody><tr><td><strong>Grafica 28×28 cm</strong><div class="ctrl-cell-sub">metri di rotolo: due affiancate</div></td>
+            <td>${input(val['dtf:sito_m'], "cvSalvaVoce('dtf:sito_m', this.value)", 'Metri di rotolo di una grafica')} m</td>
+            <td>${val['dtf:sito_m'] != null && Number(d.dtf_costo_m) > 0 ? consEuro(val['dtf:sito_m'] * d.dtf_costo_m) : cvDaImpostare}</td></tr>
+          <tr><td><strong>Nome o solo marchio</strong></td>
+            <td>${input(val['dtf:piccola'], "cvSalvaVoce('dtf:piccola', this.value)", 'Costo di un nome o di un marchio')} €</td>
+            <td>${val['dtf:piccola'] != null ? consEuro(val['dtf:piccola']) : cvDaImpostare}</td></tr></tbody>
       </table></div>`)}
 
     ${sez('Imballaggio ordini Salvatore', 0, 'Solo gli ordini con la spunta «Imbustato» sul modulo: busta + tempo di lavoro, per ogni capo', `

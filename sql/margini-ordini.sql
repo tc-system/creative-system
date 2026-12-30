@@ -384,6 +384,36 @@ $$;
 revoke execute on function _tc_margine_ordine(text) from public, anon, authenticated;
 
 -- ─────────────────────────────────────────────
+-- 4b. Stampa DTF dei prodotti dei siti (2026-12-30)
+--     file = grafica 28×28 cm (metri nella voce dtf:sito_m) · marchio = solo il marchio (euro nella voce dtf:piccola, come il nome)
+--     I valori sono SOLO nel database (Costi vivi → DTF)
+-- ─────────────────────────────────────────────
+
+create table if not exists shopify_stampe_gruppi (
+  store_id   text not null references shopify_stores(id) on delete cascade,
+  gruppo     text not null check (length(gruppo) between 1 and 200),
+  stampa     text not null check (stampa in ('file', 'marchio', 'nessuna')),
+  updated_at timestamptz not null default now(),
+  updated_by text,
+  primary key (store_id, gruppo)
+);
+alter table shopify_stampe_gruppi enable row level security;
+drop policy if exists "Admin gestisce stampe gruppi" on shopify_stampe_gruppi;
+create policy "Admin gestisce stampe gruppi" on shopify_stampe_gruppi for all to authenticated using (app_is_admin()) with check (app_is_admin());
+revoke all on shopify_stampe_gruppi from anon;
+
+-- Scelta a mano, altrimenti: capi = grafica; Bienjugado = solo marchio, tranne Fun, personalizzate e quelle con la frase fra virgolette
+create or replace function _tc_stampa_sito(p_store text, p_titolo text, p_tip text)
+returns text stable language sql security definer set search_path = public as $$
+  select coalesce(
+    (select stampa from shopify_stampe_gruppi where store_id = p_store and gruppo = _tc_gruppo_titolo(p_titolo)),
+    case when upper(coalesce(p_tip, '')) not in ('T-SHIRT', 'FELPE', 'PANTALONI', 'GIACCHE', 'BAVAGLINI', 'CAPPELLINI', 'BORSE', 'ALTRI PRODOTTI') then 'nessuna'
+         when p_store = 'bienjugado' and p_titolo !~* '(\mfun\M|personalizzat|["“”])' then 'marchio'
+         else 'file' end);
+$$;
+revoke execute on function _tc_stampa_sito(text, text, text) from public, anon, authenticated;
+
+-- ─────────────────────────────────────────────
 -- 5. Ordine Shopify
 -- ─────────────────────────────────────────────
 
@@ -397,7 +427,7 @@ declare
   v_manca text[] := '{}'; r record;
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0; v_dtf numeric := 0;
   v_lordo numeric; v_comm numeric := 0; v_pag text; v_metodo text; v_pct numeric; v_fisso numeric;
-  v_costo numeric; v_senza boolean := false;
+  v_costo numeric; v_senza boolean := false; v_stampa text; v_piccole numeric := 0; v_file numeric := 0;
   -- Calzino bianco dell'anagrafica: vale per tutti i calzini dei siti senza un costo proprio
   v_calzino numeric := (select nullif(costo, 0) from products where upper(trim(codice)) = 'CALZINO' limit 1);
 begin
@@ -410,22 +440,38 @@ begin
       left join lateral _tc_categoria_riga(x) m on true
   loop
     -- Supplementi di stampa (nome, bandiera, logo…): fanno ricavo ma non sono capi
-    continue when r.titolo ~* '^\s*(stampa|personalizzazione|cosa vuoi stampare)';
+    if r.titolo ~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|gift card)' then
+      -- Sui calzini il nome è nella stampa del calzino: niente DTF. Logo grande e stampa personalizzata = grafica, il resto = nome
+      if s.store_id <> 'ciucciamilcalzino' and r.titolo !~* '(calzin|gift card)' then
+        if r.titolo ~* '(logo (fronte|schiena)|stampa personalizzata)' then v_file := v_file + r.q; else v_piccole := v_piccole + r.q; end if;
+      end if;
+      continue;
+    end if;
     v_pezzi := v_pezzi + r.q;
     -- Costo del prodotto: a pezzo per gruppo (Brand → Analytics → Margine; da Shopify se c'è il «Costo per articolo»)
     -- Costo zero = mai scritto. I polsini stanno nella tipologia CALZINI ma non sono calzini
     v_costo := (select nullif(c.costo, 0) from shopify_costi_gruppi c where c.store_id = s.store_id and c.gruppo = r.gruppo);
     if v_costo is null and upper(r.nome) = 'CALZINI' and r.titolo !~* '^\s*polsin' then v_costo := v_calzino; end if;
     if v_costo is null then v_senza := true; else v_prod := v_prod + r.q * v_costo; end if;
+    v_stampa := _tc_stampa_sito(s.store_id, r.titolo, r.nome);
+    if v_stampa = 'file' then v_file := v_file + r.q; elsif v_stampa = 'marchio' then v_piccole := v_piccole + r.q; end if;
     if r.id is null then
       -- «Non si lavora» (scelto a mano, senza tipologia): nessun tempo e nessun avviso
       if not exists (select 1 from tipologie_titoli where titolo = r.titolo) then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; end if;
       continue;
     end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
-    -- I metri di DTF degli ordini dei siti non sono collegati: la stampa dei capi non è nel costo
-    if upper(r.nome) in ('T-SHIRT', 'FELPE', 'PANTALONI', 'GIACCHE', 'BAVAGLINI', 'PATCH') then v_manca := v_manca || text 'Shopify: stampa DTF dei capi'; end if;
   end loop;
+  -- Stampa DTF: grafiche a metri di rotolo, nomi e marchi a prezzo fisso
+  if v_file > 0 then
+    if _tc_cv('dtf:sito_m') is null then v_manca := v_manca || text 'DTF dei siti: metri di una grafica';
+    elsif coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro';
+    else v_metri := v_file * _tc_cv('dtf:sito_m'); v_dtf := v_metri * v_dtf_m; end if;
+  end if;
+  if v_piccole > 0 then
+    if _tc_cv('dtf:piccola') is null then v_manca := v_manca || text 'DTF dei siti: costo di nome e marchio';
+    else v_dtf := v_dtf + v_piccole * _tc_cv('dtf:piccola'); end if;
+  end if;
   -- Costo dei prodotti (stampa compresa) per gruppo: quelli senza costo restano a zero e si segnalano
   if v_senza then v_manca := v_manca || text 'Shopify: prodotti senza costo'; end if;
 
@@ -548,6 +594,27 @@ begin
            and _tc_categoria_riga(r) is null and not exists (select 1 from tipologie_titoli t where t.titolo = r->>'titolo')
          group by 1 order by 2 desc limit 200) x), '[]'::jsonb),
     'fasce', coalesce((select jsonb_agg(to_jsonb(f) order by f.fino_a_pezzi) from costi_spedizione f), '[]'::jsonb),
+    -- Prodotti venduti dai siti (gruppo = titolo prima di « - »), senza i supplementi di stampa
+    -- e senza i calzini col costo automatico del prodotto CALZINO
+    'siti_prodotti', coalesce((
+      with titoli as (
+        select s.store_id, r->>'titolo' titolo, max(r->>'tipo') tipo, sum(greatest(1, coalesce(_tc_num(r->>'qnt'), 1))) pezzi
+          from shopify_orders s, jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) r
+         where s.creato_at > now() - interval '90 days' and s.annullato_at is null and _tc_gruppo_titolo(r->>'titolo') is not null
+           and r->>'titolo' !~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|gift card)' group by 1, 2),
+      gruppi as (
+        select store_id, _tc_gruppo_titolo(titolo) gruppo, sum(pezzi) pezzi, count(*) titoli, min(titolo) esempio,
+               _tc_stampa_sito(store_id, min(titolo), min((_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome)) stampa,
+               bool_and(titolo !~* '^\s*polsin' and upper(coalesce((_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome, '')) = 'CALZINI') calzini
+          from titoli group by 1, 2)
+      select jsonb_agg(jsonb_build_object('store', g.store_id, 'negozio', st.nome, 'gruppo', g.gruppo, 'pezzi', g.pezzi, 'titoli', g.titoli,
+               'esempio', g.esempio, 'stampa', g.stampa, 'costo', nullif(c.costo, 0), 'fonte', c.fonte, 'prodotto_id', p.id, 'codice', p.codice,
+               'prodotto', coalesce(nullif(p.descrizione, ''), p.codice)) order by g.pezzi desc, g.gruppo)
+        from gruppi g join shopify_stores st on st.id = g.store_id
+        left join shopify_costi_gruppi c on c.store_id = g.store_id and c.gruppo = g.gruppo
+        left join products p on p.id = c.prodotto_id
+       where not (g.calzini and nullif(c.costo, 0) is null and c.prodotto_id is null
+                  and exists (select 1 from products z where upper(trim(z.codice)) = 'CALZINO' and z.costo > 0))), '[]'::jsonb),
     'rappresentanti', coalesce((
       select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale, 'tag', r.tag,
                'clienti', (select count(*) from clients c where c.rappresentante_id = r.id)) order by r.nome)
@@ -635,3 +702,40 @@ end;
 $$;
 revoke execute on function tc_tipologia_prodotti(uuid) from public, anon;
 grant execute on function tc_tipologia_prodotti(uuid) to authenticated;
+
+-- ─────────────────────────────────────────────
+-- 10. Prodotti dei siti → prodotto dell'anagrafica (Costi vivi → Prodotti dei siti)
+--     Il costo del gruppo è quello del prodotto collegato e lo segue quando cambia
+-- ─────────────────────────────────────────────
+
+create or replace function tc_prodotto_gruppo(p_store text, p_gruppo text, p_prodotto uuid)
+returns jsonb security definer set search_path = public language plpgsql as $$
+begin
+  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  if p_prodotto is null then
+    -- Scollegato: torna fra quelli da abbinare (o al costo di Shopify, alla prossima lettura)
+    delete from shopify_costi_gruppi where store_id = p_store and gruppo = p_gruppo;
+    return jsonb_build_object('success', true);
+  end if;
+  if not exists (select 1 from products where id = p_prodotto) then return jsonb_build_object('success', false, 'error', 'Prodotto non trovato'); end if;
+  insert into shopify_costi_gruppi (store_id, gruppo, costo, prodotto_id, fonte, aggiornato_at, aggiornato_da)
+  select p_store, p_gruppo, nullif(p.costo, 0), p.id, 'manuale', now(), app_nickname() from products p where p.id = p_prodotto
+  on conflict (store_id, gruppo) do update set costo = excluded.costo, prodotto_id = excluded.prodotto_id, fonte = 'manuale',
+    aggiornato_at = now(), aggiornato_da = excluded.aggiornato_da;
+  return jsonb_build_object('success', true);
+end;
+$$;
+revoke execute on function tc_prodotto_gruppo(text, text, uuid) from public, anon;
+grant execute on function tc_prodotto_gruppo(text, text, uuid) to authenticated;
+
+create or replace function _tc_costo_gruppi_segue()
+returns trigger security definer set search_path = public language plpgsql as $$
+begin
+  update shopify_costi_gruppi set costo = nullif(new.costo, 0), aggiornato_at = now() where prodotto_id = new.id;
+  return null;
+end;
+$$;
+revoke execute on function _tc_costo_gruppi_segue() from public, anon, authenticated;
+drop trigger if exists products_costo_gruppi on products;
+create trigger products_costo_gruppi after update of costo on products
+  for each row when (old.costo is distinct from new.costo) execute function _tc_costo_gruppi_segue();

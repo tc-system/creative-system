@@ -16,6 +16,7 @@ const AN_ARGOMENTI = {
 const AN_COSTI = [
   { k: 'prodotti', label: 'Prodotti' },
   { k: 'operatore', label: 'Lavorazione' },
+  { k: 'dtf', label: 'Stampa DTF' },
   { k: 'imballaggio', label: 'Imballaggio' },
   { k: 'spedizione', label: 'Spedizione' },
   { k: 'commissioni', label: 'Commissioni' },
@@ -94,7 +95,7 @@ function anSezioneMargine(negozio, d, r) {
     </div>
     <h4 class="an-sotto-titolo">Margine per ${unita}</h4>
     <div class="an-chart" data-an="margine" style="height:230px"></div>
-    <h4 class="an-sotto-titolo">Costo dei prodotti <small>a pezzo, stampa compresa · ${anNum(x.gruppi_tot)} gruppi venduti${x.gruppi_tot > x.gruppi.length ? `, qui i ${x.gruppi.length} più venduti` : ''}</small></h4>
+    <h4 class="an-sotto-titolo">Costo dei prodotti <small>a pezzo, senza la stampa · ${anNum(x.gruppi_tot)} gruppi venduti${x.gruppi_tot > x.gruppi.length ? `, qui i ${x.gruppi.length} più venduti` : ''}</small></h4>
     ${anTabellaGruppi(negozio, x)}
   </section>`;
 }
@@ -125,7 +126,7 @@ function anTabellaGruppi(negozio, x) {
     <thead><tr><th>Gruppo</th><th>Pezzi</th><th>Prezzo medio (senza IVA)</th><th>Costo a pezzo</th><th>Lavorazione a pezzo</th><th>Margine a pezzo</th><th>Margine %</th><th>Margine totale</th></tr></thead>
     <tbody>${righe.map(riga).join('')}</tbody>
   </table></div>
-  <p class="an-nota">Margine a pezzo = prezzo medio senza IVA − costo − lavorazione (imballaggio, spedizione e commissioni sono dell'ordine, non del pezzo).
+  <p class="an-nota">Margine a pezzo = prezzo medio senza IVA − costo − lavorazione (stampa, imballaggio, spedizione e commissioni sono dell'ordine, non del pezzo).
   ${x.gruppi.length > 15 ? `<button type="button" class="an-link" onclick="AnExtra.tuttiGruppi['${chiaveTutti}'] = !AnExtra.tuttiGruppi['${chiaveTutti}']; renderAnalisiPage()">${AnExtra.tuttiGruppi[chiaveTutti] ? 'Mostra meno' : `Mostra tutti i ${x.gruppi.length}`}</button>` : ''}</p>`;
 }
 

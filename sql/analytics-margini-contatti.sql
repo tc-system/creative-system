@@ -37,6 +37,8 @@ create policy "Economia legge costi gruppi" on shopify_costi_gruppi for select t
 drop policy if exists "Admin gestisce costi gruppi" on shopify_costi_gruppi;
 create policy "Admin gestisce costi gruppi" on shopify_costi_gruppi for all to authenticated using (app_is_admin()) with check (app_is_admin());
 revoke all on shopify_costi_gruppi from anon;
+-- (2026-12-30) prodotto dell'anagrafica corrispondente: il costo segue il suo (sql/margini-ordini.sql, parte 10)
+alter table shopify_costi_gruppi add column if not exists prodotto_id uuid references products(id) on delete set null;
 
 -- Scritto a mano dal gestionale: fonte manuale (la sincronizzazione non lo tocca più)
 create or replace function tc_costo_gruppo(p_store text, p_gruppo text, p_costo numeric)
@@ -46,7 +48,7 @@ begin
   if p_costo is not null and (p_costo < 0 or p_costo > 100000) then return jsonb_build_object('success', false, 'error', 'Costo non valido'); end if;
   insert into shopify_costi_gruppi (store_id, gruppo, costo, fonte, aggiornato_at, aggiornato_da)
   values (p_store, p_gruppo, round(p_costo, 2), 'manuale', now(), app_nickname())
-  on conflict (store_id, gruppo) do update set costo = excluded.costo, fonte = 'manuale', aggiornato_at = now(), aggiornato_da = excluded.aggiornato_da;
+  on conflict (store_id, gruppo) do update set costo = excluded.costo, prodotto_id = null, fonte = 'manuale', aggiornato_at = now(), aggiornato_da = excluded.aggiornato_da;
   return jsonb_build_object('success', true);
 end;
 $$;
@@ -84,7 +86,7 @@ begin
     per_unita as (
       select unita, count(*) ordini,
              sum((m->>'ricavo')::numeric) ricavo, sum((m->>'iva')::numeric) iva,
-             sum((m->>'prodotti')::numeric) prodotti, sum((m->>'operatore')::numeric) operatore,
+             sum((m->>'prodotti')::numeric) prodotti, sum((m->>'operatore')::numeric) operatore, sum((m->>'dtf')::numeric) dtf,
              sum((m->>'imballaggio')::numeric) imballaggio, sum((m->>'spedizione')::numeric) spedizione,
              sum((m->>'commissioni')::numeric) commissioni, sum((m->>'costo')::numeric) costo,
              count(*) filter (where jsonb_array_length(m->'mancano') > 0) incompleti
@@ -106,7 +108,7 @@ begin
       'success', true, 'iva', v_iva, 'costo_ora', v_ora,
       'fasce', (select count(*) from costi_spedizione),
       'unita', coalesce((select jsonb_agg(jsonb_build_object('unita', unita, 'ordini', ordini, 'incompleti', incompleti,
-                  'ricavo', round(ricavo, 2), 'iva', round(iva, 2), 'prodotti', round(prodotti, 2), 'operatore', round(operatore, 2),
+                  'ricavo', round(ricavo, 2), 'iva', round(iva, 2), 'prodotti', round(prodotti, 2), 'operatore', round(operatore, 2), 'dtf', round(dtf, 2),
                   'imballaggio', round(imballaggio, 2), 'spedizione', round(spedizione, 2), 'commissioni', round(commissioni, 2),
                   'costo', round(costo, 2), 'margine', round(ricavo - costo, 2)) order by unita) from per_unita), '[]'::jsonb),
       'mancano', coalesce((select jsonb_agg(jsonb_build_object('voce', voce, 'ordini', n) order by n desc)
