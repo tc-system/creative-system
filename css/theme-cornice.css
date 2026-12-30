@@ -1586,8 +1586,19 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .od-verde { color: #15803D; }
 /* Modulo d'ordine a sinistra, bozze a destra */
 .od-lavoro { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
-.od-tab-scorri { max-height: 460px; overflow: auto; }
-.od-tab-scorri .od-tab th { position: sticky; top: 0; background: var(--surface, #fff); }
+.od-modulo .om-scroll { max-height: 460px; overflow: auto; border-radius: 12px; }
+.od-modulo .om-table { font-size: 0.78rem; }
+.od-modulo .om-table th { position: sticky; top: 0; z-index: 1; padding: 7px 6px; font-size: 0.64rem; letter-spacing: 0.04em; }
+.od-modulo .om-table td { padding: 5px 6px; }
+.od-modulo .om-table td:nth-child(5) { white-space: normal; min-width: 130px; }
+.od-modulo .om-table .mod-arr { width: 26px; height: 26px; }
+.od-modulo .om-ord { width: 18px; height: 18px; margin: 0; accent-color: #16a34a; cursor: pointer; vertical-align: middle; }
+.od-modulo .mod-arr-tutte:not(.is-on) { border-color: currentColor; color: var(--om-fg); }
+.od-modulo .mod-arr-tutte + .mod-arr-data { color: var(--om-fg); }
+/* Tutte le spunte in vista senza scorrere: il prezzo (e sugli schermi stretti totale e lavorazione) sta nel modulo completo */
+.od-modulo .mod-preview-row td:nth-child(9), .od-modulo .om-table th:nth-child(9) { display: none; }
+@media (max-width: 1500px) { .od-modulo .mod-preview-row td:is(:nth-child(10), :nth-child(12)), .od-modulo .om-table th:is(:nth-child(10), :nth-child(12)) { display: none; } }
+.od-pillole { display: contents; }
 .od-vuoto { margin: 0; }
 .od-ante-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 /* Tante bozze: si scorrono nel riquadro, senza allungare la scheda */
@@ -1627,13 +1638,6 @@ a.od-cliente:hover { color: var(--accent-ink); }
 .od-fase-nome { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
 .od-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .od-card-head .of-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.od-tab { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-.od-tab th { text-align: left; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); padding: 4px 8px; }
-.od-tab td { padding: 7px 8px; }
-.od-tab tbody tr:nth-child(odd) td { background: color-mix(in srgb, #0F172A 4%, var(--surface, #fff)); }
-.od-tab tbody tr td:first-child { border-radius: 8px 0 0 8px; font-weight: 700; } .od-tab tbody tr td:last-child { border-radius: 0 8px 8px 0; }
-.od-tab .c { text-align: center; } .od-tab .r { text-align: right; font-variant-numeric: tabular-nums; }
-.od-tab tr.od-prev td { color: #B45309; }
 .od-link { align-self: flex-start; border: none; background: none; padding: 0; font: inherit; font-size: 0.82rem; font-weight: 800; color: var(--accent-ink); cursor: pointer; }
 .od-file-gruppi { display: flex; flex-direction: column; gap: 10px; }
 .od-file-gruppo { display: flex; flex-direction: column; gap: 6px; }
@@ -1645,7 +1649,7 @@ a.od-cliente:hover { color: var(--accent-ink); }
 .od-file-nas { background: #0F172A; color: #fff; }
 .od-note { white-space: pre-wrap; font-size: 0.88rem; line-height: 1.45; }
 .od-fondo { display: flex; justify-content: flex-end; }
-@media (max-width: 860px) { .od-lavoro { grid-template-columns: minmax(0, 1fr); } .od-body .od-info { justify-content: flex-start; } .od-tab th:nth-child(6), .od-tab td:nth-child(6), .od-tab th:nth-child(7), .od-tab td:nth-child(7) { display: none; } }
+@media (max-width: 860px) { .od-lavoro { grid-template-columns: minmax(0, 1fr); } .od-body .od-info { justify-content: flex-start; } }
 
 /* Scheda ordine: margine (solo admin) */
 .od-margine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
