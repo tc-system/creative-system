@@ -2693,8 +2693,8 @@ const ofFileRiga = (f, onRemove, icona, extra = '') => `
       <span aria-hidden="true">${icona || (f.type?.startsWith('image/') ? '🖼' : '📄')}</span>
       <span class="of-file-nome">${escapeHtml(f.name)}</span>
       <span class="of-file-kb">${(f.size/1024).toFixed(0)} KB</span>
-      ${extra}
       <button type="button" class="btn-icon" onclick="${onRemove}" aria-label="Togli ${escapeHtml(f.name)}" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
+      ${extra}
     </div>`;
 function renderFormFilesList() {
   const liste = { 'of-modulo-list': 'modulo', 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };

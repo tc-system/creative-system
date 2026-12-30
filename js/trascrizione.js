@@ -31,7 +31,7 @@ function trTastoModulo() {
   const el = document.getElementById('of-modulo-trascrivi');
   if (!el) return;
   const ce = AppState.formFiles.some(f => f.categoria === 'modulo' && trLeggibile(f));
-  el.innerHTML = ce ? '<button type="button" class="of-ai-btn of-trascrivi is-grande" onclick="trApriModulo()"><span class="of-ai-stella" aria-hidden="true">✦</span> Trascrivi il modulo</button>' : '';
+  el.innerHTML = ce ? '<button type="button" class="of-ai-btn of-trascrivi" onclick="trApriModulo()"><span class="of-ai-stella" aria-hidden="true">✦</span> Trascrivi il modulo</button>' : '';
 }
 const trApriModulo = () => trApri(AppState.formFiles.flatMap((f, i) => f.categoria === 'modulo' && trLeggibile(f) ? [i] : []));
 
