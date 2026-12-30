@@ -1226,6 +1226,12 @@ function omInkOn(hex) {
 }
 const omDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const omEuro = (n) => '€ ' + (parseFloat(n) || 0).toFixed(2);
+// I prezzi del gestionale sono sempre IVA esclusa: l'IVA si aggiunge in fattura (e nel riepilogo per il cliente)
+const OM_IVA = 22;
+const omIva = (netto) => Math.round((parseFloat(netto) || 0) * OM_IVA + 1e-6) / 100;
+// Quante volte il ricavo copre il costo dell'ordine: «× 2,50»
+const moltiplicatore = (ricavo, costo) => Number(costo) > 0
+  ? `× ${(Number(ricavo) / Number(costo)).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
 const omPezzi = (n) => `${Number.isInteger(n) ? n : n.toFixed(2)} pz`;
 // Scadenza: rossa se passata, arancio se entro 7 giorni
 function omDeadlineClass(dl) {
@@ -1699,7 +1705,7 @@ function _generateRiepilogoCliente(D, stampa = false) {
     if (m.prev || k) {
       ensure(18);
       doc.setFont('helvetica', 'bold'); doc.setTextColor(...(m.prev ? AMBER : INK));
-      const sez = m.prev ? `${m.label.toUpperCase()} — DA APPROVARE · TOTALE ${omEuro(rowsTotal(m.rows))} (ESCLUSO DAL TOTALE ORDINE)` : m.label.toUpperCase();
+      const sez = m.prev ? `${m.label.toUpperCase()} — DA APPROVARE · TOTALE ${omEuro(rowsTotal(m.rows))} + IVA (ESCLUSO DAL TOTALE ORDINE)` : m.label.toUpperCase();
       fitSize(sez, avail, 9);
       doc.text(sez, M, fy + 3);
       fy += 5;
@@ -1711,15 +1717,23 @@ function _generateRiepilogoCliente(D, stampa = false) {
     fy = doc.lastAutoTable.finalY + 6;
   });
 
-  ensure(20);
-  doc.autoTable({
-    startY: fy, margin: { left: M, right: M }, theme: 'plain',
-    head: [['TOTALE PEZZI', 'TOTALE ORDINE', 'ACCONTO', 'SALDO']],
-    body: [[omPezzi(D.pezzi), omEuro(D.total), omEuro(D.acconto), omEuro(D.total - D.acconto)]],
-    styles: { font: 'helvetica', halign: 'center', cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 } },
-    headStyles: { fontSize: 7, fontStyle: 'bold', textColor: MUTED, fillColor: LIGHT },
-    bodyStyles: { fontSize: 12, fontStyle: 'bold', textColor: INK, fillColor: LIGHT },
-  });
+  // Totali: imponibile, IVA e totale ivato. L'acconto è denaro già incassato: il saldo si conta sul totale ivato
+  const iva = omIva(D.total), ivato = D.total + iva;
+  ensure(D.acconto ? 46 : 28);
+  const totali = (head, body) => {
+    doc.autoTable({
+      startY: fy, margin: { left: M, right: M }, theme: 'plain',
+      head: [head], body: [body],
+      styles: { font: 'helvetica', halign: 'center', cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 } },
+      headStyles: { fontSize: 7, fontStyle: 'bold', textColor: MUTED, fillColor: LIGHT },
+      bodyStyles: { fontSize: 12, fontStyle: 'bold', textColor: INK, fillColor: LIGHT },
+    });
+    fy = doc.lastAutoTable.finalY + 3;
+  };
+  totali(['TOTALE PEZZI', 'TOTALE IVA ESCLUSA', `IVA ${OM_IVA}%`, 'TOTALE IVA INCLUSA'], [omPezzi(D.pezzi), omEuro(D.total), omEuro(iva), omEuro(ivato)]);
+  if (D.acconto) totali(['ACCONTO VERSATO', 'SALDO IVA INCLUSA'], [omEuro(D.acconto), omEuro(ivato - D.acconto)]);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+  doc.text(`Tutti i prezzi indicati sono IVA esclusa. L'IVA (${OM_IVA}%) viene applicata in fattura.`, M, fy + 3);
 
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (stampa === 'anteprima') return DocAnteprima.mostra(doc, `riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`, `Riepilogo — ${D.cliente || ''}`, 'riep');
@@ -2011,7 +2025,7 @@ function odMargineHtml(order) {
   if (!m) return `${titolo}<small class="od-muted">Calcolo…</small>`;
   const e = (n) => `€ ${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const voce = (label, v, sub = '') => v ? `<div class="od-riga"><span>${label}${sub ? ` <small class="od-muted">${sub}</small>` : ''}</span><strong>${e(v)}</strong></div>` : '';
-  const pct = m.margine_pct == null ? '' : ` <small class="od-muted">${String(m.margine_pct).replace('.', ',')}%</small>`;
+  const molt = moltiplicatore(m.ricavo, m.costo);
   const voci = `
         ${voce('Ricavo senza IVA', m.ricavo, `+ IVA ${e(m.iva)}`)}
         ${voce('Merce', m.prodotti, `${m.pezzi} pz`)}
@@ -2030,7 +2044,11 @@ function odMargineHtml(order) {
           // Finché manca un dato il guadagno sarebbe falso: si dice cosa manca
           ? `<div class="od-saldo dovuto"><span>Guadagno</span><strong>Incompleto</strong></div>
              <small class="od-muted od-rosso">Manca: ${m.mancano.map(escapeHtml).join(' · ')}</small>`
-          : `<div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Guadagno</span><strong>${e(m.margine)}${pct}</strong></div>`}
+          : `<div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Guadagno</span><strong>${e(m.margine)}</strong></div>
+             <div class="od-indici">
+               ${m.margine_pct == null ? '' : `<div title="Guadagno diviso ricavo senza IVA"><span>Redditività</span><strong>${String(m.margine_pct).replace('.', ',')}%</strong><small>del ricavo</small></div>`}
+               ${molt ? `<div title="Ricavo senza IVA diviso costi"><span>Moltiplicatore</span><strong>${molt}</strong><small>il costo</small></div>` : ''}
+             </div>`}
       </div>
     </div>`;
 }

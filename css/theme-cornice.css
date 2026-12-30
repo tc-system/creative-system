@@ -1651,4 +1651,8 @@ a.od-cliente:hover { color: var(--accent-ink); }
 .od-margine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
 .od-margine.od-margine-vuoto { grid-template-columns: 1fr; }
 .od-margine > div { display: flex; flex-direction: column; gap: 8px; }
+.od-indici { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.od-indici > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #64748B 10%, var(--surface, #fff)); }
+.od-indici span, .od-indici small { font-size: 0.76rem; color: var(--text-muted); font-weight: 600; }
+.od-indici strong { font-size: 1.25rem; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 @media (max-width: 760px) { .od-margine { grid-template-columns: 1fr; } }

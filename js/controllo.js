@@ -2395,12 +2395,13 @@ function renderMargini() {
         <div><span>Ricavo senza IVA</span><strong>${consEuro(tot.ricavo)}</strong></div>
         <div><span>Costi</span><strong>${consEuro(tot.costo)}</strong></div>
         <div><span>Margine</span><strong>${consEuro(tot.margine)} ${margPct(tot.margine_pct)}</strong></div>
+        <div><span>Moltiplicatore</span><strong>${moltiplicatore(tot.ricavo, tot.costo) || '—'}</strong></div>
         <div><span>Ordini con costi da impostare</span><strong class="${tot.incompleti ? 'task-late' : ''}">${tot.incompleti}</strong></div>
       </div>
       <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Da completare</th></tr></thead>
+        <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Moltiplicatore</th><th>Da completare</th></tr></thead>
         <tbody>${origini.map(o => `<tr><td><strong>${escapeHtml(o.origine)}</strong></td><td>${o.ordini}</td><td>${consEuro(o.ricavo)}</td>
-          <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
+          <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${moltiplicatore(o.ricavo, o.costo) || '—'}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
       </table></div>
       ${m.mancano.length ? `
         <h3 class="tempi-h3">Cosa manca <span class="ctrl-cell-sub">· finché manca, quel costo vale zero e il margine è più alto del vero</span>
@@ -2424,7 +2425,7 @@ function renderMargini() {
             <td>${cella(o.commissioni, o.commissione_di ? escapeHtml(o.commissione_di) : '')}</td>
             <td>${cella(o.errori)}</td>
             <td>${consEuro(o.costo)}</td>
-            <td>${o.mancano.length ? '<span class="td-tag" style="--c:#dc2626;">Incompleto</span>' : `<strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)}</div>`}</td></tr>`).join('')}</tbody>
+            <td>${o.mancano.length ? '<span class="td-tag" style="--c:#dc2626;">Incompleto</span>' : `<strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)} <span class="ctrl-cell-sub">${moltiplicatore(o.ricavo, o.costo)}</span></div>`}</td></tr>`).join('')}</tbody>
       </table></div>` : ''}`;
   }
   return `
