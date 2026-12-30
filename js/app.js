@@ -1226,6 +1226,12 @@ function omInkOn(hex) {
 }
 const omDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const omEuro = (n) => '€ ' + (parseFloat(n) || 0).toFixed(2);
+// I prezzi del gestionale sono sempre IVA esclusa: l'IVA si aggiunge in fattura (e nel riepilogo per il cliente)
+const OM_IVA = 22;
+const omIva = (netto) => Math.round((parseFloat(netto) || 0) * OM_IVA + 1e-6) / 100;
+// Quante volte il ricavo copre il costo dell'ordine: «× 2,50»
+const moltiplicatore = (ricavo, costo) => Number(costo) > 0
+  ? `× ${(Number(ricavo) / Number(costo)).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
 const omPezzi = (n) => `${Number.isInteger(n) ? n : n.toFixed(2)} pz`;
 // Scadenza: rossa se passata, arancio se entro 7 giorni
 function omDeadlineClass(dl) {
@@ -1699,7 +1705,7 @@ function _generateRiepilogoCliente(D, stampa = false) {
     if (m.prev || k) {
       ensure(18);
       doc.setFont('helvetica', 'bold'); doc.setTextColor(...(m.prev ? AMBER : INK));
-      const sez = m.prev ? `${m.label.toUpperCase()} — DA APPROVARE · TOTALE ${omEuro(rowsTotal(m.rows))} (ESCLUSO DAL TOTALE ORDINE)` : m.label.toUpperCase();
+      const sez = m.prev ? `${m.label.toUpperCase()} — DA APPROVARE · TOTALE ${omEuro(rowsTotal(m.rows))} + IVA (ESCLUSO DAL TOTALE ORDINE)` : m.label.toUpperCase();
       fitSize(sez, avail, 9);
       doc.text(sez, M, fy + 3);
       fy += 5;
@@ -1711,15 +1717,23 @@ function _generateRiepilogoCliente(D, stampa = false) {
     fy = doc.lastAutoTable.finalY + 6;
   });
 
-  ensure(20);
-  doc.autoTable({
-    startY: fy, margin: { left: M, right: M }, theme: 'plain',
-    head: [['TOTALE PEZZI', 'TOTALE ORDINE', 'ACCONTO', 'SALDO']],
-    body: [[omPezzi(D.pezzi), omEuro(D.total), omEuro(D.acconto), omEuro(D.total - D.acconto)]],
-    styles: { font: 'helvetica', halign: 'center', cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 } },
-    headStyles: { fontSize: 7, fontStyle: 'bold', textColor: MUTED, fillColor: LIGHT },
-    bodyStyles: { fontSize: 12, fontStyle: 'bold', textColor: INK, fillColor: LIGHT },
-  });
+  // Totali: imponibile, IVA e totale ivato. L'acconto è denaro già incassato: il saldo si conta sul totale ivato
+  const iva = omIva(D.total), ivato = D.total + iva;
+  ensure(D.acconto ? 46 : 28);
+  const totali = (head, body) => {
+    doc.autoTable({
+      startY: fy, margin: { left: M, right: M }, theme: 'plain',
+      head: [head], body: [body],
+      styles: { font: 'helvetica', halign: 'center', cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 } },
+      headStyles: { fontSize: 7, fontStyle: 'bold', textColor: MUTED, fillColor: LIGHT },
+      bodyStyles: { fontSize: 12, fontStyle: 'bold', textColor: INK, fillColor: LIGHT },
+    });
+    fy = doc.lastAutoTable.finalY + 3;
+  };
+  totali(['TOTALE PEZZI', 'TOTALE IVA ESCLUSA', `IVA ${OM_IVA}%`, 'TOTALE IVA INCLUSA'], [omPezzi(D.pezzi), omEuro(D.total), omEuro(iva), omEuro(ivato)]);
+  if (D.acconto) totali(['ACCONTO VERSATO', 'SALDO IVA INCLUSA'], [omEuro(D.acconto), omEuro(ivato - D.acconto)]);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+  doc.text(`Tutti i prezzi indicati sono IVA esclusa. L'IVA (${OM_IVA}%) viene applicata in fattura.`, M, fy + 3);
 
   const nomeFile = `${D.cliente || 'ordine'}${D.desc ? '-' + D.desc : ''}`.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (stampa === 'anteprima') return DocAnteprima.mostra(doc, `riepilogo-${nomeFile}-${D.data || 'senza-data'}.pdf`, `Riepilogo — ${D.cliente || ''}`, 'riep');
@@ -1827,34 +1841,25 @@ function renderOrderDetail() {
   const dl = TCFactory.getEffectiveDeadline(order);
   const vicina = isNearDeadline(order);
   const desc = orderDesc(order);
-  const fmtLungo = (d) => d ? TCFactory.formatDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   const euro = (n) => `€ ${(parseFloat(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const riga = (label, val) => val ? `<div class="od-riga"><span>${label}</span><strong>${val}</strong></div>` : '';
+  // Cella della riga in alto: etichetta, valore e un dettaglio piccolo
+  const cella = (label, val, sub = '', cls = '') => `<div class="od-cella ${cls}"><span class="od-cella-nome">${label}</span><div class="od-cella-val">${val}</div>${sub ? `<small>${sub}</small>` : ''}</div>`;
 
   // Cliente: i recapiti dall'anagrafica
   const tel = c?.telefono ? `<a href="tel:${escapeHtml(c.telefono.replace(/\s+/g, ''))}">${escapeHtml(c.telefono)}</a>` : '';
   const mail = c?.email ? `<a href="mailto:${escapeHtml(c.email)}">${escapeHtml(c.email)}</a>` : '';
   const indirizzo = c ? [c.indirizzo, [c.cap, c.citta, c.provincia ? `(${c.provincia})` : ''].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
-  const clienteCard = `
-    <section class="of-card of-tono-info">
-      <h3 class="of-card-title">Cliente</h3>
-      ${c ? `<a class="od-cliente" href="#/clienti/${order.clientId}" onclick="closeModal('order-detail-modal')">${escapeHtml(TCFactory.clientName(c))} ↗</a>`
-          : `<div class="od-cliente">${escapeHtml(order.nome)}</div><small class="od-muted">Non collegato all'anagrafica: collegalo da «Modifica».</small>`}
-      ${riga('Telefono', tel)}${riga('Email', mail)}${riga('Indirizzo', escapeHtml(indirizzo))}
-      ${riga(c?.partita_iva ? 'P.IVA' : 'C.F.', escapeHtml(c?.partita_iva || c?.codice_fiscale || ''))}
-    </section>`;
+  const fiscale = c?.partita_iva ? `P.IVA ${c.partita_iva}` : c?.codice_fiscale ? `C.F. ${c.codice_fiscale}` : '';
+  const clienteCella = cella('Cliente',
+    c ? `<a class="od-cliente" href="#/clienti/${order.clientId}" onclick="closeModal('order-detail-modal')" title="${escapeHtml([indirizzo, fiscale].filter(Boolean).join(' · ') || 'Apri la scheda del cliente')}">${escapeHtml(TCFactory.clientName(c))} ↗</a>`
+      : `<span class="od-cliente">${escapeHtml(order.nome)}</span>`,
+    c ? [tel, mail].filter(Boolean).join(' · ') : "Non in anagrafica: collegalo da «Modifica»", 'od-cella-cliente');
 
   // Tempi
-  const tempiCard = `
-    <section class="of-card of-tono-lav">
-      <h3 class="of-card-title">Tempi</h3>
-      ${riga('Creazione', fmtLungo(order.dataOrdine))}
-      <div class="od-riga"><span>Scadenza</span><strong class="${vicina ? 'od-rosso' : ''}">${dl ? fmtLungo(dl.date) : '—'}${dl && !order.deadline ? ' <small class="od-muted">(automatica)</small>' : ''}</strong></div>
-      ${order.createdBy ? riga('Inserito da', `${escapeHtml(order.createdBy)}${order.created_at ? ` <small class="od-muted">· ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : ''}`) : ''}
-    </section>`;
-
-  // Fattura e incassi: società, numero, totale, incassi (js/fatturazione.js)
-  const soldiCard = Fatt.cardHtml(order);
+  const breve = (d) => TCFactory.formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' });
+  const inserito = order.createdBy ? `${escapeHtml(order.createdBy)}${order.created_at ? ` · ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
+  const tempiCelle = cella('Creazione', order.dataOrdine ? breve(order.dataOrdine) : '—', inserito)
+    + cella('Scadenza', `<span class="${vicina ? 'od-rosso' : ''}">${dl ? breve(dl.date) : '—'}</span>`, dl && !order.deadline ? 'automatica' : '');
 
   // Lavorazioni scelte e avanzamento (stessi pulsanti della lista)
   const lavNomi = (kind) => (order.orderModule?.[kind === 'interne' ? 'lavInterne' : 'lavEsterne'] || [])
@@ -1862,28 +1867,27 @@ function renderOrderDetail() {
   const lavTipo = TCFactory.isNeutro(order) ? 'Neutro' : [isLavInterna(order) ? 'Interna' : '', order.lavorazioneEsterna ? 'Esterna' : ''].filter(Boolean).join(' + ') || '—';
   const gruppiFasi = Pulsanti.gruppi().filter(g => Pulsanti.visibili(order, g.id).length);
   const evaso = isEvasoOrdine(order), trk = TrackingOrdini.numeroDi(order);
-  const fasiCard = `
-    <section class="of-card of-tono-modulo">
-      <h3 class="of-card-title">Lavorazione e avanzamento</h3>
-      <div class="od-lav">
-        <span class="od-lav-tipo">${lavTipo}</span>
-        ${[...lavNomi('interne').map(n => ['int', n]), ...lavNomi('esterne').map(n => ['est', n])].map(([k, n]) => `<span class="od-lav-chip od-${k}">${escapeHtml(n)}</span>`).join('')}
-      </div>
-      <div class="od-fasi">
-        ${gruppiFasi.map(g => `<div class="od-fase"><span class="od-fase-nome">${escapeHtml(g.nome)}</span><div class="od-fase-pills">${pulsantiPills(order, g.id)}</div></div>`).join('')}
-        ${Pulsanti._ruolo(order, 'evade').length ? '' : `<div class="od-fase"><span class="od-fase-nome">Evasione</span><div class="od-fase-pills">
-          <button type="button" class="od-tasto ${evaso ? 'on' : ''}" aria-pressed="${evaso}" onclick="odAzione('${id}', () => evasioneClick('${id}'))">${trk ? Icons.truck(15) : Icons.pacco(15)} ${evaso ? 'Evaso' : 'Segna evaso'}</button>
-        </div></div>`}
-        ${trk ? `<div class="od-fase"><span class="od-fase-nome">Tracking</span><div class="od-fase-pills"><span class="od-trk">${Icons.truck(15)} <strong>${escapeHtml(trk)}</strong></span></div></div>` : ''}
-      </div>
+  const lavScelte = [...lavNomi('interne'), ...lavNomi('esterne')];
+  const fasiCella = cella(escapeHtml([lavTipo, ...lavScelte].join(' · ')), `
+        ${gruppiFasi.map(g => pulsantiPills(order, g.id)).join('')}
+        ${Pulsanti._ruolo(order, 'evade').length ? '' : `<button type="button" class="od-tasto ${evaso ? 'on' : ''}" aria-pressed="${evaso}" onclick="odAzione('${id}', () => evasioneClick('${id}'))">${trk ? Icons.truck(15) : Icons.pacco(15)} ${evaso ? 'Evaso' : 'Segna evaso'}</button>`}`,
+    trk ? `Tracking ${escapeHtml(trk)}` : '', 'od-cella-fasi');
+  const infoCard = `
+    <section class="of-card of-tono-info od-info" aria-label="Informazioni dell'ordine">
+      ${clienteCella}${tempiCelle}${Fatt.celleHtml(order, cella)}${fasiCella}${odCostoEsternaHtml(order)}
     </section>`;
 
-  // Modulo d'ordine: le righe, in breve
+  // I file dell'ordine per riquadro
+  const apriFile = (f) => `previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})`;
+  const fileBtn = (f, icona) => `<button type="button" class="od-file" onclick="${apriFile(f)}">${icona} <span>${escapeHtml(f.name)}</span></button>`;
+  const perCat = (cat) => (order.files || []).filter(f => (f.categoria || '') === cat);
+
+  // Modulo d'ordine a sinistra: le righe; finché non è trascritto, il foglio scritto a mano
   const rows = order.orderModule?.rows || [];
-  const MAX = 8;
-  const modRighe = rows.slice(0, MAX).map(r => {
+  const fogli = perCat('modulo');
+  const modRighe = rows.map(r => {
     const t = (parseFloat(r.qnt) || 0) * (parseFloat(r.prezzo) || 0);
-    return `<tr class="${isPrevRow(r) ? 'od-prev' : ''}"><td>${escapeHtml(r.descrizione || r.codice || '')}</td><td>${escapeHtml(r.colore || '')}</td><td>${escapeHtml(r.tg || '')}</td>
+    return `<tr class="${isPrevRow(r) ? 'od-prev' : ''}"><td>${escapeHtml(r.descrizione || r.codice || '')}${r.descrizione && r.codice ? ` <small class="od-muted">${escapeHtml(r.codice)}</small>` : ''}</td><td>${escapeHtml(r.colore || '')}</td><td>${escapeHtml(r.tg || '')}</td>
       <td class="c">${escapeHtml(String(r.qnt || ''))}</td><td class="r">${t > 0 ? euro(t) : ''}</td>
       <td class="c">${isPrevRow(r) ? '<span class="od-muted">prev.</span>' : r.ordinato ? '✓' : ''}</td><td class="c">${!isPrevRow(r) && r.arrivo ? '✓' : ''}</td></tr>`;
   }).join('');
@@ -1899,30 +1903,38 @@ function renderOrderDetail() {
         </span>
       </div>
       ${rows.length ? `
-        <table class="od-tab">
+        <div class="od-tab-scorri"><table class="od-tab">
           <thead><tr><th>Descrizione</th><th>Colore</th><th>Tg</th><th class="c">Q.tà</th><th class="r">Totale</th><th class="c">Ord.</th><th class="c">Arr.</th></tr></thead>
           <tbody>${modRighe}</tbody>
-        </table>
-        <button type="button" class="od-link" onclick="previewOrderModule('${id}')">${rows.length > MAX ? `Altre ${rows.length - MAX} righe — apri il modulo completo` : 'Apri il modulo completo'} →</button>`
-        : '<p class="od-muted" style="margin:0;">Nessuna riga: aggiungile da «Modifica».</p>'}
+        </table></div>
+        <button type="button" class="od-link" onclick="previewOrderModule('${id}')">Apri il modulo completo →</button>
+        ${fogli.length ? `<div class="od-file-lista">${fogli.map(f => fileBtn(f, '📝')).join('')}</div>` : ''}`
+        : fogli.length ? `<div class="od-ante-lista od-ante-fogli">${fogli.map(f => OdAnteprime.diFile(f, apriFile(f))).join('')}</div>`
+        : '<p class="od-muted od-vuoto">Nessuna riga: aggiungile da «Modifica».</p>'}
     </section>`;
 
-  // Bozze e allegati
-  const nBozze = BozzeOrdini.di(id).length;
-  const fileBtn = (f, icona) => `<button type="button" class="od-file" onclick="previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})">${icona} <span>${escapeHtml(f.name)}</span></button>`;
-  const perCat = (cat) => (order.files || []).filter(f => (f.categoria || '') === cat);
+  // Bozze a destra, già visibili: dal NAS e caricate a mano
+  const bozze = [
+    ...BozzeOrdini.di(id).map(b => OdAnteprime.diNas(id, b, `closeModal('order-detail-modal');apriBozzeOrdine('${id}')`)),
+    ...perCat('bozza').map(f => OdAnteprime.diFile(f, apriFile(f))),
+  ];
+  const bozzeCard = `
+    <section class="of-card of-tono-lav">
+      <h3 class="of-card-title">Bozze${bozze.length > 1 ? ` <small class="od-muted">${bozze.length}</small>` : ''}</h3>
+      ${bozze.length ? `<div class="od-ante-lista">${bozze.join('')}</div>` : '<p class="od-muted od-vuoto">Nessuna bozza.</p>'}
+    </section>`;
+
+  // Il resto dei file, solo se ce ne sono
   const gruppiFile = [
-    ['Bozze', [...(nBozze ? [`<button type="button" class="od-file od-file-nas" onclick="closeModal('order-detail-modal');apriBozzeOrdine('${id}')">${Icons.maglietta(15)} <span>${nBozze === 1 ? 'Bozza dal NAS' : `${nBozze} bozze dal NAS`}</span></button>`] : []), ...perCat('bozza').map(f => fileBtn(f, '🎨'))]],
     ['Fattura', (order.invoiceFiles || []).map(f => fileBtn(f, '🧾'))],
     ['Pagamento', perCat('pagamento').map(f => fileBtn(f, '💶'))],
     ['Altri allegati', perCat('').map(f => fileBtn(f, '📎'))],
   ].filter(([, l]) => l.length);
-  const fileCard = `
+  const fileCard = gruppiFile.length ? `
     <section class="of-card of-tono-doc">
-      <h3 class="of-card-title">Bozze e allegati</h3>
-      ${gruppiFile.length ? `<div class="od-file-gruppi">${gruppiFile.map(([t, l]) => `<div class="od-file-gruppo"><span class="od-fase-nome">${t}</span><div class="od-file-lista">${l.join('')}</div></div>`).join('')}</div>`
-        : '<p class="od-muted" style="margin:0;">Nessun file: caricali da «Modifica».</p>'}
-    </section>`;
+      <h3 class="of-card-title">Allegati</h3>
+      <div class="od-file-gruppi">${gruppiFile.map(([t, l]) => `<div class="od-file-gruppo"><span class="od-fase-nome">${t}</span><div class="od-file-lista">${l.join('')}</div></div>`).join('')}</div>
+    </section>` : '';
 
   const noteCard = order.notes ? `
     <section class="of-card of-tono-note">
@@ -1949,20 +1961,49 @@ function renderOrderDetail() {
         </div>
       </div>
       <div class="modal-body od-body">
-        <div class="od-tre">${clienteCard}${tempiCard}${soldiCard}</div>
-        ${fasiCard}
-        ${moduloCard}
-        ${TCAuth.isAdmin() ? `<section class="of-card of-tono-soldi" id="od-margine" aria-live="polite">${odMargineHtml(order)}</section>` : ''}
-        <div class="od-due">${fileCard}${noteCard}</div>
+        ${infoCard}
+        <div class="od-lavoro">${moduloCard}${bozzeCard}</div>
+        ${fileCard || noteCard ? `<div class="od-due">${fileCard}${noteCard}</div>` : ''}
+        ${TCAuth.vedeRedditivita() ? `<section class="of-card of-tono-soldi" id="od-margine" aria-live="polite">${odMargineHtml(order)}</section>` : ''}
         <div class="od-fondo">
           <button class="btn btn-ghost btn-sm" style="color:var(--priority-urgent);" onclick="deleteOrderConfirm('${id}')">${Icons.trash(13)} Elimina ordine</button>
         </div>
       </div>
     </div>
   `;
+  OdAnteprime.riempi(modal);
 }
 
-// Margine dell'ordine (solo admin): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
+// Costo della lavorazione esterna: si scrive direttamente dalla scheda dell'ordine (conta nella redditività)
+const haLavEsterna = (o) => !TCFactory.isNeutro(o) && (!!o.lavorazioneEsterna || (o.orderModule?.rows || []).some(r => r.esterna));
+function odCostoEsternaHtml(order) {
+  if (!haLavEsterna(order)) return '';
+  const v = order.orderModule?.costoEsterne, manca = v == null || v === '';
+  return `
+      <label class="od-cella" for="od-costo-esterne"><span class="od-cella-nome">Costo esterna</span>
+        <span class="of-money-input small"><span>€</span><input id="od-costo-esterne" type="text" inputmode="decimal" autocomplete="off"
+          value="${manca ? '' : escapeHtml(String(v).replace('.', ','))}" placeholder="0,00" onkeydown="if (event.key === 'Enter') this.blur()"
+          onchange="odSalvaCostoEsterna('${order.id}', this.value)"></span>
+        <small class="${manca ? 'od-rosso' : ''}">${manca ? 'da scrivere' : 'senza IVA'}</small></label>`;
+}
+function odSalvaCostoEsterna(id, testo) {
+  return odAzione(id, async () => {
+    // «1.250,50», «1250,50» e «1250.50» valgono uguale
+    let t = String(testo).replace(/[€\s]/g, '');
+    if (t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');   // «1.250» = milleduecentocinquanta
+    if (t !== '' && !/^\d+(\.\d+)?$/.test(t)) { showToast('Scrivi un importo, per esempio 120,50', 'error'); return; }
+    const o = TCFactory.getOrderById(id);
+    if (!o) return;
+    const costo = t === '' ? null : Math.round(parseFloat(t) * 100) / 100;
+    try {
+      await TCFactory.updateOrder(id, { orderModule: { ...o.orderModule, costoEsterne: costo } }, { baseModule: o.orderModule });
+      delete OdMargine[id];
+      showToast(costo == null ? 'Costo della lavorazione esterna tolto' : 'Costo della lavorazione esterna salvato');
+    } catch (e) { console.error('[costo esterna]', e); showToast('Costo non salvato: ' + (e.message || e), 'error'); }
+  });
+}
+
+// Margine dell'ordine (solo Riccardo e T&C Factory, anche nel database: tc_vede_redditivita): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
 const OdMargine = {};   // id → { chiave, dati, errore }
 function odMargineHtml(order) {
   const chiave = `${order.id}|${order.updated_at || ''}|${order.importo || ''}`;
@@ -1979,27 +2020,35 @@ function odMargineHtml(order) {
     });
   }
   const cur = OdMargine[order.id], m = cur.dati;
-  const titolo = '<h3 class="of-card-title">Margine</h3>';
+  const titolo = '<h3 class="of-card-title">Redditività</h3>';
   if (cur.errore) return `${titolo}<small class="od-muted">${escapeHtml(cur.errore)}</small>`;
   if (!m) return `${titolo}<small class="od-muted">Calcolo…</small>`;
   const e = (n) => `€ ${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const voce = (label, v, sub = '') => v ? `<div class="od-riga"><span>${label}${sub ? ` <small class="od-muted">${sub}</small>` : ''}</span><strong>${e(v)}</strong></div>` : '';
-  const pct = m.margine_pct == null ? '' : ` <small class="od-muted">${String(m.margine_pct).replace('.', ',')}%</small>`;
-  return `${titolo}
-    <div class="od-margine">
-      <div>
+  const molt = moltiplicatore(m.ricavo, m.costo);
+  const voci = `
         ${voce('Ricavo senza IVA', m.ricavo, `+ IVA ${e(m.iva)}`)}
-        ${voce('Prodotti', m.prodotti, `${m.pezzi} pz`)}
-        ${voce('Operatore', m.operatore, `${String(m.minuti).replace('.', ',')} min`)}
+        ${voce('Merce', m.prodotti, `${m.pezzi} pz`)}
+        ${voce('Manodopera', m.operatore, `${String(m.minuti).replace('.', ',')} min`)}
         ${voce('DTF', m.dtf, `${String(m.metri_dtf).replace('.', ',')} m`)}
         ${voce('Lavorazioni esterne', m.lavorazioni)}
         ${voce('Imballaggio', m.imballaggio)}${voce('Spedizione', m.spedizione)}
-        ${voce('Commissioni', m.commissioni, m.commissione_di ? escapeHtml(m.commissione_di) : '')}
-      </div>
+        ${voce('Provvigione', m.commissioni, m.commissione_di ? escapeHtml(m.commissione_di) : '')}
+        ${voce('Errori', m.errori, [m.errori_dtf_m ? `${String(m.errori_dtf_m).replace('.', ',')} m DTF` : '', m.errori_capi ? `${m.errori_capi} capi rovinati` : ''].filter(Boolean).join(' · '))}`;
+  return `${titolo}
+    <div class="od-margine ${voci.trim() ? '' : 'od-margine-vuoto'}">
+      ${voci.trim() ? `<div>${voci}</div>` : ''}
       <div>
         <div class="od-riga"><span>Costi</span><strong>${e(m.costo)}</strong></div>
-        <div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Margine</span><strong>${e(m.margine)}${pct}</strong></div>
-        ${m.mancano.length ? `<small class="od-muted od-rosso">Da impostare in Costi vivi: ${m.mancano.map(escapeHtml).join(' · ')}</small>` : ''}
+        ${m.mancano.length
+          // Finché manca un dato il guadagno sarebbe falso: si dice cosa manca
+          ? `<div class="od-saldo dovuto"><span>Guadagno</span><strong>Incompleto</strong></div>
+             <small class="od-muted od-rosso">Manca: ${m.mancano.map(escapeHtml).join(' · ')}</small>`
+          : `<div class="od-saldo ${m.margine < 0 ? 'dovuto' : 'pagato'}"><span>Guadagno</span><strong>${e(m.margine)}</strong></div>
+             <div class="od-indici">
+               ${m.margine_pct == null ? '' : `<div title="Guadagno diviso ricavo senza IVA"><span>Redditività</span><strong>${String(m.margine_pct).replace('.', ',')}%</strong><small>del ricavo</small></div>`}
+               ${molt ? `<div title="Ricavo senza IVA diviso costi"><span>Moltiplicatore</span><strong>${molt}</strong><small>il costo</small></div>` : ''}
+             </div>`}
       </div>
     </div>`;
 }
@@ -2094,6 +2143,7 @@ async function fileGalleryShow(i) {
 // ─────────────────────────────────────────────
 
 function openOrderForm(order = null, defaultDate = null, defaultClientId = null) {
+  ofLetturaNuovoForm();
   AppState.formEditOrder    = order;
   // Il modulo com'era all'apertura: al salvataggio si controlla che nessun altro l'abbia cambiato nel frattempo
   AppState.formBaseModule   = order ? JSON.parse(JSON.stringify(order.orderModule || { rows: [], acconto: '' })) : null;
@@ -2105,6 +2155,8 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
   AppState.formModuleRows    = mod.rows.map(r => ({...r}));
   AppState.formModuleAcconto = mod.acconto || '';
   AppState.formCostoEsterne  = mod.costoEsterne ?? '';
+  AppState.formImbustato     = mod.imbustato !== false;   // ordini Salvatore: imbustati salvo spunta tolta
+  AppState.formErrori        = { dtf_m: mod.errori?.dtf_m ?? '', capi: mod.errori?.capi ?? '' };
   AppState.formModuleCount   = AppState.formModuleRows.reduce((m, r) => Math.max(m, modGroup(r)), 0) + 1;
   AppState.formModuleClosed  = [];
   AppState.formPrevGroups    = prevGroupsOf(AppState.formModuleRows);
@@ -2129,7 +2181,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
     <div class="of-drop">
       <input type="file" id="${id}-input" multiple accept="${accept}" style="display:none;" onchange="${onchange}">
       <button type="button" class="of-drop-btn" onclick="document.getElementById('${id}-input').click()">
-        ${Icons.upload ? Icons.upload(16) : '↑'}<strong>${titolo}</strong><small>${hint}</small>
+        ${Icons.upload ? Icons.upload(16) : '↑'}<span class="of-drop-testo"><strong>${titolo}</strong><small>${hint}</small></span>
       </button>
       <div id="${id}-list" class="of-drop-list"></div>
     </div>`;
@@ -2208,6 +2260,7 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
               <button type="button" data-lav="neutro" aria-pressed="${AppState.formLavNeutro}" class="${AppState.formLavNeutro ? 'active' : ''}" onclick="ofToggleLav('neutro')" title="Nessuna lavorazione: l'ordine va direttamente in Evasione">Neutro</button>
             </div>
             <div class="of-lav-tipi" id="of-lav-tipi">${ofLavTipiHtml()}</div>
+            <div class="of-lav-tipi" id="of-lav-costi">${ofLavCostiHtml()}</div>
           </section>
         </div>
 
@@ -2226,8 +2279,13 @@ function openOrderForm(order = null, defaultDate = null, defaultClientId = null)
             <h3 class="of-card-title">Documenti e allegati</h3>
             <div class="of-docs">
               <div class="of-doc-box">
+                <h4 class="of-doc-title">Modulo d'ordine</h4>
+                ${ofDrop('of-modulo', "Modulo d'ordine", 'image/*,application/pdf,.pdf', "handleFormFiles(event,'modulo')", 'Scritto a mano')}
+                <div id="of-modulo-trascrivi"></div>
+              </div>
+              <div class="of-doc-box">
                 <h4 class="of-doc-title">Bozze</h4>
-                ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'Trascina o seleziona file')}
+                ${ofDrop('of-bozze', 'Bozze', ACC_DOC, "handleFormFiles(event,'bozza')", 'File e foto')}
               </div>
               <div class="of-doc-box">
                 <h4 class="of-doc-title">Allegati</h4>
@@ -2414,6 +2472,8 @@ function selectTagChip(name, toggle = true) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active);
   });
+  const costi = document.getElementById('of-lav-costi');
+  if (costi) costi.innerHTML = ofLavCostiHtml();
 }
 
 // ── Form ordine: cliente con suggerimenti, lavorazione, saldo ──
@@ -2556,10 +2616,28 @@ function ofLavTipiHtml() {
   if (AppState.formLavNeutro) return '';
   // Costo della lavorazione esterna: diverso ogni volta, si scrive sull'ordine (conta nel margine)
   const costo = AppState.formLavEsterna ? `
-      <label class="of-lav-costo" for="of-costo-esterne"><span>Costo lavorazione esterna</span>
+      <label class="of-lav-costo" for="of-costo-esterne"><span>Costo lavorazione esterna <small class="od-muted">senza IVA</small></span>
         <span class="of-money-input small"><span>€</span><input id="of-costo-esterne" type="number" step="0.01" min="0" inputmode="decimal"
           value="${escapeHtml(String(AppState.formCostoEsterne ?? ''))}" placeholder="0,00" oninput="AppState.formCostoEsterne = this.value"></span></label>` : '';
   return group('interne', 'INTERNA', AppState.formLavInterna) + group('esterne', 'ESTERNA', AppState.formLavEsterna) + costo;
+}
+// Dati per la redditività dell'ordine: imbustato (solo Salvatore) ed errori (ordine già creato)
+function ofLavCostiHtml() {
+  const err = AppState.formErrori || {};
+  const campo = (id, label, k, passo) => `
+      <label class="of-lav-costo" for="${id}"><span>${label}</span>
+        <span class="of-money-input small"><input id="${id}" type="number" step="${passo}" min="0" inputmode="decimal"
+          value="${escapeHtml(String(err[k] ?? ''))}" placeholder="0" oninput="AppState.formErrori.${k} = this.value"></span></label>`;
+  return (AppState.formTags.includes('Salvatore') ? `
+      <label class="of-lav-tipo"><input type="checkbox" id="of-imbustato" ${AppState.formImbustato ? 'checked' : ''}
+        onchange="AppState.formImbustato = this.checked"><span>Imbustato</span></label>` : '')
+    + (AppState.formEditOrder ? campo('of-err-dtf', 'DTF ristampato (metri)', 'dtf_m', '0.01') + campo('of-err-capi', 'Capi rovinati', 'capi', '1') : '');
+}
+// Errori da salvare: null se non ce ne sono
+function ofErroriModulo() {
+  const n = (v) => Math.max(0, Math.round((parseFloat(v) || 0) * 100) / 100);
+  const e = { dtf_m: n(AppState.formErrori?.dtf_m), capi: Math.round(n(AppState.formErrori?.capi)) };
+  return e.dtf_m || e.capi ? e : null;
 }
 function ofToggleLavTipo(kind, id, on) {
   const sel = AppState.formLavTipi[kind];
@@ -2624,21 +2702,23 @@ function ofUpdateSaldo() {
 }
 
 
-// Allegati dell'ordine per categoria (in files: categoria 'bozza' o 'pagamento', senza = altri allegati)
-const ofFileRiga = (f, onRemove, icona) => `
+// Allegati dell'ordine per categoria (in files: categoria 'modulo', 'bozza' o 'pagamento', senza = altri allegati)
+const ofFileRiga = (f, onRemove, icona, extra = '') => `
     <div class="of-file-riga">
       <span aria-hidden="true">${icona || (f.type?.startsWith('image/') ? '🖼' : '📄')}</span>
       <span class="of-file-nome">${escapeHtml(f.name)}</span>
       <span class="of-file-kb">${(f.size/1024).toFixed(0)} KB</span>
       <button type="button" class="btn-icon" onclick="${onRemove}" aria-label="Togli ${escapeHtml(f.name)}" style="color:var(--priority-urgent);">${Icons.x(13)}</button>
+      ${extra}
     </div>`;
 function renderFormFilesList() {
-  const liste = { 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };
+  const liste = { 'of-modulo-list': 'modulo', 'of-bozze-list': 'bozza', 'of-pagamento-list': 'pagamento', 'of-files-list': '' };
   for (const [id, cat] of Object.entries(liste)) {
     const c = document.getElementById(id);
     if (!c) continue;
-    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`) : '').join('');
+    c.innerHTML = AppState.formFiles.map((f, i) => (f.categoria || '') === cat ? ofFileRiga(f, `removeFormFile(${i})`, '', cat ? '' : trBtnFile(f, i)) : '').join('');
   }
+  trTastoModulo();
 }
 
 function removeFormFile(i) {
@@ -2646,20 +2726,34 @@ function removeFormFile(i) {
   renderFormFilesList();
 }
 
+// Prodotto dell'anagrafica per una riga letta: lo stesso codice può essere di un altro fornitore
+// (B050 è un cappellino TopTex e un calendario Silan), quindi se il fornitore scritto è un altro non vale
+function ofProdottoLetto(codice, fornitore) {
+  const n = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const c = n(codice), f = n(fornitore);
+  if (!c) return null;
+  const stessi = TCFactory._products.filter(p => n(p.codice) === c);
+  const noto = f && TCFactory._suppliers.some(s => n(s.nome) === f);
+  return noto ? stessi.find(p => n(TCFactory.supplierName(p.fornitore_id)) === f) || null : stessi[0] || null;
+}
+
 // Campi e righe letti da "Compila da file" (js/ordine-da-file.js)
-function ofApplyFileOrder(o) {
+// tieni: ordine già creato, cliente e date che ci sono non si toccano
+// rivisto: righe già controllate a mano nella trascrizione, valgono come sono scritte
+function ofApplyFileOrder(o, { tieni = false, rivisto = false } = {}) {
   const text = (v) => String(v ?? '').trim();
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(text(v));
   const set = (id, v) => { const el = document.getElementById(id); if (el && text(v)) el.value = text(v); };
 
-  if (text(o.cliente)) {
+  const pieno = (id) => tieni && !!text(document.getElementById(id)?.value);
+  if (text(o.cliente) && !pieno('of-nome')) {
     const c = ofMatchClient(o.cliente);
     if (c) ofPickClient(c.id);
     else { set('of-nome', ofUpper(o.cliente)); AppState.formClientId = null; ofShowLinkedClient(); }
   }
   if (!text(document.getElementById('of-descrizione')?.value)) set('of-descrizione', o.descrizione);
-  if (isDate(o.data_ordine)) set('of-data', o.data_ordine);
-  if (isDate(o.deadline)) set('of-deadline', o.deadline);
+  if (isDate(o.data_ordine) && !pieno('of-data')) set('of-data', o.data_ordine);
+  if (isDate(o.deadline) && !pieno('of-deadline')) set('of-deadline', o.deadline);
   const urgent = document.getElementById('of-urgent');
   if (o.urgente && urgent && !urgent.checked) { urgent.checked = true; ofUrgentChange(true); }
   ofCheckDeadline();
@@ -2674,12 +2768,12 @@ function ofApplyFileOrder(o) {
       qnt: Number(r.qnt) > 0 ? Number(r.qnt) : '', tg: text(r.tg), prezzo: Number(r.prezzo) > 0 ? Number(r.prezzo) : '',
       ordinato: false, interna: lavIdByName('interne', r.interna), esterna: lavIdByName('esterne', r.esterna), lavEsterna: false, neutro: false };
     row.neutro = r.neutro === true && !row.interna && !row.esterna;
-    const p = modProductByCode(row.codice);
+    const p = ofProdottoLetto(row.codice, row.catalogo);
     if (p) {
       row.productId = p.id;
       row.codice = p.codice;
       row.catalogo = TCFactory.supplierName(p.fornitore_id) || row.catalogo;
-      row.descrizione = p.descrizione || row.descrizione;
+      row.descrizione = (rivisto && row.descrizione) || p.descrizione || row.descrizione;
       if (row.prezzo === '' && p.prezzo !== null && p.prezzo !== undefined) row.prezzo = p.prezzo;
     }
     return row;
@@ -2697,6 +2791,8 @@ function ofApplyFileOrder(o) {
       if (r.interna) storeModInterna(i, r.interna);
       if (r.esterna) storeModEsterna(i, r.esterna);
     });
+    // «St» sul foglio: stampa in casa, il tipo (DTF, plotter…) lo sceglie chi salva
+    if (!AppState.formLavInterna && (o.righe || []).some(r => r.stampa && !text(r.interna) && !text(r.esterna))) ofSetLav(false);
     renderModuleRows();
   }
   return rows.length;
@@ -3336,6 +3432,8 @@ async function submitOrderForm(opts = {}) {
   const priorityId = urgent ? 'urgente'
     : (prevPri && !isUrgentOrder(AppState.formEditOrder) ? prevPri : (TCFactory.getDefaultPriorityId() || 'normale'));
 
+  if (ofLetturaInCorso() && !(await uiConfirm('Sto ancora leggendo il foglio. Salvare senza aspettare le righe?', { ok: 'Salva senza righe' }))) return;
+
   if (!nome) { showToast('Inserisci il cliente', 'error'); document.getElementById('of-nome')?.focus(); return; }
   if (!dataOrdine && !bozza) { showToast('Inserisci una data', 'error'); return; }
   if (AppState.formTags.length === 0 && !bozza) { showToast('Seleziona una tipologia (tag)', 'error'); return; }
@@ -3372,7 +3470,9 @@ async function submitOrderForm(opts = {}) {
       lavInterne: AppState.formLavInterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.interne] : [],
       lavEsterne: AppState.formLavEsterna && !AppState.formLavNeutro ? [...AppState.formLavTipi.esterne] : [],
       ...(AppState.formLavEsterna && !AppState.formLavNeutro && String(AppState.formCostoEsterne ?? '').trim() !== ''
-            && !isNaN(parseFloat(AppState.formCostoEsterne)) ? { costoEsterne: Math.round(parseFloat(AppState.formCostoEsterne) * 100) / 100 } : {}),
+            && !isNaN(parseFloat(AppState.formCostoEsterne)) ? { costoEsterne: Math.round(parseFloat(AppState.formCostoEsterne) * 100) / 100 } : AppState.formLavEsterna && AppState.formBaseModule?.costoEsterne != null ? { costoEsterne: null } : {}),   // campo svuotato
+      ...(AppState.formTags.includes('Salvatore') ? { imbustato: AppState.formImbustato !== false } : {}),
+      ...(ofErroriModulo() || AppState.formBaseModule?.errori ? { errori: ofErroriModulo() } : {}),
       bozza },
   };
   // Cliente collegato solo se il nome scritto è ancora quello del cliente scelto
@@ -3433,7 +3533,7 @@ function ofSaveErrorText(e) {
 // finiscono in Prodotti → Da inserire, collegate all'ordine
 async function ofPendingFromPhoto(rows, orderId) {
   const codes = new Set(AppState.formPhotoCodes);
-  const items = rows.filter(r => r.codice && codes.has(ofNorm(r.codice)) && !modProductByCode(r.codice));
+  const items = rows.filter(r => r.codice && codes.has(ofNorm(r.codice)) && !ofProdottoLetto(r.codice, r.catalogo));
   if (!items.length) return;
   try {
     await TCFactory.addProductsPending(items.map(r => ({
@@ -4309,7 +4409,8 @@ const AvvisoClaude = {
   },
   stop() { clearInterval(this._timer); this._timer = null; document.getElementById('avviso-claude')?.remove(); },
   async controlla() {
-    const { data } = await supabaseClient.rpc('tc_claude_stato').catch(() => ({ data: null }));
+    const { data, error } = await supabaseClient.rpc('tc_claude_stato');
+    if (error) return;   // connessione assente: il riquadro resta com'è, si riprova tra 5 minuti
     let el = document.getElementById('avviso-claude');
     if (!data?.bloccato) { el?.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'avviso-claude'; el.className = 'avviso-claude'; el.setAttribute('role', 'alert'); document.body.appendChild(el); }
@@ -5248,7 +5349,7 @@ async function openCalEventDialog(eventId, dateStr) {
           </div>
         </div>
 
-        <p id="cal-closed-hint" class="settings-section-hint" style="display:${isChiusura?'block':'none'};margin:0;">In questi giorni si fermano task e automazioni: si riprende tutto al rientro.</p>
+        <p id="cal-closed-hint" class="settings-section-hint" style="display:${isChiusura?'block':'none'};margin:0;">In questi giorni si fermano le automazioni: si riprende tutto al rientro.</p>
 
         <div id="cal-users-group" class="form-group" style="display:${isChiusura?'none':'block'}">
           <label class="form-label">${isFerie ? 'Chi è in ferie' : 'Coinvolti'}</label>

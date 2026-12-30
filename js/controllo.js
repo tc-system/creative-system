@@ -27,7 +27,7 @@ const TASK_PRIORITA = [
   { id: 'bassa',   label: 'Bassa',   color: '#94a3b8' },
 ];
 const TASK_AUTONOMIA = [
-  { id: 'solo_task',  label: 'Solo task',  hint: 'Il cervello crea il task per un operatore' },
+  { id: 'solo_task',  label: 'Solo richiesta',  hint: 'Il cervello crea la richiesta, risponde una persona' },
   { id: 'bozza',      label: 'Bozza',      hint: 'Il cervello prepara la risposta, l\'operatore la approva' },
   { id: 'automatico', label: 'Automatico', hint: 'Il cervello risponde da solo, solo se l\'ordine è del mittente e non ha dubbi' },
 ];
@@ -57,86 +57,6 @@ const TASK_CODE = [
   { id: 'stampa',      label: 'Stampa',            color: '#16a34a' },
   { id: 'lavorazione', label: 'Altre lavorazioni', color: '#334155' },
 ];
-// Le code del Centro di controllo (deciso da Riccardo il 2026-11-19; BOZZE in testa dal 2026-11-23):
-//   BOZZE: ordini in lavorazione senza il PDF «<nome ordine> bozza.pdf» sul NAS (task dal Mac mini, sql/bozze-pdf-task.sql)
-//   DTF-FILE: ordini della lista DTF senza file caricati + proposte DTF da approvare
-//   DTF-STAMPA: la coda di stampa di DTF interno con solo ciò che ha i file (conto terzi, cartelle, ordini)
-//               + "Cartella senza ordine" e "Controllare se stampato"
-//   STAMPA: DTF stampati e merce pronta, si applica
-//   ALTRE LAVORAZIONI: tutto il resto che non riguarda i negozi online
-//   NEGOZI: tutto quello dei negozi online (produzione Shopify, mail, indirizzi, giacenze), filtrabile per negozio
-//   SCORTE: le stampe pronte dei negozi (js/scorte-stampe.js), per negozio; il numero = stampe sotto soglia
-const TASK_CODE_Q = [
-  { id: 'bozze',     label: 'BOZZE',             color: '#f59e0b', hint: 'Ordini in lavorazione senza la bozza in PDF sul NAS' },
-  { id: 'dtffile',   label: 'DTF-FILE',          color: '#a855f7', hint: 'Ordini con DTF senza file nella cartella 1. Stampare, e proposte da approvare' },
-  { id: 'dtfstampa', label: 'DTF-STAMPA',        color: '#0ea5e9', hint: 'Coda di stampa al macchinario, nello stesso ordine di DTF interno' },
-  { id: 'stampa',    label: 'STAMPA',            color: '#16a34a', hint: 'DTF stampati e merce pronta: si applica' },
-  { id: 'altre',     label: 'ALTRE LAVORAZIONI', color: '#334155', hint: 'Tutto il resto, tranne i negozi online' },
-  { id: 'negozi',    label: 'NEGOZI',            color: '#ec4899', hint: 'Ordini, mail e spedizioni dei negozi online' },
-  { id: 'scorte',    label: 'SCORTE',            color: '#7c3aed', hint: 'Stampe e articoli dei negozi: si scalano dagli ordini; alla soglia il file della stampa va in 1. Stampare' },
-];
-const TASK_CODE_VECCHIE = { file: 'dtffile', dtf: 'dtfstampa', lavorazione: 'altre' };
-const codaAttiva = () => { const c = TASK_CODE_VECCHIE[Ctrl.coda] || Ctrl.coda; return TASK_CODE_Q.some(x => x.id === c) ? c : TASK_CODE_Q[0].id; };
-// Task dei negozi online: arrivano da Shopify o hanno come brand un negozio (o Live Printing)
-const taskNegozio = (t) => t.fonte === 'shopify' || t.fonte === 'shopify_admin' || TASK_BRAND.some(m => m.id === t.macroarea);
-// Coda di un task. null = non si mostra ("Stampa DTF" della linea produttiva: c'è già l'ordine in DTF-STAMPA)
-function taskCoda(t) {
-  if (t.fonte === 'automazione' && t.fonte_rif?.bozze) return 'bozze';
-  if (t.fonte === 'automazione' && t.fonte_rif?.dtf) {
-    if (/^(proposta|tif|nome):/.test(String(t.fonte_rif.dtf))) return 'dtffile';
-    // Mandato in "Da stampare" con una scadenza: lì c'è la sua riga, il task non si ripete in "Da controllare"
-    return dtfDaStampare()[String(t.fonte_rif.dtf)]?.scadenza ? null : 'dtfstampa';
-  }
-  const c = taskCat(t);
-  if (c === 'dtf') return null;
-  if (c === 'stampa') return 'stampa';
-  return taskNegozio(t) ? 'negozi' : 'altre';
-}
-// Righe della coda DTF interno divise tra DTF-FILE (ordini senza file, tranne quelli con una proposta da
-// approvare: c'è già il task) e DTF-STAMPA (cartelle e ordini con i file; negozi e conto terzi come K1 no, si sa)
-function codaDtfRighe() {
-  const coda = typeof dtfCoda === 'function' ? dtfCoda() : [];
-  const senzaFile = (x) => x.kind === 'order' && !dtfOrderStats(x.o).files;
-  const proposta = (x) => typeof DtfPrep !== 'undefined' && ['proposta', 'approvato'].includes(DtfPrep.get(x.id)?.esito);
-  // Cartelle e ordini con un task aperto in "Da controllare": in "Da stampare" solo dopo che li mandi tu con una scadenza
-  const daStampare = dtfDaStampare();
-  const chiave = (x) => x.kind === 'cartella' ? `senza:${x.c.nome}` : x.kind === 'order' ? `mancante:${x.id}` : null;
-  const controllo = new Set((Ctrl.tasks || []).filter(t => t.fonte === 'automazione' && TASK_APERTI.includes(t.stato)
-    && /^(senza|mancante):/.test(String(t.fonte_rif?.dtf || ''))).map(t => String(t.fonte_rif.dtf)));
-  const scad = (x) => daStampare[chiave(x)]?.scadenza || null;
-  let stampa = coda.filter(x => x.kind !== 'negozio' && x.kind !== 'ct' && !senzaFile(x)
-    // Cartelle col Fatto appena premuto: via subito, il Mac mini sposta i file entro 10 minuti
-    && !(x.kind !== 'order' && typeof dtfStampatoInCorso === 'function' && dtfStampatoInCorso(x.c.nome))
-    && !(controllo.has(chiave(x)) && !scad(x)));
-  // Cartelle mandate da "Da controllare": al posto della loro scadenza, prima degli ordini che scadono dopo
-  const mandate = stampa.filter(x => x.kind === 'cartella' && scad(x)).sort((a, b) => scad(a).localeCompare(scad(b)));
-  stampa = stampa.filter(x => !mandate.includes(x));
-  mandate.forEach(x => {
-    const i = stampa.findIndex(y => y.kind === 'order' && ordineScad(y.o) > scad(x));
-    stampa.splice(i < 0 ? stampa.length : i, 0, x);
-  });
-  return { file: coda.filter(x => senzaFile(x) && !proposta(x)).map(x => x.o), stampa, scad };
-}
-
-// "Da controllare" → "Da stampare" con una scadenza: app_settings dtf_da_stampare = {"senza:<cartella>" | "mancante:<ordine>": {scadenza, at}}
-const DTF_DA_STAMPARE_KEY = 'dtf_da_stampare';
-const dtfDaStampare = () => (typeof TCFactory !== 'undefined' && TCFactory._settings?.[DTF_DA_STAMPARE_KEY]) || {};
-async function dtfMandaInStampa(rif) {
-  const prima = dtfDaStampare()[rif]?.scadenza;
-  const data = await uiPrompt('Entro quando va stampato? Va in «Da stampare» al posto della sua scadenza.',
-    { title: 'Manda in Da stampare', type: 'date', value: prima || ctrlOggi(), ok: 'Manda in stampa' });
-  if (!data) return;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) { showToast('Data non valida', 'error'); return; }
-  // Si tengono solo le voci con un task ancora aperto
-  const aperti = new Set((Ctrl.tasks || []).filter(t => TASK_APERTI.includes(t.stato)).map(t => String(t.fonte_rif?.dtf || '')));
-  const tutte = Object.fromEntries(Object.entries(dtfDaStampare()).filter(([k]) => aperti.has(k)));
-  tutte[rif] = { scadenza: data, at: new Date().toISOString() };
-  try {
-    await TCFactory.setSetting(DTF_DA_STAMPARE_KEY, tutte);
-    showToast(`In «Da stampare» entro il ${TCFactory.formatDate(data)}`);
-  } catch (e) { console.error('[dtf da stampare]', e); showToast('Non salvato: riprova', 'error'); }
-  refreshControlPage();
-}
 const TASK_TAG_ESCLUSI = new Set(['test']);
 function taskTagCategorie() {
   return (typeof TCFactory !== 'undefined' ? TCFactory.getTags() : [])
@@ -157,42 +77,6 @@ function taskBrand(t) {
   const o = taskOrdineGest(t);
   const tag = (o?.tags || []).map(taskSlug).find(id => [...TASK_BRAND, ...taskTagCategorie()].some(c => c.id === id));
   return tag || '_';
-}
-// Categoria in coda: gli ordini da stampare nelle code di produzione, il resto (mail, indirizzi, giacenze…) nel suo brand
-function taskCat(t) {
-  if (taskLavoro(t) !== 'stampa') return taskBrand(t);
-  const ev = t.fonte_rif?.evento_id || '', tipo = Ctrl.tipo(t.tipo_id);
-  if (/:stampa_dtf$/.test(ev) || tipo?.competenza === 'stampa_dtf' || /^stampa dtf/i.test(tipo?.nome || '')) return 'dtf';
-  if (/:applica_dtf$/.test(ev) && taskOrdineGest(t)?.stages?.merceCompleta?.done) return 'stampa';
-  return 'lavorazione';
-}
-
-// Consegna attuale di un ordine del gestionale ('9' = senza consegna, in fondo)
-const ordineScad = (o) => TCFactory.getEffectiveDeadline?.(o)?.date || o?.deadline || '9';
-// Coda File: "Fatto" toglie l'ordine dalla coda per tutti (impostazione condivisa)
-const CODA_FILE_KEY = 'coda_file_fatti';
-const codaFileFatti = () => new Set(TCFactory._settings?.[CODA_FILE_KEY]?.ids || []);
-async function codaFileFatto(id) {
-  const ids = [...codaFileFatti(), id];
-  try {
-    await TCFactory.setSetting(CODA_FILE_KEY, { ids });
-    showToast(`"${TCFactory.getOrderById(id)?.nome || id}": file fatti ✓`);
-  } catch { showToast('Impossibile segnare come fatto', 'error'); }
-  refreshControlPage();
-}
-
-// Da stampare o servizio: le lavorazioni degli ordini da una parte; mail, messaggi, giacenze, pagamenti dall'altra
-const TASK_COMP_STAMPA = new Set(['ddt', 'preparazione', 'lavorazione', 'spedizione', 'prep_file', 'stampa_dtf', 'stampa_uv', 'stampa_mimaki',
-  'incisione_laser', 'ordine_fornitori', 'creazione_pacchi', 'evasione', 'ext_ricamo', 'ext_serigrafia', 'ext_manifattura', 'ext_arti',
-  'check_ricamo', 'check_serigrafia', 'check_manifattura', 'check_arti']);
-function taskLavoro(t) {
-  // Chi scrive al cliente fa servizio, anche se il task parla di un ordine
-  if (t.fonte === 'mail' || t.mail_id || t.bozza_risposta) return 'servizio';
-  const tipo = Ctrl.tipo(t.tipo_id);
-  if (tipo && /dati mancanti|conferma al cliente|nota ordine/i.test(tipo.nome)) return 'servizio';
-  if (tipo?.competenza) return TASK_COMP_STAMPA.has(tipo.competenza) ? 'stampa' : 'servizio';
-  if (tipo && /stampa/i.test(tipo.nome)) return 'stampa';
-  return taskProduttivo(t) || t.fonte === 'file' ? 'stampa' : 'servizio';
 }
 // Competenze: voci "area:competenza" con primario e secondario (competenze_responsabili); i task senza negozio sono dell'area "produzione"
 const TASK_COMPETENZE = [
@@ -272,9 +156,6 @@ const TASK_APERTI = ['da_fare', 'in_lavorazione', 'in_pausa', 'rimandato'];
 const TASK_CON_MOTIVO = ['rimandato', 'bloccato', 'non_completato'];
 // Chiusure fatte dal cervello (supabase/functions/cervello/verifica.ts): il motivo si mostra anche da completato
 const taskMotivoVisibile = (stato, motivo) => !!motivo && (TASK_CON_MOTIVO.includes(stato) || (stato === 'completato' && motivo.startsWith('Chiuso in automatico')));
-// Campioni minimi prima di proporre il tempo reale come nuovo standard
-const TASK_CAMPIONI_MIN = 5;
-
 const taskStato = (id) => TASK_STATI.find(s => s.id === id) || TASK_STATI[0];
 const taskPrio  = (id) => TASK_PRIORITA.find(p => p.id === id) || TASK_PRIORITA[2];
 
@@ -312,10 +193,6 @@ const taskProduttivo = (t) => (t.fonte === 'gestionale' && /^prod:/.test(t.fonte
     && !/:(ordinare|fattura|incasso|controllo:.*)$/.test(t.fonte_rif.evento_id))
   || (t.fonte === 'shopify' && ['prep', 'lav', 'spedire'].includes(t.fonte_rif?.fase));
 const taskInProva = (t) => !!Ctrl.tempiTest?.attivo && taskProduttivo(t);
-const taskMisurato = (t) => taskProduttivo(t) && (t.stato === 'in_lavorazione' || t.lavorato_sec > 0);
-// I task di una persona: quelli che ha preso e quelli liberi designati a lei
-const taskMio = (t, nick) => t.assegnato_a === nick || (!t.assegnato_a && t.designato === nick);
-
 const CtrlIcons = {
   play:  (s = 14) => `<svg viewBox="0 0 24 24" fill="currentColor" width="${s}" height="${s}" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>`,
   pause: (s = 14) => `<svg viewBox="0 0 24 24" fill="currentColor" width="${s}" height="${s}" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>`,
@@ -330,7 +207,7 @@ const CtrlIcons = {
 // ─────────────────────────────────────────────
 
 const Ctrl = {
-  view: 'giorno',        // giorno (sezione Tasks) | cervello | collegamenti | automazioni | competenze | squadra | report (Centro di controllo)
+  view: 'cervello',      // scheda aperta del Centro di controllo
   viewCtrl: 'cervello',  // ultima scheda aperta nel Centro di controllo
   giorno: ctrlOggi(),    // giorno mostrato
   macroarea: null,       // filtro per brand dei task di una persona (null = tutti)
@@ -340,16 +217,9 @@ const Ctrl = {
   users: [],             // nickname dello staff
   operatori: [],         // impostazioni del piano del giorno (task_operatori)
   responsabili: {},      // voce "area:competenza" → { primario, secondario }
-  flusso: null,          // task entrati e chiusi nel giorno (tutto il team)
-  assenti: new Set(),    // chi è in ferie o a un evento nel giorno scelto
   problemi: [],          // collegamenti con problemi, in cima alla pagina (solo admin)
-  persona: null,         // admin: tutti i task di questa persona al posto della pagina
-  punteggi: {},          // operatore → punteggio del giorno mostrato
-  punteggi7: {},         // operatore → punteggio degli ultimi 7 giorni
-  tempi: {},             // tipo_id → { campioni, mediana_minuti }
   loaded: false,
   error: null,
-  badge: 0,              // task aperti di oggi della persona collegata
   _channel: null,
   _reloadTimer: null,
   _tick: null,
@@ -375,27 +245,13 @@ const Ctrl = {
     const d = this.giorno;
     try {
       const aperti = TASK_APERTI.join(',');
-      const ini = new Date(`${d}T00:00:00`), fin = new Date(ini.getTime() + 86400000);
-      const [tasks, tipi, users, prova, fatti, chiusi] = await Promise.all([
+      const [tasks, tipi, users] = await Promise.all([
         supabaseClient.from('tasks').select('*')
           .or(`giorno.eq.${d},and(giorno.lt.${d},stato.in.(${aperti}))`)
           .order('created_at'),
         supabaseClient.from('task_tipi').select('*').order('nome'),
         this.users.length ? null : TCAuth.listUsers().catch(() => []),
-        supabaseClient.from('app_settings').select('key, value').in('key', ['tempi_test', 'team_ordine']),
-        // Task chiusi dall'utente nel giorno, anche se erano in lista da prima
-        supabaseClient.from('tasks').select('*').eq('stato', 'completato').eq('assegnato_a', this._me())
-          .gte('completato_at', ini.toISOString()).lt('completato_at', fin.toISOString()).order('completato_at', { ascending: false }),
-        // Task chiusi nel giorno da tutti: per il team (fatti e ore) e il lavoro di Claude
-        supabaseClient.from('tasks').select('*').eq('stato', 'completato')
-          .gte('completato_at', ini.toISOString()).lt('completato_at', fin.toISOString()).order('completato_at', { ascending: false }),
       ]);
-      this.mieiFatti = fatti?.data || [];
-      this.chiusiOggi = chiusi?.data || [];
-      this.claudeFatti = this.chiusiOggi.filter(t => t.assegnato_a === 'claude' || ['github', 'claude_code'].includes(t.fonte));
-      const imp = Object.fromEntries((prova?.data || []).map(r => [r.key, r.value]));
-      this.tempiTest = imp.tempi_test || {};
-      this.teamOrdine = Array.isArray(imp.team_ordine) ? imp.team_ordine : [];
       if (tasks.error) throw this._fail(tasks.error);
       if (tipi.error)  throw this._fail(tipi.error);
       this.tasks = tasks.data || [];
@@ -404,29 +260,14 @@ const Ctrl = {
       if (users) this.users = users.filter(u => !TASK_ESCLUSI.has(u.nickname)).map(u => u.nickname);
 
       if (TCAuth.isAdmin()) {
-        // Flusso del giorno: task entrati e chiusi da tutto il team (gli stessi che conta l'avanzamento)
-        const conta = () => supabaseClient.from('tasks').select('id', { count: 'exact', head: true });
-        const [oggi, sette, tempi, operatori, problemi, responsabili, calendario, reti, entrati, chiusi] = await Promise.all([
-          this._rpc('tc_task_punteggi', { p_dal: d, p_al: d }),
-          this._rpc('tc_task_punteggi', { p_dal: ctrlAddDays(d, -6), p_al: d }),
-          this._rpc('tc_task_tempi_reali'),
+        const [operatori, problemi, responsabili] = await Promise.all([
           supabaseClient.from('task_operatori').select('*'),
           this._rpc('tc_problemi_collegamenti').catch(() => ({ problemi: [] })),
           supabaseClient.from('competenze_responsabili').select('*'),
-          supabaseClient.from('calendar_events').select('user_ids').lte('date_from', d).gte('date_to', d).in('event_type', ['ferie', 'impegno']),
-          supabaseClient.from('presenze_reti').select('*').order('aggiunta_at'),
-          conta().gte('created_at', ini.toISOString()).lt('created_at', fin.toISOString()),
-          conta().eq('stato', 'completato').gte('completato_at', ini.toISOString()).lt('completato_at', fin.toISOString()),
         ]);
-        this.flusso = entrati.error || chiusi.error ? null : { entrati: entrati.count || 0, chiusi: chiusi.count || 0 };
-        this.reti = reti.data || [];
-        this.assenti = new Set((calendario.data || []).flatMap(e => e.user_ids || []));
         this.responsabili = Object.fromEntries((responsabili.data || []).map(r => [r.voce, r]));
         this.operatori = operatori.data || [];
         this.problemi = problemi.problemi || [];
-        this.punteggi  = Object.fromEntries((oggi.punteggi || []).map(p => [p.operatore, p]));
-        this.punteggi7 = Object.fromEntries((sette.punteggi || []).map(p => [p.operatore, p]));
-        this.tempi     = Object.fromEntries((tempi.tempi || []).map(t => [t.tipo_id, t]));
       }
       this.error = null;
     } catch (e) {
@@ -435,20 +276,9 @@ const Ctrl = {
     this.loaded = true;
   },
 
-  async loadBadge() {
-    // All'admin la coda da assegnare, agli altri i propri task
-    const q = supabaseClient.from('tasks').select('id', { count: 'exact', head: true }).lte('giorno', ctrlOggi()).in('stato', TASK_APERTI);
-    const me = this._me();
-    const { count, error } = await (TCAuth.isAdmin() ? q.is('assegnato_a', null).is('designato', null)
-      : q.or(`assegnato_a.eq.${me},and(assegnato_a.is.null,designato.eq.${me})`));
-    const n = error ? 0 : (count || 0);
-    if (n !== this.badge) { this.badge = n; renderSidebar(); }
-  },
-
   // Aggiornamento in tempo reale: qualsiasi modifica ai task ricarica la pagina aperta
   start() {
     if (!Nav.isAllowed('comunicazione') && !Nav.isAllowed('controllo')) return;
-    this.loadBadge();
     this._channel = supabaseClient.channel('tasks')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => this._scheduleReload())
       .subscribe();
@@ -459,14 +289,13 @@ const Ctrl = {
     fermaConsumiInDiretta();
     clearTimeout(this._reloadTimer);
     clearInterval(this._tick);
-    Object.assign(this, { _channel: null, _tick: null, tasks: [], tipi: [], users: [], punteggi: {}, punteggi7: {},
-      tempi: {}, loaded: false, error: null, badge: 0, view: 'giorno', viewCtrl: 'cervello', giorno: ctrlOggi() });
+    Object.assign(this, { _channel: null, _tick: null, tasks: [], tipi: [], users: [],
+      loaded: false, error: null, view: 'cervello', viewCtrl: 'cervello', giorno: ctrlOggi() });
   },
 
   _scheduleReload() {
     clearTimeout(this._reloadTimer);
     this._reloadTimer = setTimeout(async () => {
-      this.loadBadge();
       if (!ctrlAperto()) return;
       await this.load();
       refreshControlPage();
@@ -520,21 +349,6 @@ const Ctrl = {
 
 window.Ctrl = Ctrl;
 
-// Ordine dentro un gruppo: in corso, poi priorità, poi scadenza, poi arrivo
-// Ordine dei task (deciso da Riccardo il 2026-11-19): prima la scadenza, a parità la data di creazione.
-// Per i task di un ordine del gestionale contano la consegna attuale dell'ordine e la sua data,
-// non i valori copiati nel task quando è nato. Priorità e "in lavorazione" non contano più.
-function taskScadVera(t) {
-  const o = taskOrdineGest(t);
-  if (o) return ordineScad(o);
-  return t.scadenza ? ctrlGiornoDi(t.scadenza) : '9';
-}
-const taskCreato = (t) => taskOrdineGest(t)?.dataOrdine || String(t.created_at || '');
-const taskCmp = (a, b) => taskScadVera(a).localeCompare(taskScadVera(b)) || taskCreato(a).localeCompare(taskCreato(b));
-function sortTasks(list) {
-  return list.slice().sort(taskCmp);
-}
-
 // ─────────────────────────────────────────────
 // PAGINA
 // ─────────────────────────────────────────────
@@ -561,7 +375,7 @@ async function openControlPage() {
 async function apriTaskDaLink(id) {
   if (!Ctrl.get(id)) {
     const { data } = await supabaseClient.from('tasks').select('*').eq('id', id).maybeSingle();
-    if (!data) { uiAlert('Il task non esiste più o non hai accesso.'); return; }
+    if (!data) { uiAlert('La richiesta non esiste più o non hai accesso.'); return; }
     if (!Ctrl.get(id)) Ctrl.tasks.push(data);
   }
   if (ctrlAperto()) openTaskDetail(id);
@@ -594,21 +408,6 @@ function refreshControlPage() {
   ctrlAltezzaBarra();
 }
 
-// Scelta del giorno nella testata della pagina (la inserisce renderHeader)
-function controlDayNav() {
-  if (!ctrlAperto() || !['giorno', 'squadra'].includes(Ctrl.view)) return '';
-  return `
-    <div class="ctrl-daynav" role="group" aria-label="Giorno">
-      <button class="btn-icon" onclick="setControlDay('${ctrlAddDays(Ctrl.giorno, -1)}')" aria-label="Giorno prima">${Icons.chevronLeft(16)}</button>
-      <label class="ctrl-day-label">
-        <span>${ctrlFmtGiorno(Ctrl.giorno)}</span>
-        <input type="date" value="${Ctrl.giorno}" onchange="setControlDay(this.value)" aria-label="Scegli il giorno">
-      </label>
-      <button class="btn-icon" onclick="setControlDay('${ctrlAddDays(Ctrl.giorno, 1)}')" aria-label="Giorno dopo">${Icons.chevronRight(16)}</button>
-      ${Ctrl.giorno !== ctrlOggi() ? `<button class="ctrl-today" onclick="setControlDay()">${CtrlIcons.undo(13)} Oggi</button>` : ''}
-    </div>`;
-}
-
 async function setControlView(view) {
   if (!(await leaveRulesOk())) return;
   Ctrl.view = Ctrl.viewCtrl = view;
@@ -628,15 +427,6 @@ function loadControlExtras() {
   if (Ctrl.view === 'uso') loadUsoMac();
   if (Ctrl.view === 'costi') loadControlCosti();
   if (Ctrl.view === 'costivivi') loadCostiVivi();
-  if (Ctrl.view === 'questionario') loadQuestionarioRisultati();
-}
-
-async function setControlDay(iso) {
-  Ctrl.giorno = iso || ctrlOggi();
-  Ctrl.loaded = false;
-  refreshControlPage();
-  await Ctrl.load();
-  refreshControlPage();
 }
 
 function renderControlPage() {
@@ -655,10 +445,9 @@ function renderControlPage() {
   }
 
   // Competenze, Team e Uso dei Mac tolte dalla barra il 2026-12-14 (il codice e le automazioni restano)
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi'], ['questionario', 'Questionario']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ...(TCAuth.vedeRedditivita() ? [['margini', 'Margini']] : []), ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
-    : Ctrl.view === 'squadra' ? renderControlTeam()
     : Ctrl.view === 'cervello' ? renderControlBrain()
     : Ctrl.view === 'collegamenti' ? renderControlLinks()
     : Ctrl.view === 'automazioni' ? renderControlAutomations()
@@ -669,10 +458,9 @@ function renderControlPage() {
     : Ctrl.view === 'attivazioni' ? renderControlAttivazioni()
     : Ctrl.view === 'uso' ? renderUsoMac()
     : Ctrl.view === 'costi' ? renderControlCosti()
-    : Ctrl.view === 'margini' ? renderMargini()
+    : Ctrl.view === 'margini' && TCAuth.vedeRedditivita() ? renderMargini()
     : Ctrl.view === 'costivivi' ? renderCostiVivi()
-    : Ctrl.view === 'questionario' ? renderQuestionarioRisultati()
-    : renderControlMyDay();
+    : renderControlBrain();
 
   root.innerHTML = `
     ${tabs.length > 1 ? `<div class="lav-boxes-wrap ctrl-schede">
@@ -706,672 +494,12 @@ function startControlTicker() {
 
 // ── Tasks ──
 
-// I task di una persona: i propri per l'operatore, quelli di chi ha scelto per l'admin
-function renderControlMyDay(persona = null) {
-  if (TCAuth.isAdmin() && !persona) return renderControlAdminTasks();
-  const me = persona || Ctrl._me(), d = Ctrl.giorno;
-  const mine = Ctrl.tasks.filter(t => taskMio(t, me));
-  const delGiorno = mine.filter(t => t.giorno === d);
-  const arretrati = mine.filter(t => t.giorno < d);
-  const coda = persona ? [] : Ctrl.tasks.filter(t => !t.assegnato_a && t.designato !== me);
-
-  const daFare   = delGiorno.filter(t => ['da_fare', 'in_lavorazione', 'in_pausa', 'rimandato'].includes(t.stato));
-  const bloccati = delGiorno.filter(t => t.stato === 'bloccato');
-  const chiusi   = delGiorno.filter(t => ['completato', 'non_completato'].includes(t.stato));
-
-  const minTot  = delGiorno.filter(t => t.stato !== 'bloccato').reduce((s, t) => s + (t.minuti_stimati || 0), 0);
-  const minFatti = delGiorno.filter(t => t.stato === 'completato').reduce((s, t) => s + (t.minuti_stimati || 0), 0);
-
-  // Il negozio si dice una volta sola: sulla riga solo se nella lista ce ne sono diversi
-  const aperti = [...daFare, ...arretrati, ...bloccati];
-  const negoziLista = new Set(aperti.map(taskCat));
-  const conNegozio = aperti.filter(t => taskCat(t) !== '_');
-  const unicoNegozio = negoziLista.size === 1 && conNegozio[0] ? taskCatInfo(taskCat(conNegozio[0])) : null;
-  const vedi = (list) => Ctrl.macroarea ? list.filter(t => taskCat(t) === Ctrl.macroarea) : list;
-  const visibili = vedi(aperti);
-  const opts = { showStore: !Ctrl.macroarea && negoziLista.size > 1, showAuto: false };
-  const barraNegozi = new Set(conNegozio.map(taskCat)).size > 1 || Ctrl.macroarea;
-
-  // Il tasto giallo va solo sul prossimo task da fare
-  Ctrl._prossimo = (sortTasks(vedi(daFare))[0] || sortTasks(vedi(arretrati))[0] || sortTasks(vedi(coda))[0])?.id;
-
-  const stat = (label, value, sub = '', glow = 'var(--brand-gold)') => `
-    <div class="glass-card stat-card">
-      <div class="stat-card-glow" style="background:${glow};"></div>
-      <div class="stat-card-label">${label}</div>
-      <div class="stat-card-value">${value}</div>
-      ${sub ? `<div class="ctrl-stat-sub">${sub}</div>` : ''}
-    </div>`;
-
-  return `
-    ${persona ? `<div class="ctrl-persona-head">
-      <button type="button" class="ctrl-btn" onclick="openPersonTasks(null)">${Icons.chevronLeft(14)} Tutto il team</button>
-      ${Ctrl.assenti.has(me) && me !== 'claude' ? '<span class="ctrl-preview-off">Assente</span>' : ''}</div>` : renderPresenzeOggi()}
-    <div class="stat-grid ctrl-stats">
-      ${stat('Task', `${chiusi.filter(t => t.stato === 'completato').length}/${delGiorno.length}`, 'completati', '#22c55e')}
-      ${stat('Tempo stimato', `${ctrlFmtMin(minFatti)} <small>/ ${ctrlFmtMin(minTot)}</small>`, 'dei task completati', '#6366f1')}
-      ${stat('Da fare', ctrlFmtMin(minTot - minFatti), 'stima del lavoro che resta', '#f59e0b')}
-    </div>
-
-    ${renderTaskDuo(me, persona)}
-    ${chiusi.length ? `
-      <details class="glass-card page-card ctrl-group ctrl-closed">
-        <summary class="page-card-head"><h2>Chiusi</h2><span class="table-count">${chiusi.length}</span></summary>
-        <div class="task-list task-stack">${sortTasks(chiusi).map(t => renderTaskRow(t)).join('')}</div>
-      </details>` : ''}`;
-}
-
-// Apertura di Tasks: a sinistra i task assegnati alla persona, a destra la coda comune
-function renderTaskDuo(me, persona = null) {
-  const d = Ctrl.giorno;
-  const mine = Ctrl.tasks.filter(t => taskMio(t, me));
-  const delGiorno = mine.filter(t => t.giorno === d);
-  const arretrati = mine.filter(t => t.giorno < d && !taskChiuso(t));
-  const daFare   = delGiorno.filter(t => ['da_fare', 'in_lavorazione', 'in_pausa', 'rimandato'].includes(t.stato));
-  const bloccati = delGiorno.filter(t => t.stato === 'bloccato');
-  const coda = persona ? [] : Ctrl.tasks.filter(t => !t.assegnato_a && !taskChiuso(t) && t.designato !== me);
-  const aperti = [...daFare, ...arretrati, ...bloccati];
-  const negoziLista = new Set(aperti.map(taskCat));
-  const conNegozio = aperti.filter(t => taskCat(t) !== '_');
-  const unicoNegozio = negoziLista.size === 1 && conNegozio[0] ? taskCatInfo(taskCat(conNegozio[0])) : null;
-  const vedi = (list) => Ctrl.macroarea ? list.filter(t => taskCat(t) === Ctrl.macroarea) : list;
-  const visibili = vedi(aperti);
-  const opts = { showStore: !Ctrl.macroarea && negoziLista.size > 1, showAuto: false };
-  const barraNegozi = new Set(conNegozio.map(taskCat)).size > 1 || Ctrl.macroarea;
-  if (!persona) {
-    // I task sono tutti comuni: la coda prende lo spazio, a destra quello che ho chiuso
-    const comuni = Ctrl.tasks.filter(t => !taskChiuso(t) && (!t.assegnato_a || t.assegnato_a === me));
-    return `
-    <div class="tk-split is-coda">
-      ${renderTaskQueue(comuni, 'Nessun task in coda comune.')}
-      ${renderTaskFatti()}
-    </div>`;
-  }
-  return `
-    <div class="tk-split ${coda.length || !persona ? '' : 'is-solo'}">
-      <section class="glass-card page-card ctrl-group tk-split-box">
-        <div class="page-card-head"><h2>${persona ? `Task di <span class="ctrl-persona-nome">${escapeHtml(me)}</span>` : 'I miei task'}</h2><span class="table-count">${visibili.length}</span>
-          ${unicoNegozio ? `<span class="ctrl-group-hint ctrl-macro-tag" style="--m:${unicoNegozio.color};">${unicoNegozio.label}</span>` : ''}</div>
-        ${barraNegozi ? taskMacroBar(aperti) : ''}
-        ${taskAutoNote(visibili)}
-        <div class="tk-split-list">
-          ${taskSub('Da fare', vedi(daFare), opts)}
-          ${taskSub('Arretrati', vedi(arretrati), opts)}
-          ${taskSub('Bloccati', vedi(bloccati), opts)}
-          ${visibili.length ? '' : `<div class="empty-list">${aperti.length ? 'Nessun task per questo negozio.' : d === ctrlOggi() ? 'Niente da fare per oggi.' : 'Nessun task per questo giorno.'}</div>`}
-        </div>
-      </section>
-      ${persona ? '' : renderTaskQueue(coda, 'Nessun task in coda comune.')}
-    </div>`;
-}
-
-// Tempo reale del giorno, in minuti: dall'orario di ingresso (o dalla prima operazione, se viene prima)
-// fino a adesso; per i giorni passati fino all'ultimo task chiuso
-function tempoRealeGiorno(list, d) {
-  const oggi = d === ctrlOggi();
-  const ms = (x) => x ? new Date(x).getTime() : NaN;
-  const inizi = list.map(t => ms(t.completato_at) - (t.lavorato_sec || 0) * 1000);
-  const ora = Presenze.stato?.me?.ora_inizio;
-  if (ora) inizi.push(new Date(`${d}T${ora}:00`).getTime());
-  if (oggi) inizi.push(ms(Presenze.stato?.me?.confermato_at));
-  const inizio = Math.min(...inizi.filter(Number.isFinite));
-  const fine = oggi ? Date.now() : Math.max(...list.map(t => ms(t.completato_at)).filter(Number.isFinite));
-  if (!Number.isFinite(inizio) || !Number.isFinite(fine) || fine <= inizio) return 0;
-  return Math.round((fine - inizio) / 60000);
-}
-
-// Pannello a destra: i task chiusi dall'utente nel giorno, con il resoconto
-function renderTaskFatti() {
-  const list = Ctrl.mieiFatti || [];
-  const d = Ctrl.giorno;
-  const stimati = list.reduce((n, t) => n + (t.minuti_stimati || 0), 0);
-  const reale = tempoRealeGiorno(list, d);
-  const oper = reale && stimati ? Math.round(stimati / reale * 100) : null;
-  return `
-    <aside class="glass-card page-card ctrl-group tk-fatti">
-      <div class="page-card-head"><h2>Fatti da me</h2><span class="table-count">${list.length}</span></div>
-      <div class="tk-fatti-sum">
-        <div><strong>${list.length}</strong><span>task chiusi</span></div>
-        <div><strong>${reale ? ctrlFmtMin(reale) : '—'}</strong><span>tempo reale</span></div>
-        <div><strong>${ctrlFmtMin(stimati)}</strong><span>tempo stimato</span></div>
-        <div class="tk-oper ${oper == null ? '' : oper >= 100 ? 'is-top' : oper >= 75 ? 'is-ok' : oper >= 50 ? 'is-mid' : 'is-low'}" style="--p:${Math.min(oper || 0, 100)}%;--s:${oper > 100 ? Math.min((oper - 100) / 100, 1).toFixed(2) : 0};">
-          <strong>${oper == null ? '—' : `${oper}%`}</strong><span>operatività</span>
-          <i class="tk-oper-track"><i class="tk-oper-bar"><b></b></i>${oper > 100 ? '<i class="tk-oper-spark" aria-hidden="true"><s></s><s></s><s></s><s></s></i>' : ''}</i></div>
-      </div>
-      ${list.length ? `<ul class="tk-fatti-list">${list.map(t => {
-        const macro = taskBrand(t) === '_' ? null : taskCatInfo(taskBrand(t));
-        return `
-          <li><button type="button" onclick="openTaskDetail('${t.id}')" title="${escapeHtml(t.titolo)}">
-            <span class="tk-fatti-ok" aria-hidden="true">${CtrlIcons.check(12)}</span>
-            <span class="tk-fatti-txt"><strong>${escapeHtml(t.titolo)}</strong>
-              <small>${ctrlFmtOra(t.completato_at)}${macro ? ` · <span style="color:${macro.color};">${escapeHtml(macro.label)}</span>` : ''}${t.minuti_stimati ? ` · ${ctrlFmtMin(t.minuti_stimati)}` : ''}</small></span>
-          </button></li>`;
-      }).join('')}</ul>`
-        : `<div class="empty-list">Ancora nessun task chiuso${d === ctrlOggi() ? ' oggi' : ''}.</div>`}
-    </aside>`;
-}
-
 // ── Tasks (admin): panoramica di produzione ──
 // L'admin non ha task suoi: numeri del giorno, cosa gestire subito, carico del team e la tabella di tutti i task
 
-const TASK_TABS = [
-  ['coda', 'Coda di lavorazione'], ['oggi', 'Oggi'], ['ritardo', 'In ritardo'], ['assegnare', 'Senza designato'], ['chiusi', 'Completati'], ['tutti', 'Tutti'],
-];
-const TASK_PAGINA = 50;
-const TaskView = { tab: 'coda', brand: '', tipo: '', chi: '', prio: '', stato: '', scad: '', q: '', ordina: 'scadenza', limite: TASK_PAGINA, sel: new Set(), bulkChi: '' };
-// prio: solo 'urgente', dal riquadro Urgenti in alto (i task non hanno più una priorità da scegliere)
-const TASK_FILTRI = ['brand', 'tipo', 'chi', 'prio', 'stato', 'scad', 'q'];
-
-const TkIcons = {
-  alert: (s = 22) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}" aria-hidden="true"><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
-  user: (s = 22) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>`,
-  list: (s = 18) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>`,
-  layers: (s = 22) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`,
-  code: (s = 17) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
-  arrow: (s = 15) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="${s}" height="${s}" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
-};
-
 const taskChiuso = (t) => ['completato', 'non_completato'].includes(t.stato);
-// Scadenza vera (giorno), null se il task non ne ha: il giorno in lista è un'altra cosa
-const taskScad = (t) => t.scadenza ? ctrlGiornoDi(t.scadenza) : null;
-const taskScaduto = (t) => !!t.scadenza && !taskChiuso(t) && new Date(t.scadenza) < new Date();
-// Per ordinare: prima chi ha la scadenza, poi chi è in lista da più tempo
-const taskCmpScad = (a, b) => (taskScad(a) || '9').localeCompare(taskScad(b) || '9') || a.giorno.localeCompare(b.giorno);
-const taskInListaTesto = (t) => {
-  if (t.giorno >= ctrlOggi()) return '';
-  return `in lista dal ${taskDataBreve(t.giorno)}`;
-};
-// Carico di una persona: task aperti non bloccati, minuti stimati, ore della giornata se impostate nel piano
-// Aperti: presi dalla persona o liberi col suo nome come designato
-function taskCarico(nick, extra = 0) {
-  const suoi = Ctrl.tasks.filter(t => taskMio(t, nick) && !taskChiuso(t) && t.stato !== 'bloccato');
-  const min = suoi.reduce((n, t) => n + (t.minuti_stimati || 0), 0) + extra;
-  const cap = Ctrl.operatori.find(o => o.nickname === nick)?.minuti_giorno || null;
-  return { n: suoi.length, min, cap, pct: cap ? Math.round(min / cap * 100) : null };
-}
-const taskCaricoTesto = (c) => `${ctrlFmtMin(c.min)}${c.cap ? ` / ${ctrlFmtMin(c.cap)}` : ''}`;
-
-// Titolo "Attività · Cliente · ordine #123": l'attività a sinistra, il cliente nella sua colonna
-function taskParti(t) {
-  // Commit: il titolo intero è l'attività, il progetto sta nel cliente
-  if (t.fonte === 'shopify_admin') return { attivita: t.titolo.replace(/^[^:]+:\s*/, 'Modifiche al sito: '), cliente: '', ordine: null };
-  // Lavoro sui file (TC Lavoro): il titolo è il cliente
-  if (t.fonte === 'file') return { attivita: 'Lavorazione grafica', cliente: t.titolo, ordine: null };
-  if (['github', 'claude_code'].includes(t.fonte)) return { attivita: t.titolo, cliente: t.analisi?.cliente?.nome || '', ordine: null };
-  const [primo, ...resto] = t.titolo.split(/\s+·\s+/);
-  const altri = resto.filter(p => !/^ordine\s+#\d+$/i.test(p));
-  return {
-    attivita: resto.length ? primo : t.titolo,
-    cliente: t.analisi?.cliente?.nome || altri.join(' · '),
-    ordine: taskOrdine(t),
-  };
-}
-
-// Giorni tra oggi e il giorno del task: totali e lavorativi
-function taskDistanza(iso) {
-  const oggi = ctrlOggi();
-  if (iso === oggi) return null;
-  const passato = iso < oggi;
-  let d = passato ? iso : oggi;
-  const fine = passato ? oggi : iso;
-  let tot = 0, lav = 0;
-  while (d < fine && tot < 400) { d = ctrlAddDays(d, 1); tot++; if (ctrlLavorativo(d)) lav++; }
-  return { passato, tot, lav };
-}
-const taskDistanzaTesto = ({ passato, tot, lav }) =>
-  `${passato ? '−' : '+'}${tot} ${tot === 1 ? 'giorno' : 'giorni'}${lav !== tot ? ` (${lav} lav.)` : ''}`;
-
 const taskDataBreve = (iso) => iso === ctrlOggi() ? 'Oggi'
   : new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
-
-// Iniziale e colore fisso di ogni persona
-const TK_AV_COLORI = ['#f59e0b', '#8b5cf6', '#22c55e', '#3b82f6', '#ec4899', '#14b8a6', '#ef4444', '#6366f1'];
-function taskAvatar(nick, size = 26) {
-  const n = [...nick].reduce((h, c) => h + c.charCodeAt(0), 0);
-  return `<span class="tk-av" style="--a:${TK_AV_COLORI[n % TK_AV_COLORI.length]};width:${size}px;height:${size}px;" aria-hidden="true">${escapeHtml(nick.slice(0, 1).toUpperCase())}</span>`;
-}
-
-// Icona dell'attività dal titolo
-function taskIcona(t) {
-  if (['github', 'claude_code'].includes(t.fonte)) return TkIcons.code(17);
-  if (t.fonte === 'file') return TkIcons.layers(17);
-  const s = t.titolo;
-  if (/sped|consegn|rientro|giacenz|tracking|gls|fermo|ritir|pacc/i.test(s)) return Icons.truck(17);
-  if (/stamp|dtf|uv\b|mimaki|laser|applicaz|lavoraz|ricam|serigraf/i.test(s)) return Icons.printer(17);
-  if (/mail|chiama|rispond|messagg|whatsapp|cliente/i.test(s)) return Icons.mail(17);
-  if (/ordinar|merce|fornitor|scorte|controllo|confezion/i.test(s)) return Icons.package(17);
-  return TkIcons.layers(17);
-}
-
-// Persona assegnata: avatar e nome, con la scelta per riassegnare
-function taskChiSelect(t, { compatto = false } = {}) {
-  const chi = t.assegnato_a;
-  if (taskChiuso(t)) return chi ? `<span class="tk-who">${taskAvatar(chi, 22)}<span>${escapeHtml(chi)}</span></span>` : '<span class="tk-none">—</span>';
-  return `
-    <label class="tk-who tk-who-pick ${compatto ? 'is-pill' : ''} ${chi ? '' : 'is-free'}">
-      ${chi ? taskAvatar(chi, 22) : `<span class="tk-av is-empty" aria-hidden="true">${TkIcons.user(13)}</span>`}
-      <select aria-label="Assegna ${escapeHtml(t.titolo)}" onchange="taskAssign('${t.id}', this.value)">
-        <option value="">${chi ? 'Coda comune' : 'Da assegnare'}</option>
-        ${Ctrl.users.map(u => `<option value="${escapeHtml(u)}" ${chi === u ? 'selected' : ''}>${escapeHtml(u)}</option>`).join('')}
-      </select>
-    </label>`;
-}
-
-function renderControlAdminTasks() {
-  if (Ctrl.persona && Ctrl.users.includes(Ctrl.persona)) return renderControlMyDay(Ctrl.persona);
-  const d = Ctrl.giorno;
-  const aperti = Ctrl.tasks.filter(t => !taskChiuso(t));
-  const urgenti = aperti.filter(t => t.priorita === 'urgente');
-  const inRitardo = aperti.filter(taskInRitardo);
-  const delGiorno = Ctrl.tasks.filter(t => t.giorno === d);
-  const minuti = (list) => list.reduce((n, t) => n + (t.minuti_stimati || 0), 0);
-  const scadute = inRitardo.filter(taskScaduto).length;
-  const fatti = delGiorno.filter(t => t.stato === 'completato').length;
-  // Avanzamento del giorno: anello con la percentuale e task completati sul totale
-  // Avanzamento del giorno: anello coi fatti sul totale, accanto entrati, chiusi e come cambia la coda
-  const avanz = (titolo, f, tot) => {
-    const p = tot ? Math.round(f / tot * 100) : 0;
-    const fl = Ctrl.flusso;
-    const saldo = fl ? fl.entrati - fl.chiusi : 0;
-    const cifra = (n, label, cls = '', title = '') =>
-      `<span class="tk-av-num ${cls}" title="${title}"><b>${n}</b><small>${label}</small></span>`;
-    return `
-      <div class="glass-card tk-stat tk-progress-card">
-        <span class="tk-ring" style="--p:${p};" role="img" aria-label="${titolo}: ${p}%"><b>${p}%</b></span>
-        <span class="tk-stat-text">
-          <strong class="tk-small-title">${titolo}</strong>
-          <span><b class="tk-av-fatti">${f}</b> fatti su ${tot}</span>
-          <small class="tk-stat-sub">task di ${d === ctrlOggi() ? 'oggi' : ctrlFmtGiorno(d).toLowerCase()}</small>
-        </span>
-        ${fl ? `
-        <span class="tk-av-flow">
-          ${cifra(fl.entrati, 'Entrati', '', 'Task creati nel giorno')}
-          ${cifra(fl.chiusi, 'Chiusi', '', 'Task chiusi nel giorno da tutto il team')}
-          ${cifra(saldo > 0 ? `+${saldo}` : saldo < 0 ? `−${-saldo}` : '0', saldo > 0 ? 'Coda cresce' : saldo < 0 ? 'Coda cala' : 'Coda stabile',
-            saldo > 0 ? 'is-up' : saldo < 0 ? 'is-down' : '', 'Entrati meno chiusi')}
-        </span>` : ''}
-      </div>`;
-  };
-  // Carico del team: ore stimate dei task aperti (non bloccati, non di Claude) sulle ore delle persone presenti
-  const carico = () => {
-    const presenti = Ctrl.users.filter(u => u !== 'claude' && !Ctrl.assenti.has(u)
-      && Ctrl.operatori.find(o => o.nickname === u)?.attivo !== false);
-    const cap = presenti.reduce((n, u) => n + (Ctrl.operatori.find(o => o.nickname === u)?.minuti_giorno || 420), 0);
-    const min = minuti(aperti.filter(t => t.stato !== 'bloccato' && t.assegnato_a !== 'claude'));
-    const p = cap ? Math.round(min / cap * 100) : 0;
-    const tono = p > 100 ? '#ef4444' : p > 80 ? '#f97316' : '#22c55e';
-    return `
-      <div class="glass-card tk-stat tk-load-card" style="--t:${tono};">
-        <span class="tk-stat-icon">${Icons.clock(22)}</span>
-        <span class="tk-stat-text">
-          <strong>${cap ? `${p}%` : '—'}</strong>
-          <span>Carico team</span>
-          <small class="tk-stat-sub">${ctrlFmtMin(min)} su ${ctrlFmtMin(cap)} · ${presenti.length} ${presenti.length === 1 ? 'persona' : 'persone'}</small>
-        </span>
-      </div>`;
-  };
-
-  const stat = (icon, tono, value, label, extra = '', onclick = '') => `
-    <${onclick ? `button type="button" onclick="${onclick}"` : 'div'} class="glass-card tk-stat ${onclick ? 'is-link' : ''}" style="--t:${tono};">
-      <span class="tk-stat-icon">${icon}</span>
-      <span class="tk-stat-text"><strong>${value}</strong><span>${label}</span>${extra}</span>
-    </${onclick ? 'button' : 'div'}>`;
-
-  return `
-    ${renderPresenzeOggi()}
-    <div class="tk-stats">
-      ${stat(TkIcons.layers(22), '#3b82f6', aperti.length, 'Task aperti', `<small class="tk-stat-sub">${ctrlFmtMin(minuti(aperti))} stimate</small>`, `taskVaiA('coda')`)}
-      ${stat(TkIcons.alert(), '#ef4444', urgenti.length, 'Urgenti', urgenti.length ? '<em class="tk-stat-tag">Azioni immediate</em>' : '', `taskVaiA('coda', 'urgente')`)}
-      ${stat(Icons.calendarDays(22), '#f97316', inRitardo.length, 'In ritardo', `<small class="tk-stat-sub">${scadute} scaduti · ${inRitardo.length - scadute} dai giorni prima</small>`, `taskVaiA('ritardo')`)}
-      ${avanz('Avanzamento team', fatti, delGiorno.length)}
-      ${carico()}
-    </div>
-    ${renderTaskDuo(Ctrl._me())}
-    <div class="tk-duo tk-solo">${renderTaskSubito(urgenti)}</div>
-    ${renderTaskBoard()}`;
-}
-
-// I task urgenti, i più vecchi prima
-function renderTaskSubito(urgenti) {
-  const lista = urgenti.slice().sort((a, b) => taskScaduto(b) - taskScaduto(a) || taskCmpScad(a, b));
-  const riga = (t) => {
-    const { attivita, cliente } = taskParti(t);
-    const g = taskScad(t), scaduto = taskScaduto(t);
-    const sotto = [
-      !g ? 'Senza scadenza' : scaduto ? `Scaduto il ${taskDataBreve(g)}` : g === ctrlOggi() ? `Scade oggi${ctrlFmtOra(t.scadenza) !== '00:00' ? ` alle ${ctrlFmtOra(t.scadenza)}` : ''}` : `Scade il ${taskDataBreve(g)}`,
-      taskInListaTesto(t),
-    ].filter(Boolean).join(' · ');
-    return `
-      <li class="tk-now ${scaduto ? 'is-late' : ''}">
-        <span class="tk-now-icon" aria-hidden="true">!</span>
-        <button type="button" class="tk-now-main" onclick="openTaskDetail('${t.id}')" title="${escapeHtml(t.titolo)}">
-          <strong>${escapeHtml(attivita)}${cliente ? ` · ${escapeHtml(cliente)}` : ''}</strong>
-          <span>${sotto}</span>
-        </button>
-        ${t.minuti_stimati ? `<span class="tk-chip">${Icons.clock(13)} ${ctrlFmtMin(t.minuti_stimati)}</span>` : ''}
-        ${taskChiSelect(t, { compatto: true })}
-        <button class="btn-icon" onclick="openTaskDetail('${t.id}')" aria-label="Dettagli">${CtrlIcons.more()}</button>
-      </li>`;
-  };
-  return `
-    <section class="glass-card page-card tk-panel">
-      <header class="tk-panel-head">
-        <span class="tk-panel-icon" style="--t:#f59e0b;">${Icons.zap(22)}</span>
-        <div><h2>Da gestire subito ${lista.length ? `<span class="tk-count is-red">${lista.length} task</span>` : ''}</h2>
-          <p>Task con priorità urgente: prima gli scaduti, poi per scadenza.</p></div>
-        ${lista.length > 5 ? `<button type="button" class="tk-link" onclick="taskVaiA('coda', 'urgente')">Vedi tutti ${TkIcons.arrow()}</button>` : ''}
-      </header>
-      ${lista.length ? `<ul class="tk-now-list">${lista.slice(0, 5).map(riga).join('')}</ul>`
-        : '<div class="empty-list">Nessun task urgente.</div>'}
-    </section>`;
-}
-
-// Ore stimate dei task aperti di ogni persona sulle sue ore del giorno
-// Team di oggi (admin e addetti), su una riga: icona della presenza
-// (clic: da confermare → presente → assente → da confermare), nome, task e ore, barra del carico
-// (clic sul nome: i suoi task, solo admin). L'admin riordina trascinando; di base in ordine di entrata.
-// Chi può aprire, dal nome nel team, la lista dei task fatti da ogni persona
-const TEAM_VEDE_FATTI = new Set(['tcfactory', 'riccardo']);
-const TEAM_STATO = {
-  presente: { cls: 'is-ok',  label: 'Presente', icon: '<polyline points="5 12.5 10 17 19 7"/>' },
-  assente:  { cls: 'is-no',  label: 'Assente',  icon: '<line x1="7" y1="7" x2="17" y2="17"/><line x1="17" y1="7" x2="7" y2="17"/>' },
-  attesa:   { cls: 'is-wait', label: 'Da confermare', icon: '<circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="6.5" cy="12" r="1.6" fill="currentColor"/><circle cx="17.5" cy="12" r="1.6" fill="currentColor"/>' },
-};
-
-// Ordine del team: quello salvato, poi chi manca in ordine di entrata (senza orario in fondo) e di nome
-function teamOrdinato(persone, pres) {
-  const ora = (n) => pres[n]?.ora_inizio || Ctrl.operatori?.find(o => o.nickname === n)?.ora_inizio?.slice(0, 5) || '99:99';
-  const salvato = (Ctrl.teamOrdine || []).filter(n => persone.includes(n));
-  const resto = persone.filter(n => !salvato.includes(n)).sort((a, b) => ora(a).localeCompare(ora(b)) || a.localeCompare(b));
-  return [...salvato, ...resto];
-}
-
-function renderPresenzeOggi() {
-  const s = Presenze.stato, admin = TCAuth.isAdmin();
-  if (!admin && !s?.addetto) return '';
-  const oggi = Ctrl.giorno === ctrlOggi();
-  const pres = Object.fromEntries((oggi && s?.addetto ? s.tutti || [] : []).map(p => [p.nickname, p]));
-  const persone = teamOrdinato(admin ? Ctrl.users : Object.keys(pres), pres);
-  if (!persone.length) return '';
-  const statoDi = (p) => !p ? null : p.stato === 'presente' ? 'presente' : p.stato === 'assente' || p.assente ? 'assente' : 'attesa';
-  const dettaglio = (p) => p.assente && !p.stato ? 'Assente nel Planner'
-    : p.stato ? `${TEAM_STATO[p.stato].label} · ${ctrlFmtOra(p.confermato_at)}${p.confermato_da !== p.nickname ? ` · ${p.confermato_da}` : ''}`
-    : `Da confermare · entrata ${p.ora_inizio}`;
-
-  const item = (nick) => {
-    const p = pres[nick], st = statoDi(p), c = taskCarico(nick), def = st && TEAM_STATO[st];
-    // Fatti nel giorno: quanti e le ore stimate, sulle ore della persona
-    const fatti = (Ctrl.chiusiOggi || []).filter(t => t.assegnato_a === nick);
-    const f = { n: fatti.length, min: fatti.reduce((n, t) => n + (t.minuti_stimati || 0), 0) };
-    const icona = def ? `<i class="team-stato ${def.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" width="13" height="13">${def.icon}</svg></i>`
-                      : '<i class="team-stato is-none"></i>';
-    // Claude non ha un tempo massimo: task chiusi e minuti lavorati nel giorno
-    const fattiClaude = nick === 'claude' ? (Ctrl.claudeFatti || []) : null;
-    const info = fattiClaude ? `
-      <span class="team-nome">${escapeHtml(nick)}</span>
-      <span class="team-meta">${fattiClaude.length} chiusi · ${ctrlFmtMin(fattiClaude.reduce((n, t) => n + (t.lavorato_sec ? t.lavorato_sec / 60 : t.minuti_stimati || 0), 0))} lavorati</span>` : `
-      <span class="team-nome">${escapeHtml(nick)}</span>
-      <span class="team-meta">${f.n} fatti · ${f.min ? ctrlFmtMin(f.min) : '0′'}</span>
-      <span class="team-bar"><span style="width:${c.cap ? Math.min(100, Math.round(f.min / c.cap * 100)) : 0}%;--t:#22c55e;"></span></span>`;
-    return `
-      <li class="team-item ${st === 'assente' ? 'is-off' : ''} ${TaskView.chi === nick && TaskView.tab === 'chiusi' ? 'is-on' : ''}"
-        data-nick="${escapeHtml(nick)}" ${admin ? 'draggable="true" ondragstart="teamDragStart(event)" ondragover="teamDragOver(event)" ondrop="teamDrop(event)" ondragend="teamDragEnd()"' : ''}>
-        ${def ? `<button type="button" class="team-av" title="${escapeHtml(dettaglio(p))}" aria-label="${escapeHtml(nick)}: ${escapeHtml(dettaglio(p))}. Cambia presenza" onclick="Presenze.ciclo('${escapeHtml(nick)}')">${icona}</button>`
-              : `<span class="team-av" title="Senza orario di entrata">${icona}</span>`}
-        ${TEAM_VEDE_FATTI.has(Ctrl._me()) ? `<button type="button" class="team-info" onclick="taskPersona('${escapeHtml(nick)}')" aria-label="Task fatti oggi da ${escapeHtml(nick)}">${info}</button>`
-                : `<span class="team-info">${info}</span>`}
-      </li>`;
-  };
-  return `
-    <section class="glass-card page-card team-box" aria-label="Team di oggi">
-      ${s?.addetto && oggi && !s.reti ? `<div class="pres-avviso"><span>Nessuna rete del posto di lavoro registrata: non si possono confermare le presenze.</span>
-        ${admin ? `<button type="button" class="ctrl-btn is-primary" onclick="addRetePresenze()">${Icons.plus(14)} Aggiungi la rete di questo dispositivo</button>` : ''}</div>` : ''}
-      <ul class="team-riga">${persone.map(item).join('')}</ul>
-    </section>`;
-}
-
-// Riordino trascinando (admin): l'ordine si salva per tutti in app_settings.team_ordine
-let _teamDrag = null;
-function teamDragStart(e) {
-  _teamDrag = e.currentTarget.dataset.nick;
-  e.dataTransfer.effectAllowed = 'move';
-  e.currentTarget.classList.add('is-drag');
-}
-function teamDragOver(e) {
-  if (!_teamDrag) return;
-  e.preventDefault();
-  const li = e.currentTarget, riga = li.parentElement, trascinato = riga.querySelector('.is-drag');
-  if (!trascinato || trascinato === li) return;
-  const dopo = e.clientX > li.getBoundingClientRect().left + li.offsetWidth / 2;
-  riga.insertBefore(trascinato, dopo ? li.nextSibling : li);
-}
-function teamDrop(e) { e.preventDefault(); }
-async function teamDragEnd() {
-  const riga = document.querySelector('.team-riga');
-  riga?.querySelector('.is-drag')?.classList.remove('is-drag');
-  if (!_teamDrag || !riga) return;
-  _teamDrag = null;
-  const ordine = [...riga.querySelectorAll('.team-item')].map(li => li.dataset.nick);
-  if (JSON.stringify(ordine) === JSON.stringify(Ctrl.teamOrdine)) return;
-  Ctrl.teamOrdine = ordine;
-  const { error } = await supabaseClient.from('app_settings').upsert({ key: 'team_ordine', value: ordine, updated_at: new Date().toISOString() });
-  if (error) showToast(Ctrl._fail(error).message, 'error');
-}
-
-// Tabella con schede, filtri e ordinamento
-function taskBoardBase() {
-  const d = Ctrl.giorno;
-  const aperti = Ctrl.tasks.filter(t => !taskChiuso(t));
-  return {
-    coda: aperti,
-    oggi: aperti.filter(t => t.giorno === d && !taskInRitardo(t)),
-    ritardo: aperti.filter(taskInRitardo),
-    assegnare: aperti.filter(t => !t.assegnato_a && !t.designato),
-    // Chiusi nel giorno (anche se erano in lista da prima) e quelli del giorno non completati
-    chiusi: [...(Ctrl.chiusiOggi || []), ...Ctrl.tasks.filter(t => t.giorno === d && taskChiuso(t) && !(Ctrl.chiusiOggi || []).some(c => c.id === t.id))],
-    tutti: Ctrl.tasks.filter(t => !taskChiuso(t) || t.giorno === d),
-  };
-}
-
-function taskFiltroScad(t, f) {
-  const g = taskScad(t), oggi = ctrlOggi();
-  if (f === 'scaduti') return taskScaduto(t);
-  if (f === 'oggi') return g === oggi;
-  if (f === 'settimana') return !!g && g >= oggi && g <= ctrlAddDays(oggi, 7);
-  if (f === 'nessuna') return !g;
-  return true;
-}
-
-function taskBoardList() {
-  const v = TaskView, q = v.q.trim().toLowerCase();
-  const list = taskBoardBase()[v.tab].filter(t =>
-    (!v.brand || taskCat(t) === v.brand)
-    && (!v.tipo || t.tipo_id === v.tipo)
-    && (!v.chi || (v.chi === '_' ? !t.assegnato_a : t.assegnato_a === v.chi))
-    && (!v.prio || t.priorita === v.prio)
-    && (!v.stato || t.stato === v.stato)
-    && (!v.scad || taskFiltroScad(t, v.scad))
-    && (!q || `${t.titolo} ${t.analisi?.cliente?.nome || ''} ${(t.analisi?.ordini || []).map(o => o.numero).join(' ')}`.toLowerCase().includes(q)));
-  const per = {
-    scadenza: taskCmp,
-    tempo: (a, b) => (b.minuti_stimati || 0) - (a.minuti_stimati || 0),
-    arrivo: (a, b) => b.created_at.localeCompare(a.created_at),
-  }[v.ordina] || taskCmp;
-  return list.sort((a, b) => per(a, b) || taskCreato(a).localeCompare(taskCreato(b)));
-}
-
-function renderTaskBoard() {
-  const v = TaskView, base = taskBoardBase();
-  const tabIcon = { coda: TkIcons.list(17), oggi: Icons.calendarDays(16), ritardo: TkIcons.alert(16), assegnare: TkIcons.user(16), chiusi: Icons.checkCircle('currentColor', 16), tutti: TkIcons.layers(16) };
-  const sel = (key, label, opzioni) => `
-    <select class="filter-pill ${v[key] ? 'on' : ''}" aria-label="${label}" onchange="setTaskView('${key}', this.value)">
-      ${opzioni.map(([id, l]) => `<option value="${escapeHtml(id)}" ${v[key] === id ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}
-    </select>`;
-  const tipiUsati = Ctrl.tipi.filter(tp => Ctrl.tasks.some(t => t.tipo_id === tp.id));
-  const filtri = TASK_FILTRI.some(k => v[k]);
-  return `
-    <section class="glass-card page-card tk-board" id="tk-board">
-      <div class="tk-tabs" role="tablist" aria-label="Elenco dei task">
-        ${TASK_TABS.map(([id, label]) => `<button type="button" role="tab" aria-selected="${v.tab === id}" class="tk-tab ${v.tab === id ? 'active' : ''}"
-          onclick="setTaskView('tab', '${id}')">${tabIcon[id]} <span>${label}</span>${id === 'coda' ? '' : ` <b>${base[id].length}</b>`}</button>`).join('')}
-      </div>
-      <div class="tk-filters">
-        <input type="search" class="filter-pill tk-search" placeholder="Cerca task, cliente, ordine…" aria-label="Cerca" value="${escapeHtml(v.q)}" oninput="setTaskSearch(this.value)">
-        ${sel('brand', 'Categoria', [['', 'Tutte le categorie'], ...taskCategorie().filter(m => m.id !== 'file').map(m => [m.id, m.label]), ['_', 'Altro']])}
-        ${tipiUsati.length ? sel('tipo', 'Lavorazione', [['', 'Tutte le lavorazioni'], ...tipiUsati.map(tp => [tp.id, tp.nome])]) : ''}
-        ${sel('chi', 'Assegnato a', [['', 'Tutti gli assegnati'], ['_', 'Da assegnare'], ...Ctrl.users.map(u => [u, u])])}
-        ${sel('stato', 'Stato', [['', 'Tutti gli stati'], ...TASK_STATI.map(st => [st.id, st.label])])}
-        ${sel('scad', 'Scadenza', [['', 'Tutte le scadenze'], ['scaduti', 'Scaduti'], ['oggi', 'Scadono oggi'], ['settimana', 'Prossimi 7 giorni'], ['nessuna', 'Senza scadenza']])}
-        ${filtri ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetTaskView()">Azzera filtri</button>` : ''}
-        <span class="tk-sort">Ordina per
-          ${sel('ordina', 'Ordina per', [['scadenza', 'Scadenza'], ['tempo', 'Tempo stimato'], ['arrivo', 'Più recenti']]).replace('filter-pill on', 'filter-pill')}</span>
-      </div>
-      <div id="tk-table">${renderTaskTable()}</div>
-    </section>`;
-}
-
-function renderTaskTable() {
-  const v = TaskView, list = taskBoardList(), mostrati = list.slice(0, v.limite);
-  const filtri = TASK_FILTRI.some(k => v[k]);
-  // La selezione tiene solo i task ancora aperti e caricati
-  [...v.sel].forEach(id => { const t = Ctrl.get(id); if (!t || taskChiuso(t)) v.sel.delete(id); });
-  const conta = `<div class="tk-result">${list.length} ${list.length === 1 ? 'task' : 'task'}${filtri ? ' con questi filtri' : ''} · ${ctrlFmtMin(list.reduce((n, t) => n + (t.minuti_stimati || 0), 0))} stimate</div>`;
-  if (!list.length) return `${v.sel.size ? renderTaskBulk() : ''}<div class="empty-list">Nessun task${filtri ? ' con questi filtri' : ''}.</div>`;
-  const selezionabili = mostrati.filter(t => !taskChiuso(t));
-  const tutti = selezionabili.length && selezionabili.every(t => v.sel.has(t.id));
-  const statoTag = (t) => `<span class="td-tag" style="--c:${taskStato(t.stato).color};">${taskStato(t.stato).label}</span>`;
-  const riga = (t) => {
-    const { attivita, cliente, ordine } = taskParti(t);
-    const g = taskScad(t), m = taskBrand(t) === '_' ? null : taskCatInfo(taskBrand(t)), chiuso = taskChiuso(t);
-    const dist = g ? taskDistanza(g) : null, late = taskScaduto(t);
-    const ora = t.scadenza && ctrlFmtOra(t.scadenza) !== '00:00' ? ` ${ctrlFmtOra(t.scadenza)}` : '';
-    const inLista = chiuso ? '' : taskInListaTesto(t);
-    return `
-      <tr class="${t.stato === 'completato' && !['github', 'claude_code', 'shopify_admin', 'file'].includes(t.fonte) ? 'is-done' : ''} ${v.sel.has(t.id) ? 'is-sel' : ''}">
-        <td class="tk-check">${chiuso ? '' : `<input type="checkbox" ${v.sel.has(t.id) ? 'checked' : ''} onchange="taskToggleSel('${t.id}', this.checked)" aria-label="Seleziona ${escapeHtml(t.titolo)}">`}</td>
-        <td><button type="button" class="tk-act" onclick="openTaskDetail('${t.id}')" title="${escapeHtml(t.titolo)}">
-          <span class="tk-act-icon" aria-hidden="true">${taskIcona(t)}</span><span>${escapeHtml(attivita)}</span></button></td>
-        <td><div class="tk-cliente">${cliente ? escapeHtml(cliente) : '<span class="tk-none">—</span>'}</div>
-          ${ordine || m ? `<small>${[ordine ? escapeHtml(ordine) : '', m ? `<span class="ctrl-macro-tag" style="--m:${m.color};">${escapeHtml(m.label)}</span>` : ''].filter(Boolean).join(' · ')}</small>` : ''}</td>
-        <td>${g ? `<span class="tk-date ${late ? 'is-late' : g === ctrlOggi() ? 'is-today' : ''}">${Icons.calendarDays(14)} ${taskDataBreve(g)}${ora}</span>
-          ${dist && !chiuso ? `<span class="tk-delta ${dist.passato ? 'is-late' : ''}">${taskDistanzaTesto(dist)}</span>` : ''}`
-          : chiuso ? '' : '<span class="tk-none">Nessuna</span>'}
-          ${inLista ? `<small class="tk-inlista">${inLista}</small>` : ''}
-          ${chiuso && t.completato_at ? `<small class="tk-inlista">${t.fonte === 'github' ? 'commit' : ['claude_code', 'shopify_admin', 'file'].includes(t.fonte) ? 'sessione fino' : 'fatto'} ${ctrlGiornoDi(t.completato_at) === ctrlOggi() ? 'alle' : `il ${taskDataBreve(ctrlGiornoDi(t.completato_at))},`} ${ctrlFmtOra(t.completato_at)}</small>` : ''}</td>
-        <td>${taskChiSelect(t)}</td>
-        <td class="tk-num">${t.minuti_stimati ? ctrlFmtMin(t.minuti_stimati) : '<span class="tk-none">—</span>'}</td>
-        <td>${statoTag(t)}</td>
-        <td class="tk-more"><button class="btn-icon" onclick="openTaskDetail('${t.id}')" aria-label="Dettagli di ${escapeHtml(t.titolo)}">${CtrlIcons.more()}</button>${taskXBtn(t)}</td>
-      </tr>`;
-  };
-  return `
-    ${v.sel.size ? renderTaskBulk() : conta}
-    <div class="table-scroll"><table class="data-table tk-table">
-      <thead><tr>
-        <th class="tk-check">${selezionabili.length ? `<input type="checkbox" ${tutti ? 'checked' : ''} onchange="taskSelAll(this.checked)" aria-label="Seleziona tutti i task mostrati">` : ''}</th>
-        <th>Attività</th><th>Cliente / Ordine</th><th>Scadenza</th><th>Assegnato a</th><th class="tk-num">Tempo</th><th>Stato</th><th><span class="sr-only">Azioni</span></th></tr></thead>
-      <tbody>${mostrati.map(riga).join('')}</tbody>
-    </table></div>
-    ${list.length > mostrati.length ? `<div class="tk-more-rows"><button type="button" class="btn btn-secondary btn-sm" onclick="TaskView.limite += ${TASK_PAGINA};taskRefreshTable()">Mostra altri ${Math.min(TASK_PAGINA, list.length - mostrati.length)} di ${list.length - mostrati.length}</button></div>` : ''}`;
-}
-
-// Barra della selezione: a chi assegnare, con il carico che avrebbe dopo
-function renderTaskBulk() {
-  const v = TaskView, sel = [...v.sel].map(id => Ctrl.get(id)).filter(Boolean);
-  const min = sel.reduce((n, t) => n + (t.minuti_stimati || 0), 0);
-  const dopo = v.bulkChi && v.bulkChi !== '_' ? taskCarico(v.bulkChi, sel.filter(t => t.assegnato_a !== v.bulkChi).reduce((n, t) => n + (t.minuti_stimati || 0), 0)) : null;
-  const ora = v.bulkChi && v.bulkChi !== '_' ? taskCarico(v.bulkChi) : null;
-  return `
-    <div class="tk-bulk" role="region" aria-label="Task selezionati">
-      <strong>${sel.length} selezionat${sel.length === 1 ? 'o' : 'i'}</strong><span class="tk-none">${ctrlFmtMin(min)} stimate</span>
-      <select class="filter-pill" aria-label="Assegna i selezionati a" onchange="TaskView.bulkChi=this.value;taskRefreshTable()">
-        <option value="">Assegna a…</option>
-        <option value="_" ${v.bulkChi === '_' ? 'selected' : ''}>Coda comune</option>
-        ${Ctrl.users.map(u => { const c = taskCarico(u); return `<option value="${escapeHtml(u)}" ${v.bulkChi === u ? 'selected' : ''}>${escapeHtml(u)} · ${taskCaricoTesto(c)}${Ctrl.assenti.has(u) && u !== 'claude' ? ' · assente' : ''}</option>`; }).join('')}
-      </select>
-      ${dopo ? `<span class="tk-bulk-load">Carico di ${escapeHtml(v.bulkChi)}: ${taskCaricoTesto(ora)} → <b class="${dopo.pct >= 100 ? 'is-over' : ''}">${taskCaricoTesto(dopo)}${dopo.pct != null ? ` (${dopo.pct}%)` : ''}</b></span>` : ''}
-      <button type="button" class="btn btn-primary btn-sm" ${v.bulkChi ? '' : 'disabled'} onclick="taskBulkAssign()">Assegna</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="taskSelClear()">Annulla selezione</button>
-    </div>`;
-}
-
-function taskToggleSel(id, on) {
-  on ? TaskView.sel.add(id) : TaskView.sel.delete(id);
-  taskRefreshTable();
-}
-
-function taskSelAll(on) {
-  taskBoardList().slice(0, TaskView.limite).filter(t => !taskChiuso(t)).forEach(t => on ? TaskView.sel.add(t.id) : TaskView.sel.delete(t.id));
-  taskRefreshTable();
-}
-
-function taskSelClear() {
-  TaskView.sel.clear();
-  TaskView.bulkChi = '';
-  taskRefreshTable();
-}
-
-async function taskBulkAssign() {
-  const v = TaskView, ids = [...v.sel], chi = v.bulkChi === '_' ? null : v.bulkChi;
-  if (!ids.length || !v.bulkChi) return;
-  const n = ids.length === 1 ? 'il task selezionato' : `i ${ids.length} task selezionati`;
-  if (!(await uiConfirm(chi ? `Assegnare ${n} a ${chi}?` : `Rimettere ${n} in coda comune?`, { ok: chi ? 'Assegna' : 'Rimetti in coda' }))) return;
-  try {
-    const { error } = await supabaseClient.from('tasks').update({ assegnato_a: chi }).in('id', ids);
-    if (error) throw Ctrl._fail(error);
-    showToast(chi ? `${ids.length} task assegnati a ${chi}` : `${ids.length} task rimessi in coda comune`);
-    taskSelClear();
-    await Ctrl.load();
-    refreshControlPage();
-    Ctrl.loadBadge();
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-function taskRefreshTable() {
-  const el = document.getElementById('tk-table');
-  if (el) el.innerHTML = renderTaskTable();
-}
-
-function setTaskView(key, value) {
-  TaskView[key] = value;
-  TaskView.limite = TASK_PAGINA;
-  refreshControlPage();
-}
-
-function setTaskSearch(value) {
-  TaskView.q = value;
-  TaskView.limite = TASK_PAGINA;
-  taskRefreshTable();
-}
-
-function resetTaskView() {
-  Object.assign(TaskView, { brand: '', tipo: '', chi: '', prio: '', stato: '', scad: '', q: '', limite: TASK_PAGINA });
-  refreshControlPage();
-}
-
-// Dai numeri in alto e da "Vedi tutti" alla tabella, con la scheda e la priorità giuste
-function taskVaiA(tab, prio = '') {
-  Object.assign(TaskView, { tab, prio, limite: TASK_PAGINA });
-  refreshControlPage();
-  document.getElementById('tk-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-// Carico del team: tutti i task della persona nella tabella (aperti e chiusi del giorno); un altro clic toglie il filtro
-// Clic sul nome nel team: i task fatti nel giorno da quella persona (solo per TEAM_VEDE_FATTI)
-function taskPersona(nick) {
-  if (!TEAM_VEDE_FATTI.has(Ctrl._me())) return;
-  const giaAperta = TaskView.chi === nick && TaskView.tab === 'chiusi';
-  Object.assign(TaskView, { brand: '', tipo: '', prio: '', stato: '', scad: '', q: '', limite: TASK_PAGINA,
-    chi: giaAperta ? '' : nick, tab: giaAperta ? 'coda' : 'chiusi' });
-  refreshControlPage();
-  if (!giaAperta) document.getElementById('tk-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function openPersonTasks(nick) {
-  Ctrl.persona = nick;
-  refreshControlPage();
-  window.scrollTo({ top: 0 });
-}
 
 async function taskAssign(id, nick) {
   try {
@@ -1379,71 +507,7 @@ async function taskAssign(id, nick) {
     showToast(nick ? `Assegnato a ${nick}` : 'Rimesso in coda comune');
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
   } catch (e) { showToast(e.message, 'error'); }
-}
-
-function taskSub(title, list, opts = {}) {
-  if (!list.length) return '';
-  return `<div class="ctrl-sub">${title}</div><div class="task-list task-stack">${renderTaskItems(list, opts)}</div>`;
-}
-
-// Numero d'ordine del task: nel titolo, o nell'analisi se la mail riguarda un ordine solo
-function taskOrdine(t) {
-  return t.titolo.match(/#\d{3,}/)?.[0] || (t.analisi?.ordini?.length === 1 ? t.analisi.ordini[0].numero : null);
-}
-
-// Gruppo d'ordine del task: numero Shopify (#1234) o ordine del gestionale
-function taskGruppo(t) {
-  const n = taskOrdine(t);
-  if (n) return `${taskBrand(t)}|${n}`;
-  return t.fonte === 'gestionale' && t.fonte_rif?.ordine ? `g|${t.fonte_rif.ordine}` : null;
-}
-
-// I task dello stesso ordine stanno in un blocco unico, al posto del più importante
-function renderTaskItems(list, opts = {}) {
-  const ordinati = sortTasks(list);
-  const gruppi = new Map();
-  ordinati.forEach(t => { const k = taskGruppo(t); if (k) gruppi.set(k, [...(gruppi.get(k) || []), t]); });
-  const mostrati = new Set();
-  return ordinati.map(t => {
-    const k = taskGruppo(t), g = k && gruppi.get(k);
-    if (!g || g.length < 2) return renderTaskRow(t, opts);
-    if (mostrati.has(k)) return '';
-    mostrati.add(k);
-    return renderTaskOrder(g, opts);
-  }).join('');
-}
-
-function renderTaskOrder(g, opts) {
-  const primo = (fn) => g.map(fn).find(Boolean);
-  const og = taskOrdineGest(g[0]);
-  const numero = og ? og.nome || `Ordine ${g[0].fonte_rif.ordine}` : taskOrdine(g[0]);
-  const cliente = og ? '' : primo(t => t.analisi?.cliente?.nome) || primo(t => t.titolo.match(/·\s*ordine\s+#\d+\s*·\s*(.+)$/i)?.[1]);
-  const situazione = primo(t => t.analisi?.spedizione?.storico?.[0]?.stato);
-  const negozio = opts.showStore && taskBrand(g[0]) !== '_' ? taskCatInfo(taskBrand(g[0])) : null;
-  const minuti = g.reduce((n, t) => n + (t.minuti_stimati || 0), 0);
-  // Nel blocco il nome dell'ordine è già in testa: la riga dice solo cosa fare
-  const corto = (t) => og ? t.titolo.replace(/\s*[·:]\s*[^·:]+$/, '') : t.titolo.replace(/\s*·\s*ordine\s+#\d+(\s*·\s*[^·]+)?$/i, '');
-  return `
-    <section class="task-order" aria-label="Ordine ${escapeHtml(numero)}">
-      <header class="task-order-head">
-        <strong>${escapeHtml(numero)}</strong>
-        ${og ? `<span class="task-order-who">ordine ${escapeHtml(g[0].fonte_rif.ordine)}</span>` : ''}
-        ${cliente ? `<span class="task-order-who">${escapeHtml(cliente)}</span>` : ''}
-        ${negozio ? `<span class="ctrl-macro-tag" style="--m:${negozio.color};">${escapeHtml(negozio.label)}</span>` : ''}
-        ${situazione ? `<span class="task-order-state">GLS · ${escapeHtml(situazione)}</span>` : ''}
-        <span class="task-order-sum">${g.length} task${minuti ? ` · ${ctrlFmtMin(minuti)}` : ''}</span>
-      </header>
-      <div class="task-order-rows">${g.map(t => renderTaskRow(t, { ...opts, showStore: false, titolo: corto(t) })).join('')}</div>
-    </section>`;
-}
-
-// Un solo avviso in cima alla lista: il motivo è dentro ogni task
-function taskAutoNote(list) {
-  const n = list.filter(t => t.automazione_errore).length;
-  if (!n) return '';
-  return `<div class="task-auto-note">${n === 1 ? '1 task arriva' : `${n} task arrivano`} da un'automazione non riuscita: il motivo è dentro al task.</div>`;
 }
 
 // Pulsante di filtro per negozio
@@ -1455,192 +519,6 @@ function ctrlFilter(attivo, label, n, color, onclick) {
   const appena = attivo && CtrlAnim.filtro === chiave;
   return `<button type="button" class="ctrl-filter ${attivo ? 'is-on' : ''} ${appena ? 'is-just' : ''}" aria-pressed="${attivo}" style="--m:${color || 'var(--text-primary)'};" onclick="CtrlAnim.filtro='${chiave}';${onclick}">
     ${color ? '<i aria-hidden="true"></i>' : ''}<span>${escapeHtml(label)}</span>${n != null ? `<b>${n}</b>` : ''}</button>`;
-}
-
-// Coda comune: DTF-FILE, DTF-STAMPA, Stampa, Altre lavorazioni, Negozi
-function renderTaskQueue(coda, emptyText = '') {
-  if (!coda.length && !emptyText) return '';
-  const cat = codaAttiva();
-  const info = TASK_CODE_Q.find(c => c.id === cat);
-  const righe = codaDtfRighe();
-  const perCoda = (id) => coda.filter(t => taskCoda(t) === id);
-  let list = perCoda(cat);
-  // Negozi: filtro per negozio
-  const negozio = cat === 'negozi' && Ctrl.codaNegozio && list.some(t => taskCat(t) === Ctrl.codaNegozio) ? Ctrl.codaNegozio : null;
-  const tuttiNegozi = list;
-  if (negozio) list = list.filter(t => taskCat(t) === negozio);
-  // DTF-FILE, STAMPA e ALTRE LAVORAZIONI: filtro per tag (come nella lista ordini)
-  const conTag = ['dtffile', 'stampa', 'altre'].includes(cat);
-  const tagRow = conTag ? codaTagBar(cat === 'dtffile' ? [...list, ...righe.file] : list) : '';
-  if (conTag && codaTagAttivi().length) {
-    list = list.filter(codaTagOk);
-    righe.file = righe.file.filter(codaTagOk);
-  }
-  const opts = { showStore: true, showAuto: false };
-  const ordinati = sortTasks;
-  const sub = (titolo, html) => `<div class="ctrl-sub">${titolo}</div><div class="task-list task-stack">${html}</div>`;
-  let corpo, n;
-  if (cat === 'scorte') {
-    const neg = SCORTE_NEGOZI.find(x => x.id === Ctrl.codaScorte) || SCORTE_NEGOZI[0];
-    n = scorteSottoSoglia();
-    corpo = `<div class="ctrl-macro-bar" role="group" aria-label="Negozio">
-        ${SCORTE_NEGOZI.map(x => ctrlFilter(x.id === neg.id, taskMacro(x.id)?.label || x.id, scorteSottoSoglia(x.id) || null, taskMacro(x.id)?.color, `setCodaScorte('${x.id}')`)).join('')}
-      </div>${renderScorteStampe(neg.id)}`;
-  } else if (cat === 'bozze') {
-    n = list.length;
-    corpo = list.length ? `<div class="task-list task-stack">${ordinati(list).map(renderBozzaTaskRiga).join('')}</div>`
-                        : '<div class="empty-list">Tutti gli ordini in lavorazione hanno la bozza.</div>';
-  } else if (cat === 'dtffile') {
-    n = list.length + righe.file.length;
-    // Tre categorie, sempre in quest'ordine, come pulsanti in alto: 1 caricare (proposte + ordini senza DTF), 2 creare i TIF, 3 rinominare
-    const di = (pref) => list.filter(t => String(t.fonte_rif?.dtf || '').startsWith(pref + ':'));
-    const tif = di('tif'), nomi = di('nome'), proposte = list.filter(t => !tif.includes(t) && !nomi.includes(t));
-    const parti = [
-      { id: 'caricare', label: 'Caricare', n: proposte.length + righe.file.length,
-        html: () => ordinati(proposte).map(renderDtfTaskRiga).join('') + righe.file.map((o, i) => renderOrdineRiga(o, { pos: i + 1, dtf: true, azione: 'file' })).join('') },
-      { id: 'tif', label: 'Creare TIF', n: tif.length, html: () => ordinati(tif).map(renderDtfTaskRiga).join('') },
-      { id: 'rinominare', label: 'Rinominare', n: nomi.length, html: () => ordinati(nomi).map(renderDtfTaskRiga).join('') },
-    ];
-    corpo = tagRow + codaParti('dtffile', parti, 'Niente da fare.');
-  } else if (cat === 'dtfstampa') {
-    n = list.length + righe.stampa.length;
-    const riga = (x, i) => x.kind === 'cartella' ? renderCartellaRiga(x.c, i + 1, righe.scad(x)) : renderOrdineRiga(x.o, { pos: i + 1, dtf: true });
-    corpo = codaParti('dtfstampa', [
-      { id: 'controllare', label: 'Da controllare', n: list.length, html: () => ordinati(list).map(renderDtfTaskRiga).join('') },
-      { id: 'stampare', label: 'Da stampare', n: righe.stampa.length, html: () => righe.stampa.map(riga).join('') },
-    ], 'Niente da stampare al DTF.');
-  } else if (cat === 'stampa') {
-    // Una coda sola, senza "In ritardo" e "Da fare"
-    n = list.length;
-    corpo = tagRow + (list.length ? `<div class="task-list task-stack">${renderTaskItems(ordinati(list), opts)}</div>`
-                                  : `<div class="empty-list">${emptyText && !coda.length ? emptyText : 'Nessun task in questa coda.'}</div>`);
-  } else {
-    n = list.length;
-    const chips = cat === 'negozi' ? (() => {
-      const conta = {};
-      tuttiNegozi.forEach(t => { const c = taskCat(t); conta[c] = (conta[c] || 0) + 1; });
-      const cats = [...TASK_BRAND, ...taskTagCategorie(), TASK_SENZA_CAT].filter(c => conta[c.id]);
-      return cats.length > 1 ? `<div class="ctrl-macro-bar" role="group" aria-label="Filtra per negozio">
-          ${ctrlFilter(!negozio, 'Tutti', tuttiNegozi.length, null, 'setCodaNegozio(null)')}
-          ${cats.map(c => ctrlFilter(negozio === c.id, c.label, conta[c.id], c.color, `setCodaNegozio('${c.id}')`)).join('')}
-        </div>` : '';
-    })() : '';
-    corpo = chips + tagRow + (list.length ? taskSections(list).map(([titolo, r]) => taskSub(`${titolo} · ${r.length}`, r, opts)).join('')
-                                 : `<div class="empty-list">${emptyText && !coda.length ? emptyText : 'Nessun task in questa coda.'}</div>`);
-  }
-  return `
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>${escapeHtml(info.label)}</h2><span class="table-count">${n}</span>
-        <span class="ctrl-group-hint">${escapeHtml(info.hint)}</span></div>
-      ${taskCodaBar(coda, righe)}
-      ${list.length && !['bozze', 'dtffile', 'dtfstampa', 'scorte'].includes(cat) ? taskAutoNote(list) : ''}
-      <div class="tk-split-list ${CtrlAnim.filtro ? 'ctrl-fade' : ''}">${corpo}</div>
-    </section>`;
-}
-
-// Tag di una riga della coda: un ordine ha i suoi tag; un task quelli del suo ordine, o il suo brand
-function codaTagDi(x) {
-  if (!('titolo' in x)) return (x.tags || []).map(taskSlug);
-  const [tipo, ...resto] = String(x.fonte_rif?.dtf || '').split(':');
-  const o = taskOrdineGest(x) || (['proposta', 'mancante'].includes(tipo) && typeof TCFactory !== 'undefined' ? TCFactory.getOrderById(resto.join(':')) : null);
-  if (o) return (o.tags || []).map(taskSlug);
-  return [taskBrand(x)];
-}
-const codaTagAttivi = () => {
-  const ok = new Set(TCFactory.getTags().map(t => taskSlug(t.name)));
-  return (Ctrl.codaTags || []).filter(id => ok.has(id));
-};
-const codaTagOk = (x) => { const sel = codaTagAttivi(); return !sel.length || codaTagDi(x).some(id => sel.includes(id)); };
-function codaTagBar(righe) {
-  const tags = TCFactory.getTags().filter(t => !TASK_TAG_ESCLUSI.has(taskSlug(t.name)));
-  if (!tags.length) return '';
-  const sel = codaTagAttivi();
-  const conta = {};
-  righe.forEach(x => new Set(codaTagDi(x)).forEach(id => { conta[id] = (conta[id] || 0) + 1; }));
-  const visibili = tags.filter(t => conta[taskSlug(t.name)] || sel.includes(taskSlug(t.name)));
-  if (!visibili.length) return '';
-  return `
-    <div class="ctrl-tag-bar" role="group" aria-label="Filtra per tag">
-      <span class="ctrl-tag-label">Tag:</span>
-      ${visibili.map(t => {
-        const id = taskSlug(t.name), on = sel.includes(id);
-        return `<button type="button" class="chip chip-btn" aria-pressed="${on}" onclick="toggleCodaTag('${id}')"
-          style="background:${on ? t.color : `color-mix(in srgb, ${t.color} 12%, transparent)`};color:${on ? '#fff' : t.color};">
-          <span class="chip-dot" style="background:${on ? '#fff' : t.color};"></span>${escapeHtml(t.name)}</button>`;
-      }).join('')}
-      ${sel.length ? `<button type="button" class="btn btn-ghost btn-sm ctrl-tag-clear" onclick="toggleCodaTag(null)">× rimuovi filtri</button>` : ''}
-    </div>`;
-}
-function toggleCodaTag(id) {
-  const sel = codaTagAttivi();
-  Ctrl.codaTags = id == null ? [] : sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id];
-  refreshControlPage();
-}
-
-// Categorie di una coda come pulsanti in alto: se ne vede una alla volta (di base la prima con qualcosa)
-function codaParti(coda, parti, vuota) {
-  const scelta = (Ctrl.codaParte || {})[coda];
-  const attiva = parti.find(p => p.id === scelta) || parti.find(p => p.n) || parti[0];
-  return `<div class="ctrl-macro-bar" role="group" aria-label="Categorie">
-      ${parti.map(p => ctrlFilter(p.id === attiva.id, p.label, p.n, null, `setCodaParte('${coda}','${p.id}')`)).join('')}
-    </div>`
-    + (attiva.n ? `<div class="task-list task-stack">${attiva.html()}</div>` : `<div class="empty-list">${vuota}</div>`);
-}
-function setCodaParte(coda, id) {
-  Ctrl.codaParte = { ...(Ctrl.codaParte || {}), [coda]: id };
-  refreshControlPage();
-}
-
-function setCodaNegozio(id) {
-  Ctrl.codaNegozio = id;
-  refreshControlPage();
-}
-
-// Cartella di 1. Stampare senza ordine nella coda DTF-STAMPA
-function renderCartellaRiga(c, pos, scadenza = null) {
-  const st = typeof dtfCartellaStats === 'function' ? dtfCartellaStats(c) : { files: c.files, metri: c.metri || 0 };
-  const late = scadenza && scadenza < ctrlOggi();
-  return `
-    <article class="task-row is-task">
-      <span class="task-pos" aria-label="Posizione ${pos}">${pos}</span>
-      <button type="button" class="task-main" onclick="apriDtfFile('coda')" aria-label="Cartella ${escapeHtml(c.nome)}: apri la coda di stampa">
-        <span class="task-title">${escapeHtml(c.nome)}</span>
-        <span class="task-meta"><span class="task-late">cartella senza ordine</span>${scadenza ? `<span aria-hidden="true"> · </span><span class="${late ? 'task-late' : ''}">stampare ${late ? 'scaduta il' : 'entro il'} ${TCFactory.formatDate(scadenza)}</span>` : ''}<span aria-hidden="true"> · </span>${st.files} file · ${dtfMetri(st.metri)} m</span>
-      </button>
-      <div class="task-badges"><span class="td-tag" style="--c:#dc2626;">Senza ordine</span></div>
-      <span class="task-time"></span>
-      <div class="task-actions">${codaStampatoBtn(c.nome, 'La cartella va in 00-Stampato')}<button type="button" class="ctrl-btn" onclick="apriDtfFile('coda')">Apri coda di stampa</button></div>
-    </article>`;
-}
-
-// Fatto su cartelle, negozi e conto terzi della coda DTF-STAMPA: i file escono da 1. Stampare (li sposta il Mac mini)
-function codaStampatoBtn(nome, title) {
-  return `<button type="button" class="ctrl-btn" onclick="codaStampatoFatto(${escapeHtml(JSON.stringify(nome))})" title="${escapeHtml(title)}">${CtrlIcons.check()} <span>Fatto</span></button>`;
-}
-async function codaStampatoFatto(nome) {
-  try {
-    await dtfStampatoRichiedi([nome]);
-    showToast(DtfCartella.server() ? `«${nome}» stampato: il Mac mini sposta i file entro 10 minuti` : `«${nome}» segnato: i file si spostano quando il Mac mini è attivo`,
-      DtfCartella.server() ? 'success' : 'error');
-  } catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); }
-  refreshControlPage();
-}
-
-
-// Task dell'automazione della cartella DTF, con l'azione giusta a portata di clic
-// Cartella "senza ordine" che è di un ordine già segnato stampato o tolto dalla lista DTF
-function dtfOrdineFuoriLista(nomeCartella) {
-  if (typeof dtfLists !== 'function' || typeof DtfCartella === 'undefined') return null;
-  const { printed, removedList } = dtfLists();
-  const o = DtfCartella.abbina(nomeCartella, [...printed, ...removedList.map(x => x.o)]);
-  if (!o || o === 'ambiguo') return null;
-  return { o, tolto: !printed.includes(o) };
-}
-
-async function dtfTaskRipristina(orderId, tolto) {
-  if (tolto) await dtfRestoreRemoved(orderId); else await dtfRestorePrinted(orderId);
-  showToast('Ordine di nuovo da stampare: il task si chiude da solo entro 10 minuti');
-  refreshControlPage();
 }
 
 // PDF → TIF: la richiesta va al Mac mini (dtf_cartella.py), che crea i TIF entro una decina di minuti
@@ -1673,258 +551,15 @@ async function dtfTiffGenera(nome) {
   tutte[nome] = { riduzione: rid, at: new Date().toISOString() };
   try {
     await TCFactory.setSetting('dtf_tiff_richieste', tutte);
-    showToast(DtfCartella.server() ? 'Il Mac mini crea i TIF entro una decina di minuti: poi il task ti ricorda di salvarli sul NAS' : 'Richiesta salvata: i TIF arrivano quando il Mac mini è attivo', DtfCartella.server() ? 'success' : 'error');
+    showToast(DtfCartella.server() ? 'Il Mac mini crea i TIF entro una decina di minuti: poi vanno salvati sul NAS' : 'Richiesta salvata: i TIF arrivano quando il Mac mini è attivo', DtfCartella.server() ? 'success' : 'error');
   } catch (e) { console.error('[dtf tiff]', e); showToast('Richiesta non salvata: riprova', 'error'); }
   refreshControlPage();
-}
-
-// Task "Fare la bozza": dove salvare il PDF sul NAS e con che nome; si chiude da solo quando il Mac mini lo trova
-function renderBozzaTaskRiga(t) {
-  const id = String(t.fonte_rif?.bozze || ''), percorso = t.fonte_rif?.percorso || '';
-  const o = typeof TCFactory !== 'undefined' ? TCFactory.getOrderById(id) : null;
-  const nome = t.fonte_rif?.nome_file || `${o?.nome || id} bozza.pdf`, pr = taskPrio(t.priorita === 'urgente' ? 'urgente' : 'normale');
-  const dl = o ? TCFactory.getEffectiveDeadline(o) : null;
-  return `
-    <article class="task-row is-task">
-      <i class="task-prio" style="--p:${pr.color};" role="img" title="Priorità ${pr.label.toLowerCase()}" aria-label="Priorità ${pr.label.toLowerCase()}"></i>
-      <button type="button" class="task-main" onclick="SchedaOrdine.apri('${escapeHtml(id)}')">
-        <span class="task-title">${escapeHtml(t.titolo)}</span>
-        <span class="task-meta">Salva <strong>${escapeHtml(nome)}</strong> ${percorso ? `in <strong>${escapeHtml(dtfNasTesto({ percorso }))}</strong>` : 'nella cartella del cliente, anno corrente'}${dl ? ` · scadenza ordine ${TCFactory.formatDate(dl.date)}` : ''}</span>
-      </button>
-      <div class="task-badges"></div>
-      <span class="task-time"></span>
-      <div class="task-actions">
-        ${percorso ? `<button type="button" class="ctrl-btn" onclick="dtfNasCopia(${escapeHtml(JSON.stringify(percorso))})" title="Copia il percorso della cartella sul NAS">Copia percorso</button>` : ''}
-        <button type="button" class="ctrl-btn" onclick="ctrlCopia(${escapeHtml(JSON.stringify(nome))}, 'Nome copiato: usalo per salvare il PDF')" title="Copia il nome del file">Copia nome</button>
-        <button type="button" class="ctrl-btn" onclick="SchedaOrdine.apri('${escapeHtml(id)}')">Apri ordine</button>${taskXBtn(t)}
-      </div>
-    </article>`;
-}
-
-function renderDtfTaskRiga(t) {
-  const [tipo, ...resto] = String(t.fonte_rif?.dtf || '').split(':');
-  const rif = resto.join(':'), pr = taskPrio(t.priorita === 'urgente' ? 'urgente' : 'normale');
-  const fuori = tipo === 'senza' ? dtfOrdineFuoriLista(rif) : null;
-  const tif = tipo === 'tif' ? { p: dtfTiffPdf(rif), corso: dtfTiffInCorso(rif) } : null;
-  // Rinominare: elenco aggiornato dal Mac mini (ogni 10 minuti), nome giusto accanto a quello di adesso
-  const nomi = tipo === 'nome' && typeof DtfCartella !== 'undefined' ? (DtfCartella.info()?.nomi || []).find(x => x.nome === rif) : null;
-  const metaNomi = nomi?.files?.length
-    ? `${nomi.dir ? `Cartella «${escapeHtml(nomi.dir)}»` : 'File sciolto'} · regola: <strong>parte-parte-12pz</strong>
-       <span class="dtf-nomi">${nomi.files.map(f => `<span class="dtf-nome"><span class="dtf-nome-da">${escapeHtml(f.file)}</span> → <strong>${escapeHtml(f.proposto)}</strong> <em>${escapeHtml(f.motivi.join(', '))}</em></span>`).join('')}</span>`
-    : '';
-  // TIF e Rinominare: dove salvare i file sul NAS; a lavoro fatto il task resta col promemoria fino al Fatto
-  const archiviare = ['tif', 'nome'].includes(tipo) && t.fonte_rif?.fase === 'archiviare';
-  const arch = (tipo === 'tif' ? tif.p?.archivio : nomi?.archivio) || t.fonte_rif?.archivio || null;
-  const colla = /^colla\s*nera$/i.test(rif.trim());
-  const dove = arch ? `<strong>${escapeHtml(dtfNasTesto(arch))}</strong>${arch.esiste ? '' : ' <em>(cartella da creare)</em>'}`
-    : colla ? 'la cartella del cliente di ogni file' : '';
-  const nasRiga = dove ? `<span class="dtf-nas">Poi salvali sul NAS in ${dove}</span>` : '';
-  const pronti = archiviare ? (t.fonte_rif?.files || []).map(f => tipo === 'tif' ? String(f).replace(/\s*\.pdf$/i, '.tif') : (f.proposto || f.file || '')).filter(Boolean) : [];
-  const metaArch = archiviare
-    ? `<span><strong>${tipo === 'tif' ? 'TIF pronti' : 'Nomi a posto'}:</strong> salvali sul NAS in ${dove || 'la cartella del cliente'}, poi premi Fatto.</span>
-       ${pronti.length ? `<span class="dtf-nomi">${pronti.map(f => `<span class="dtf-nome">${escapeHtml(f)}</span>`).join('')}</span>` : ''}`
-    : '';
-  const copia = arch ? `<button type="button" class="ctrl-btn" onclick="dtfNasCopia(${escapeHtml(JSON.stringify(arch.percorso))})" title="Copia il percorso della cartella sul NAS">Copia percorso</button>` : '';
-  const daStampareBtn = `<button type="button" class="ctrl-btn" onclick="dtfMandaInStampa(${escapeHtml(JSON.stringify(String(t.fonte_rif?.dtf || '')))})" title="Mettilo in «Da stampare» con una scadenza">${CtrlIcons.check()} <span>Da stampare</span></button>`;
-  const fatto = `<button type="button" class="ctrl-btn is-primary" onclick="taskSetStato('${t.id}', 'completato')" title="File salvati sul NAS">${CtrlIcons.check()} <span>Fatto</span></button>`;
-  const azioni = archiviare ? copia + fatto : {
-    proposta: `<button type="button" class="ctrl-btn" onclick="dtfPrepApri('${escapeHtml(rif)}')" title="Controlla file e pezzi, poi approva o rifiuta">${CtrlIcons.check()} <span>Controlla</span></button>`,
-    senza: daStampareBtn + `<button type="button" class="ctrl-btn" onclick="dtfTaskCartellaFatto('${t.id}', ${escapeHtml(JSON.stringify(rif))})" title="Stampata: la cartella va in 00-Stampato e il task si chiude">${CtrlIcons.check()} <span>Fatto</span></button>`
-      + (fuori ? `<button type="button" class="ctrl-btn" onclick="dtfTaskRipristina('${fuori.o.id}', ${fuori.tolto})" title="Rimette ${escapeHtml(fuori.o.nome)} tra gli ordini da stampare: la cartella si riabbina">${CtrlIcons.check()} <span>Ripristina</span></button>` : '')
-      + `<button type="button" class="ctrl-btn" onclick="apriDtfFile('coda')" title="Apri la coda di stampa"><span>Apri coda di stampa</span></button>`,
-    mancante: daStampareBtn + `<button type="button" class="ctrl-btn" onclick="openOrderDetail('${escapeHtml(rif)}')">Apri ordine</button>
-      <button type="button" class="ctrl-btn" onclick="dtfTaskStampato('${t.id}', '${escapeHtml(rif)}')" title="Segna il DTF come stampato">${CtrlIcons.check()} <span>Stampato</span></button>`,
-    nome: copia,
-    tif: tif?.corso
-      ? `<button type="button" class="ctrl-btn" disabled title="Il Mac mini sta creando i TIF">TIFF in preparazione…</button>`
-      : `<button type="button" class="ctrl-btn" onclick="dtfTiffGenera(${escapeHtml(JSON.stringify(rif))})" title="Crea i TIF dai PDF: scegli la riduzione dello SPOT">${CtrlIcons.check()} <span>Genera TIFF automatico</span></button>` + copia,
-  }[tipo] || '';
-  const metaTif = tif && (tif.p?.errore && !tif.corso
-    ? `<strong>Conversione non riuscita:</strong> ${escapeHtml(tif.p.errore)}`
-    : tif.p?.files?.length ? `${tif.p.dir ? `Cartella «${escapeHtml(tif.p.dir)}»: ` : ''}${tif.p.files.map(escapeHtml).join(', ')}` : '');
-  return `
-    <article class="task-row is-task${copia && (archiviare || tipo === 'tif') ? ' dtf-2az' : ''}">
-      <i class="task-prio" style="--p:${pr.color};" role="img" title="Priorità ${pr.label.toLowerCase()}" aria-label="Priorità ${pr.label.toLowerCase()}"></i>
-      <button type="button" class="task-main" onclick="${tipo === 'proposta' ? `dtfPrepApri('${escapeHtml(rif)}')` : tipo === 'mancante' ? `openOrderDetail('${escapeHtml(rif)}')` : `apriDtfFile('coda')`}">
-        <span class="task-title">${escapeHtml(t.titolo)}</span>
-        <span class="task-meta">${fuori
-          ? `<strong>${escapeHtml(fuori.o.nome)}</strong> è già ${fuori.tolto ? 'tolto dalla lista DTF' : 'segnato stampato'}: se manca ancora qualcosa premi <strong>Ripristina</strong>, se è tutto stampato premi <strong>Fatto</strong> (la cartella va in 00-Stampato).`
-          : metaArch || ((metaTif || metaNomi) ? (metaTif || metaNomi) + nasRiga : escapeHtml(t.descrizione || ''))}</span>
-      </button>
-      <div class="task-badges">${t.priorita === 'urgente' ? `<span class="td-tag" style="--c:${pr.color};">Urgente</span>` : ''}</div>
-      <span class="task-time"></span>
-      <div class="task-actions">${azioni}${taskXBtn(t)}</div>
-    </article>`;
-}
-
-// "Cartella senza ordine" → Fatto: la cartella va in 00-Stampato (Mac mini) e il task si chiude
-async function dtfTaskCartellaFatto(taskId, nome) {
-  try { await dtfStampatoRichiedi([nome]); }
-  catch (e) { console.error('[dtf stampato]', e); showToast('Non salvato: riprova', 'error'); return; }
-  if (await taskSetStato(taskId, 'completato')) showToast(`«${nome}»: la cartella va in 00-Stampato entro 10 minuti`);
-}
-
-// "Controllare se stampato" → Stampato: la riga sparisce subito, poi ordine segnato e task chiuso
-async function dtfTaskStampato(taskId, ordineId) {
-  const t = Ctrl.get(taskId), prima = t && { ...t };
-  if (t) t.stato = 'completato';
-  refreshControlPage();
-  try {
-    if (!await dtfMarkPrinted(ordineId)) throw new Error('');
-    await Ctrl.setStato(taskId, 'completato');
-    Ctrl.loadBadge();
-  } catch (e) {
-    if (t) Object.assign(t, prima);
-    refreshControlPage();
-    if (e.message) showToast(e.message, 'error');
-  }
-}
-
-// Riga di un ordine (code File e DTF): si apre l'ordine
-function renderOrdineRiga(o, { pos = null, dtf = false, azione = null } = {}) {
-  const urg = typeof isUrgentOrder === 'function' ? isUrgentOrder(o) : o.priorityId === 'urgente';
-  const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
-  const dl = TCFactory.getEffectiveDeadline?.(o)?.date || o.deadline;
-  const late = dl && dl < ctrlOggi();
-  const tags = (o.tags || []).filter(t => !TASK_TAG_ESCLUSI.has(taskSlug(t)));
-  const st = dtf && typeof dtfOrderStats === 'function' ? dtfOrderStats(o) : null;
-  const meta = [
-    tags.map(t => `<span class="ctrl-macro-tag" style="--m:${TCFactory.getTagColor(t)};">${escapeHtml(t)}</span>`).join(' '),
-    `ordine ${escapeHtml(o.id)}`,
-    dl ? `<span class="${late ? 'task-late' : ''}">consegna ${late ? 'scaduta il' : 'entro il'} ${fmt(dl)}</span>` : '',
-    st ? (st.files ? `${st.files} file · ${dtfMetri(st.metri)} m${st.ore != null ? ` · ${dtfFmtTime(st.ore)}` : ''}` : '<span class="task-late">file DTF da aggiungere</span>')
-       : (o.dtfItems || []).length ? `${o.dtfItems.length} DTF caricati` : '',
-  ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
-  const pr = taskPrio(urg ? 'urgente' : 'normale');
-  return `
-    <article class="task-row is-task">
-      ${pos ? `<span class="task-pos" aria-label="Posizione ${pos}">${pos}</span>`
-            : `<i class="task-prio" style="--p:${pr.color};" role="img" title="Priorità ${pr.label.toLowerCase()}" aria-label="Priorità ${pr.label.toLowerCase()}"></i>`}
-      <button type="button" class="task-main" onclick="openOrderDetail('${o.id}')" aria-label="${escapeHtml(o.nome)}: apri l'ordine">
-        <span class="task-title">${escapeHtml(o.nome)}</span>
-        <span class="task-meta">${meta}</span>
-      </button>
-      <div class="task-badges">${urg ? `<span class="td-tag" style="--c:${pr.color};">Urgente</span>` : ''}${dtf ? '' : '<span class="td-tag" style="--c:#a855f7;">Senza file</span>'}</div>
-      <span class="task-time"></span>
-      <div class="task-actions">${azione === 'file'
-        ? `<button type="button" class="ctrl-btn" onclick="dtfOpenOrderFiles('${o.id}')" title="Aggiungi i file DTF dell'ordine">${CtrlIcons.check()} <span>Aggiungi file</span></button>`
-        : `<button type="button" class="ctrl-btn" onclick="${dtf ? 'codaDtfFatto' : 'codaFileFatto'}('${o.id}')" title="${dtf ? 'Segna il DTF come stampato' : 'Togli l\'ordine dalla coda File'}">${CtrlIcons.check()} <span>Fatto</span></button>`}
-        <button type="button" class="ctrl-btn task-open" onclick="openOrderDetail('${o.id}')" aria-label="Apri l'ordine ${escapeHtml(o.nome)}">Apri</button></div>
-    </article>`;
-}
-
-// DTF stampato dalla coda: come "Stampato" nella pagina DTF (giallo Stampa sull'ordine), poi l'ordine passa avanti
-async function codaDtfFatto(id) {
-  await dtfMarkPrinted(id);
-  refreshControlPage();
-}
-
-// Filtro della coda comune: prima le code di produzione (sempre), poi i brand con almeno un task
-function taskCodaBar(list, righe) {
-  const conta = { dtffile: righe.file.length, dtfstampa: righe.stampa.length, scorte: scorteSottoSoglia() };
-  list.forEach(t => { const c = taskCoda(t); if (c) conta[c] = (conta[c] || 0) + 1; });
-  const att = codaAttiva();
-  return `
-    <div class="ctrl-macro-bar" role="group" aria-label="Code">
-      ${TASK_CODE_Q.map(c => ctrlFilter(att === c.id, c.label, conta[c.id] || 0, c.color, `setControlCoda('${c.id}')`)).join('')}
-    </div>`;
-}
-
-function setControlCoda(id) {
-  Ctrl.coda = id;
-  refreshControlPage();
-}
-function setCodaScorte(id) {
-  Ctrl.codaScorte = id;
-  refreshControlPage();
-}
-
-// Un task è in ritardo se la scadenza è passata o se arriva dai giorni prima
-const taskInRitardo = (t) => {
-  const o = taskOrdineGest(t);
-  if (o) { const d = ordineScad(o); return d !== '9' && d < ctrlOggi(); }
-  return (t.scadenza && new Date(t.scadenza) < new Date()) || t.giorno < Ctrl.giorno;
-};
-
-// La coda divisa per urgenza; i task dello stesso ordine restano insieme, nella sezione del più importante
-function taskSections(list) {
-  const livello = (t) => taskInRitardo(t) ? 1 : 2;
-  const chiave = (t) => taskGruppo(t) || t.id;
-  const min = new Map();
-  list.forEach(t => { const k = chiave(t); min.set(k, Math.min(min.get(k) ?? 9, livello(t))); });
-  return [['Urgenti', 0], ['In ritardo', 1], ['Da fare', 2]]
-    .map(([titolo, n]) => [titolo, list.filter(t => min.get(chiave(t)) === n)])
-    .filter(([, righe]) => righe.length);
-}
-
-// Filtro per categoria: i brand e i tag degli ordini; le categorie vuote non si mostrano
-function taskMacroBar(list) {
-  const conta = {};
-  list.forEach(t => { const c = taskCat(t); conta[c] = (conta[c] || 0) + 1; });
-  const chip = (id, label, n, color) => ctrlFilter(Ctrl.macroarea === id, label, n, color, `setControlMacro(${id ? `'${id}'` : 'null'})`);
-  const cat = [...taskCategorie(), TASK_SENZA_CAT].filter(c => conta[c.id] || Ctrl.macroarea === c.id);
-  return `
-    <div class="ctrl-macro-bar" role="group" aria-label="Filtra per categoria">
-      ${chip(null, 'Tutte', list.length)}
-      ${cat.map(c => chip(c.id, c.label, conta[c.id] || 0, c.color)).join('')}
-    </div>`;
-}
-
-function setControlMacro(id) {
-  Ctrl.macroarea = id;
-  refreshControlPage();
-}
-
-// Scadenza: l'ora se è nel giorno del task, la sola data se è a mezzanotte
-function taskScadenzaTesto(t) {
-  const ts = t.scadenza, giorno = ctrlGiornoDi(ts);
-  if (giorno === t.giorno) return `le ${ctrlFmtOra(ts)}`;
-  const data = new Date(ts).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' });
-  return ctrlFmtOra(ts) === '00:00' ? `il ${data}` : `il ${data}, ${ctrlFmtOra(ts)}`;
-}
-
-function renderTaskRow(t, { showOwner = false, showStore = true, showAuto = true, titolo = t.titolo } = {}) {
-  const st = taskStato(t.stato), pr = taskPrio(t.priorita), tipo = Ctrl.tipo(t.tipo_id);
-  const scaduto = t.scadenza && !['completato', 'non_completato'].includes(t.stato) && new Date(t.scadenza) < new Date();
-  const meta = [
-    showStore && taskBrand(t) !== '_' ? `<span class="ctrl-macro-tag" style="--m:${taskCatInfo(taskBrand(t)).color};">${escapeHtml(taskCatInfo(taskBrand(t)).label)}</span>` : '',
-    showOwner ? `<strong>${t.assegnato_a ? escapeHtml(t.assegnato_a) : 'Coda comune'}</strong>` : '',
-    showAuto && t.automazione_errore ? '<span class="task-late">automazione non riuscita</span>' : '',
-    t.delega?.da ? `delegato da ${escapeHtml(t.delega.da)}` : '',
-    // Il tipo solo se il titolo non lo dice già
-    tipo && !titolo.toLowerCase().startsWith(tipo.nome.toLowerCase()) ? escapeHtml(tipo.nome) : '',
-    t.scadenza ? `<span class="${scaduto ? 'task-late' : ''}">${scaduto ? 'scaduto' : 'entro'} ${taskScadenzaTesto(t)}</span>` : '',
-    t.giorno < Ctrl.giorno ? `<span class="${scaduto ? '' : 'task-late'}">in lista dal ${ctrlFmtGiorno(t.giorno).toLowerCase()}</span>` : '',
-    t.rinvii ? `rimandato ${t.rinvii}×` : '',
-  ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
-  const chip = (label, color) => `<span class="td-tag" style="--c:${color};">${label}</span>`;
-  const badges = [
-    t.priorita === 'urgente' ? chip(pr.label, pr.color) : '',
-    !['da_fare', 'in_lavorazione', 'in_pausa'].includes(t.stato) ? chip(st.label, st.color) : '',
-    t.bozza_risposta && !t.risposta_inviata_at ? chip('Bozza pronta', '#2563eb') : '',
-    t.risposta_inviata_at ? chip('Risposta inviata', '#16a34a') : '',
-  ].join('');
-
-  return `
-    <article class="task-row is-task ${t.stato === 'completato' ? 'is-done' : ''}">
-      <i class="task-prio" style="--p:${pr.color};" role="img" title="Priorità ${pr.label.toLowerCase()}" aria-label="Priorità ${pr.label.toLowerCase()}"></i>
-      <button type="button" class="task-main" onclick="openTaskDetail('${t.id}')" aria-label="${escapeHtml(t.titolo)}: dettagli">
-        <span class="task-title">${escapeHtml(titolo)}</span>
-        ${meta ? `<span class="task-meta">${meta}</span>` : ''}
-        ${taskMotivoVisibile(t.stato, t.motivo) ? `<span class="task-motivo">${escapeHtml(t.motivo)}</span>` : ''}
-      </button>
-      <div class="task-badges">${badges}</div>
-      <span class="task-time">${t.minuti_stimati ? `${Icons.clock(12)} ${ctrlFmtMin(t.minuti_stimati)}` : ''}${taskMisurato(t) ? `<span class="task-timer ${t.stato === 'in_lavorazione' ? 'is-on' : ''}" data-task-timer="${t.id}" title="Tempo misurato">${ctrlFmtDur(taskLavoratoSec(t))}</span>` : ''}</span>
-      <div class="task-actions">${Ctrl.canAct(t) ? taskQuickActions(t, { assegna: false, fatto: false }) : ''}
-        <button type="button" class="ctrl-btn task-open" onclick="openTaskDetail('${t.id}')" aria-label="Apri ${escapeHtml(t.titolo)}">Apri</button>${taskXBtn(t)}
-      </div>
-    </article>`;
 }
 
 function taskQuickActions(t, { fatto = true, assegna = true } = {}) {
   if (TCAuth.isAdmin() && t.assegnato_a !== Ctrl._me()) {
     if (!assegna || ['completato', 'non_completato'].includes(t.stato)) return '';
-    return `<select class="ctrl-assign" aria-label="Assegna il task" onchange="taskAssign('${t.id}', this.value)">
+    return `<select class="ctrl-assign" aria-label="Assegna la richiesta" onchange="taskAssign('${t.id}', this.value)">
       <option value="">${t.assegnato_a ? 'Coda comune' : 'Assegna a…'}</option>
       ${Ctrl.users.map(u => `<option value="${escapeHtml(u)}" ${t.assegnato_a === u ? 'selected' : ''}>${escapeHtml(u)}${!t.assegnato_a && t.designato === u ? ' (designato)' : ''}</option>`).join('')}
     </select>`;
@@ -1945,7 +580,6 @@ async function taskSetStato(id, stato, motivo = null, giorno = null) {
     await Ctrl.setStato(id, stato, motivo, giorno);
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
     return true;
   } catch (e) { showToast(e.message, 'error'); return false; }
 }
@@ -1982,86 +616,23 @@ async function taskAggiornaOrdine(t) {
     }
     if (segnato) showToast(`Ordine ${o.nome || ''}: ${segnato} aggiornato`);
   } catch (e) {
-    showToast(`Task fatto, ma l'ordine non si è aggiornato: ${e.message || e}`, 'error');
+    showToast(`Fatto, ma l'ordine non si è aggiornato: ${e.message || e}`, 'error');
   }
 }
 
 async function taskPrendi(id) {
   try {
     await Ctrl.prendi(id);
-    showToast('Task preso in carico');
+    showToast('Richiesta presa in carico');
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
   } catch (e) { showToast(e.message, 'error'); }
 }
 
 // ── Team (admin) ──
 
 // ── Consuntivo (Team): cosa ha fatto ogni persona, quanto tempo e quanto è costato ──
-// Tempo = misurato se c'è, altrimenti la stima. Periodo che finisce nel giorno scelto.
-const CtrlCons = { periodo: 'giorno', chiave: null, dati: null, errore: null };
 const consEuro = (v) => `${(Number(v) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-function consPeriodo() {
-  const d = Ctrl.giorno;
-  const dal = CtrlCons.periodo === 'settimana' ? ctrlAddDays(d, -6) : CtrlCons.periodo === 'mese' ? `${d.slice(0, 8)}01` : d;
-  return { dal, al: d };
-}
-async function loadConsuntivo() {
-  const { dal, al } = consPeriodo(), chiave = `${dal}|${al}`;
-  CtrlCons.chiave = chiave;
-  try {
-    const r = await Ctrl._rpc('tc_consuntivo', { p_dal: dal, p_al: al });
-    if (CtrlCons.chiave !== chiave) return;
-    CtrlCons.dati = r; CtrlCons.errore = null;
-  } catch (e) { CtrlCons.errore = e; }
-  refreshControlPage();
-}
-function setConsPeriodo(p) { CtrlCons.periodo = p; CtrlCons.dati = null; loadConsuntivo(); refreshControlPage(); }
-async function cambiaCostoOra() {
-  const v = await uiPrompt('Manodopera (€ lordi all\'ora)', { value: String(CtrlCons.dati?.costo_ora ?? 11.31).replace('.', ','), ok: 'Salva' });
-  if (v === null) return;
-  const n = parseFloat(String(v).replace(',', '.'));
-  if (!(n >= 0)) { showToast('Scrivi un numero', 'error'); return; }
-  try { await Ctrl._rpc('tc_costo_ora_imposta', { p_valore: n }); showToast('Manodopera salvata'); loadConsuntivo(); }
-  catch (e) { showToast(e.message, 'error'); }
-}
-
-function renderConsuntivo() {
-  const { dal, al } = consPeriodo();
-  if (CtrlCons.chiave !== `${dal}|${al}`) { CtrlCons.dati = null; loadConsuntivo(); }
-  const c = CtrlCons.dati, per = CtrlCons.periodo;
-  const chip = (id, label) => `<button type="button" class="ctrl-btn ${per === id ? 'is-primary' : ''}" aria-pressed="${per === id}" onclick="setConsPeriodo('${id}')">${label}</button>`;
-  const periodoTesto = dal === al ? ctrlFmtGiorno(al) : `dal ${ctrlFmtGiorno(dal).toLowerCase()} al ${ctrlFmtGiorno(al).toLowerCase()}`;
-  const corpo = CtrlCons.errore ? `<div class="empty-list">${CtrlCons.errore.notInstalled ? 'Esegui lo script <strong>sql/consuntivo-costi.sql</strong> su Supabase.' : escapeHtml(CtrlCons.errore.message)}</div>`
-    : !c ? '<div class="empty-list">Caricamento…</div>'
-    : !c.persone.length ? '<div class="empty-list">Nessun task fatto in questo periodo.</div>'
-    : `
-      <div class="tempi-totale">
-        <div><span>Task fatti</span><strong>${c.totale.task}</strong></div>
-        <div><span>Tempo di lavoro</span><strong>${ctrlFmtMin(c.totale.minuti)}</strong></div>
-        <div><span>Costo</span><strong>${consEuro(c.totale.costo)}</strong></div>
-        ${c.sviluppo?.task ? `<div><span>Sviluppo con Claude, a parte</span><strong>${c.sviluppo.task} sessioni</strong></div>` : ''}
-      </div>
-      <div class="table-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Persona</th><th>Task fatti</th><th>Tempo stimato</th><th>Costo</th></tr></thead>
-        <tbody>${c.persone.map(p => `
-          <tr><td><strong>${escapeHtml(p.chi)}</strong>${p.chi === 'tcfactory' ? '<div class="ctrl-cell-sub">account condiviso</div>' : ''}</td>
-            <td>${p.task}</td><td>${ctrlFmtMin(p.minuti)}</td>
-            <td><strong>${consEuro(p.costo)}</strong></td></tr>`).join('')}</tbody>
-      </table></div>`;
-  return `
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Consuntivo</h2>
-        <span class="ctrl-group-hint">${periodoTesto} · manodopera ${consEuro(c?.costo_ora ?? 11.31)}/h
-          <button type="button" class="ctrl-btn" onclick="cambiaCostoOra()">Cambia</button></span></div>
-      <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('giorno', 'Giorno')}${chip('settimana', '7 giorni')}${chip('mese', 'Mese')}</div>
-      ${corpo}
-      <p class="ctrl-cell-sub">Tempo: la stima del task (tempi per categoria e minuti dei tipi di task); il cronometro serve solo nella prova dei tempi.
-        Margine degli ordini in <button type="button" class="ctrl-btn" onclick="setControlView('margini')">Margini</button>.</p>
-    </section>`;
-}
-
 // ── Costi vivi: margine degli ordini e tutte le voci di costo. Quello senza valore è "da impostare" ──
 const CtrlVivi = { dati: null, errore: null };
 const CtrlMarg = { periodo: 'mese', chiave: null, dati: null, errore: null };
@@ -2232,6 +803,95 @@ function cvAssegnaSito(i, v) {
     cat ? `${x.titolo} → ${cvTipNome(cat)}` : `${x.titolo}: non si lavora`);
 }
 
+// ── Prodotti dei siti: quale prodotto dell'anagrafica sono, o il costo scritto a mano ──
+const CtrlAbb = { riga: null, prodotti: null, cerca: '', errore: null };
+const cvSitiManca = (x) => x.costo == null;
+function cvSitoCosto(i, v) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  const n = cvNum(v);
+  if (!n) { showToast('Scrivi un costo maggiore di zero', 'error'); return loadCostiVivi(); }
+  // Collegato a un prodotto ancora senza costo: il costo si scrive sul prodotto
+  if (x.prodotto_id) return cvSalvaProdotto(x.prodotto_id, v);
+  return cvSalva(() => Ctrl._rpc('tc_costo_gruppo', { p_store: x.store, p_gruppo: x.gruppo, p_costo: n }));
+}
+function cvSitoStampa(i, v) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  cvSalva(async () => cvFail(await supabaseClient.from('shopify_stampe_gruppi').upsert({ store_id: x.store, gruppo: x.gruppo, stampa: v, updated_at: new Date().toISOString(), updated_by: Ctrl._me() })), 'Stampa salvata');
+}
+async function cvSitoScollega(i) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  if (!(await uiConfirm(`Togliere il costo di «${x.gruppo}»? Torna fra i prodotti da abbinare.`, { ok: 'Togli', danger: true }))) return;
+  cvSalva(() => Ctrl._rpc('tc_prodotto_gruppo', { p_store: x.store, p_gruppo: x.gruppo, p_prodotto: null }), 'Costo tolto');
+}
+async function cvAbbina(i) {
+  const x = CtrlVivi.dati?.siti_prodotti?.[i]; if (!x) return;
+  let modal = document.getElementById('cv-abb-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'cv-abb-modal'; modal.className = 'modal-overlay';
+    modal.onclick = (e) => { if (e.target === modal) closeModal('cv-abb-modal'); };
+    document.body.appendChild(modal);
+  }
+  Object.assign(CtrlAbb, { riga: x, prodotti: null, cerca: '', errore: null });
+  modal.innerHTML = `
+    <div class="modal" style="max-width:680px;" role="dialog" aria-modal="true" aria-labelledby="cv-abb-titolo">
+      <div class="modal-header">
+        <h2 id="cv-abb-titolo">${escapeHtml(x.gruppo)} <small class="cv-tip-sub">${escapeHtml(x.negozio)}</small></h2>
+        <button class="btn-icon" onclick="closeModal('cv-abb-modal')" aria-label="Chiudi">${Icons.x()}</button>
+      </div>
+      <div class="modal-body cv-tip-corpo">
+        <input id="cv-abb-cerca" class="form-input" type="search" autocomplete="off" placeholder="Cerca per nome o codice" aria-label="Cerca il prodotto dell'anagrafica"
+          oninput="CtrlAbb.cerca = this.value; cvAbbRisultati()">
+        <ul class="cv-tip-lista" id="cv-abb-risultati"></ul>
+      </div>
+    </div>`;
+  cvAbbRisultati();
+  modal.classList.add('active');
+  document.getElementById('cv-abb-cerca').focus();
+  const { data, error } = await supabaseClient.from('products').select('id, codice, descrizione, costo, attivo').order('descrizione');
+  if (CtrlAbb.riga !== x) return;
+  CtrlAbb.prodotti = (data || []).filter(p => p.attivo !== false); CtrlAbb.errore = error;
+  cvAbbRisultati();
+}
+function cvAbbRisultati() {
+  const el = document.getElementById('cv-abb-risultati'); if (!el) return;
+  const vuoto = (t) => `<li class="cv-tip-vuoto">${escapeHtml(t)}</li>`;
+  if (CtrlAbb.errore) { el.innerHTML = vuoto(CtrlAbb.errore.message); return; }
+  if (!CtrlAbb.prodotti) { el.innerHTML = vuoto('Caricamento…'); return; }
+  const parole = CtrlAbb.cerca.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const trovati = CtrlAbb.prodotti.filter(p => { const t = `${p.descrizione || ''} ${p.codice || ''}`.toLowerCase(); return parole.every(w => t.includes(w)); });
+  el.innerHTML = trovati.length ? trovati.slice(0, 60).map(p => `
+    <li><div class="cv-tip-voce"><strong>${escapeHtml(p.descrizione || p.codice || '—')}</strong>
+        <small>${escapeHtml(p.codice || '')} · ${Number(p.costo) > 0 ? consEuro(p.costo) : 'senza costo'}</small></div>
+      <button type="button" class="ctrl-btn is-primary" onclick="cvAbbScegli('${p.id}')">Scegli</button></li>`).join('')
+    + (trovati.length > 60 ? vuoto(`Altri ${trovati.length - 60}: scrivi per restringere.`) : '') : vuoto('Nessun prodotto trovato.');
+}
+function cvAbbScegli(id) {
+  const x = CtrlAbb.riga; if (!x) return;
+  closeModal('cv-abb-modal');
+  cvSalva(() => Ctrl._rpc('tc_prodotto_gruppo', { p_store: x.store, p_gruppo: x.gruppo, p_prodotto: id }), 'Prodotto abbinato');
+}
+function cvSitiHtml(lista) {
+  const riga = (x, i) => `
+    <li class="${cvSitiManca(x) ? 'is-manca' : ''}">
+      <div class="cv-tip-voce"><strong>${escapeHtml(x.gruppo)}</strong>
+        <small>${x.pezzi} pz${x.esempio !== x.gruppo ? ` · es. ${escapeHtml(x.esempio)}` : ''}</small>
+        ${x.prodotto_id ? `<small class="cv-sito-prod">= ${escapeHtml(x.prodotto)}${x.codice && x.codice !== x.prodotto ? ` (${escapeHtml(x.codice)})` : ''}${cvSitiManca(x) ? ' · senza costo in anagrafica' : ''}</small>`
+          : cvSitiManca(x) ? '' : `<small class="cv-sito-prod">${x.fonte === 'shopify' ? 'costo da Shopify' : 'costo scritto a mano'}</small>`}</div>
+      <select class="form-select cv-sito-stampa" aria-label="Stampa di ${escapeHtml(x.gruppo)}" onchange="cvSitoStampa(${i}, this.value)">
+        ${[['file', 'Grafica 28×28'], ['marchio', 'Solo marchio'], ['patch', 'Patch'], ['nessuna', 'Niente DTF']].map(([k, l]) => `<option value="${k}" ${x.stampa === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button type="button" class="ctrl-btn ${cvSitiManca(x) && !x.prodotto_id ? 'is-primary' : ''}" onclick="cvAbbina(${i})" aria-label="Scegli il prodotto di ${escapeHtml(x.gruppo)}">${x.prodotto_id ? 'Cambia' : 'Scegli prodotto'}</button>
+      ${x.prodotto_id && !cvSitiManca(x) ? `<span class="cv-sito-costo">${consEuro(x.costo)}</span>`
+        : `<label class="cv-tip-sec"><input class="form-input tempi-num" inputmode="decimal" value="${cvVal(x.costo)}" placeholder="0,00" aria-label="Costo di ${escapeHtml(x.gruppo)}" onchange="cvSitoCosto(${i}, this.value)"><span>€</span></label>`}
+      ${x.fonte === 'manuale' ? `<button type="button" class="btn-icon" onclick="cvSitoScollega(${i})" aria-label="Togli il costo di ${escapeHtml(x.gruppo)}">${Icons.trash()}</button>` : ''}</li>`;
+  const perNegozio = (righe) => [...new Set(righe.map(([x]) => x.negozio))].sort().map(n => `
+    <h3 class="tempi-h3">${escapeHtml(n)}</h3>
+    <ul class="cv-siti">${righe.filter(([x]) => x.negozio === n).map(([x, i]) => riga(x, i)).join('')}</ul>`).join('');
+  const tutte = lista.map((x, i) => [x, i]), manca = tutte.filter(([x]) => cvSitiManca(x)), fatti = tutte.filter(([x]) => !cvSitiManca(x));
+  return `${manca.length ? perNegozio(manca) : '<div class="empty-list">Tutti i prodotti dei siti hanno il loro costo.</div>'}
+    ${fatti.length ? `<details class="cv-siti-fatti" ${CtrlAbb.fatti ? 'open' : ''} ontoggle="CtrlAbb.fatti = this.open"><summary>Già a posto (${fatti.length})</summary>${perNegozio(fatti)}</details>` : ''}`;
+}
+
 // Imballaggio e spedizione per fasce di pezzi
 const cvSalvaFascia = (id, campo, v) => {
   const val = campo === 'fino_a_pezzi' ? Math.round(cvNum(v) || 0) : cvNum(v);
@@ -2258,7 +918,7 @@ async function cvTogliFascia(id) {
 
 // Rappresentanti: % sul netto degli ordini dei loro clienti (il rappresentante si sceglie nella scheda del cliente)
 const cvSalvaRapp = (id, campo, v) => {
-  const val = campo === 'percentuale' ? Math.min(100, cvNum(v) ?? 0) : String(v).trim();
+  const val = campo === 'percentuale' ? Math.min(100, cvNum(v) ?? 0) : campo === 'tag' ? (v || null) : String(v).trim();
   if (campo === 'nome' && !val) { showToast('Il nome non può essere vuoto', 'error'); return loadCostiVivi(); }
   return cvSalva(async () => cvFail(await supabaseClient.from('rappresentanti').update({ [campo]: val }).eq('id', id)), 'Rappresentante salvato');
 };
@@ -2395,12 +1055,13 @@ function renderMargini() {
         <div><span>Ricavo senza IVA</span><strong>${consEuro(tot.ricavo)}</strong></div>
         <div><span>Costi</span><strong>${consEuro(tot.costo)}</strong></div>
         <div><span>Margine</span><strong>${consEuro(tot.margine)} ${margPct(tot.margine_pct)}</strong></div>
+        <div><span>Moltiplicatore</span><strong>${moltiplicatore(tot.ricavo, tot.costo) || '—'}</strong></div>
         <div><span>Ordini con costi da impostare</span><strong class="${tot.incompleti ? 'task-late' : ''}">${tot.incompleti}</strong></div>
       </div>
       <div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Da completare</th></tr></thead>
+        <thead><tr><th>Origine</th><th>Ordini</th><th>Ricavo</th><th>Costi</th><th>Margine</th><th>Moltiplicatore</th><th>Da completare</th></tr></thead>
         <tbody>${origini.map(o => `<tr><td><strong>${escapeHtml(o.origine)}</strong></td><td>${o.ordini}</td><td>${consEuro(o.ricavo)}</td>
-          <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
+          <td>${consEuro(o.costo)}</td><td><strong>${consEuro(o.margine)}</strong> ${margPct(o.margine_pct)}</td><td>${moltiplicatore(o.ricavo, o.costo) || '—'}</td><td>${o.incompleti || ''}</td></tr>`).join('')}</tbody>
       </table></div>
       ${m.mancano.length ? `
         <h3 class="tempi-h3">Cosa manca <span class="ctrl-cell-sub">· finché manca, quel costo vale zero e il margine è più alto del vero</span>
@@ -2409,7 +1070,7 @@ function renderMargini() {
         ${m.mancano.length > 15 ? `<p class="ctrl-cell-sub">E altre ${m.mancano.length - 15} voci, in ordini singoli.</p>` : ''}` : ''}
       ${ordini.length ? `<h3 class="tempi-h3">Ordini del gestionale <span class="ctrl-cell-sub">· per i siti conta il totale del negozio</span></h3>
       <div class="cv-scroll"><table class="data-table tempi-table marg-table">
-        <thead><tr><th>Ordine</th><th>Ricavo</th><th>Prodotti</th><th>Operatore</th><th>DTF</th><th>Lavorazioni</th><th>Imballo e sped.</th><th>Commissioni</th><th>Costi</th><th>Margine</th></tr></thead>
+        <thead><tr><th>Ordine</th><th>Ricavo</th><th>Merce</th><th>Manodopera</th><th>DTF</th><th>Lav. esterne</th><th>Imballaggio</th><th>Spedizione</th><th>Provvigione</th><th>Errori</th><th>Costi</th><th>Guadagno</th></tr></thead>
         <tbody>${ordini.map(o => `
           <tr><td>${o.origine === 'Gestionale' ? `<button type="button" class="marg-link" onclick="margApri('${escapeHtml(o.id)}')"><strong>${escapeHtml(o.nome)}</strong></button>` : `<strong>${escapeHtml(o.nome)}</strong>`}
               <div class="ctrl-cell-sub">${escapeHtml(o.origine)} · ${ctrlFmtGiorno(o.giorno).toLowerCase()} · ${o.pezzi} pz</div>
@@ -2419,16 +1080,18 @@ function renderMargini() {
             <td>${cella(o.operatore, o.minuti ? ctrlFmtMin(Math.round(o.minuti)) : '')}</td>
             <td>${cella(o.dtf, o.metri_dtf ? `${String(o.metri_dtf).replace('.', ',')} m` : '')}</td>
             <td>${cella(o.lavorazioni)}</td>
-            <td>${cella(o.imballaggio + o.spedizione, o.spedito ? '' : 'ritiro')}</td>
+            <td>${cella(o.imballaggio)}</td>
+            <td>${cella(o.spedizione)}</td>
             <td>${cella(o.commissioni, o.commissione_di ? escapeHtml(o.commissione_di) : '')}</td>
+            <td>${cella(o.errori)}</td>
             <td>${consEuro(o.costo)}</td>
-            <td><strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)}</div></td></tr>`).join('')}</tbody>
+            <td>${o.mancano.length ? '<span class="td-tag" style="--c:#dc2626;">Incompleto</span>' : `<strong>${consEuro(o.margine)}</strong><div>${margPct(o.margine_pct)} <span class="ctrl-cell-sub">${moltiplicatore(o.ricavo, o.costo)}</span></div>`}</td></tr>`).join('')}</tbody>
       </table></div>` : ''}`;
   }
   return `
     <section class="glass-card page-card ctrl-group cv-card">
       <div class="page-card-head"><h2>Margine degli ordini</h2>
-        <span class="ctrl-group-hint">Ricavo senza IVA − prodotti, operatore, DTF, lavorazioni esterne, imballo e spedizione, commissioni</span></div>
+        <span class="ctrl-group-hint">Ricavo senza IVA − merce, manodopera, DTF, lavorazioni esterne, imballaggio, spedizione, provvigione, errori</span></div>
       <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('mese', 'Questo mese', per === 'mese', "setMargPeriodo('mese')")}${chip('scorso', 'Mese scorso', per === 'scorso', "setMargPeriodo('scorso')")}${chip('7', '7 giorni', per === '7', "setMargPeriodo('7')")}</div>
       ${corpo}
     </section>`;
@@ -2449,11 +1112,13 @@ function renderCostiVivi() {
     </section>`;
   const set = TCFactory._settings || {};
   const ora = d.costo_ora?.valore ?? 11.31;
+  const imbSec = d.tipologie.find(t => t.nome.trim().toUpperCase() === 'IMBUSTAMENTO')?.secondi_pezzo;   // tempo per imbustare un capo
   const tip = d.tipologie, tipSenzaTempo = tip.filter(t => t.prodotti && t.secondi_pezzo == null);
   const comm = [['shopify', 'Shopify Payments', 'Carte e wallet dal checkout di Shopify'], ['paypal', 'PayPal', '']];
   const commSenza = comm.filter(([k]) => val[`comm:${k}_pct`] == null && val[`comm:${k}_eur`] == null).length;
   const fasce = d.fasce, fasceSenza = fasce.length ? fasce.filter(f => f.imballaggio == null || f.spedizione == null).length : 1;
-  const daFare = d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
+  const siti = d.siti_prodotti || [], sitiManca = siti.filter(cvSitiManca).length;
+  const daFare = sitiManca + d.prodotti_senza_costo.length + (Number(d.dtf_costo_m) > 0 ? 0 : 1) + tipSenzaTempo.length + commSenza + fasceSenza;
   return `
     <div class="tempi-totale">
       <div><span>Costi da impostare</span><strong class="${daFare ? 'task-late' : ''}">${daFare}</strong></div>
@@ -2461,6 +1126,8 @@ function renderCostiVivi() {
       <div><span>DTF</span><strong>${Number(d.dtf_costo_m) > 0 ? `${consEuro(d.dtf_costo_m)}/m` : 'Da impostare'}</strong></div>
       <div><span>IVA</span><strong>${String(val.iva ?? 22).replace('.', ',')}%</strong></div>
     </div>
+
+    ${sez('Prodotti dei siti', sitiManca ? `${sitiManca} da abbinare` : 0, 'Venduti negli ultimi 90 giorni: scegli a quale prodotto dell\'anagrafica corrispondono, o scrivi il costo', cvSitiHtml(siti))}
 
     ${sez('Manodopera', 0, 'Costo lordo all\'ora di un dipendente: × il tempo a pezzo delle tipologie', `
       <div class="cv-scroll"><table class="data-table tempi-table">
@@ -2504,9 +1171,27 @@ function renderCostiVivi() {
             <td>${input(set[m], `cvSalvaDtf('${m}', this.value)`, `Metri ${nome}`)}</td>
             <td>${alM ? consEuro(alM) : cvDaImpostare}</td></tr>`;
         }).join('')}</tbody>
+      </table></div>
+      <h3 class="tempi-h3">Stampe degli ordini dei siti <span class="ctrl-cell-sub">· prezzo fisso; gli ordini del gestionale restano a metri</span></h3>
+      <div class="cv-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Stampa</th><th>€ l'una</th></tr></thead>
+        <tbody><tr><td><strong>Grafica 28×28 cm</strong></td>
+            <td>${input(val['dtf:grafica'], "cvSalvaVoce('dtf:grafica', this.value)", 'Costo di una grafica')}</td></tr>
+          <tr><td><strong>Nome o solo marchio</strong></td>
+            <td>${input(val['dtf:piccola'], "cvSalvaVoce('dtf:piccola', this.value)", 'Costo di un nome o di un marchio')}</td></tr>
+          <tr><td><strong>Patch personalizzata</strong></td>
+            <td>${input(val['dtf:patch'], "cvSalvaVoce('dtf:patch', this.value)", 'Costo di stampa di una patch')}</td></tr></tbody>
       </table></div>`)}
 
-    ${sez('Imballaggio e spedizione', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
+    ${sez('Imballaggio ordini Salvatore', 0, 'Solo gli ordini con la spunta «Imbustato» sul modulo: busta + tempo di lavoro, per ogni capo', `
+      <div class="cv-scroll"><table class="data-table tempi-table">
+        <thead><tr><th>Busta €</th><th>Secondi a capo</th><th>Costo a capo</th></tr></thead>
+        <tbody><tr><td>${input(val['imb:busta'], "cvSalvaVoce('imb:busta', this.value)", 'Prezzo di una busta')}</td>
+          <td>${imbSec == null ? cvDaImpostare : `<strong>${imbSec}</strong>`}<div class="ctrl-cell-sub">dalla tipologia IMBUSTAMENTO</div></td>
+          <td>${consEuro((Number(val['imb:busta']) || 0) + (Number(imbSec) || 0) / 3600 * ora)}</td></tr></tbody>
+      </table></div>`)}
+
+    ${sez('Imballaggio e spedizione dei siti', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
       ${fasce.length ? `<div class="cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Fino a pezzi</th><th>Imballaggio €</th><th>Spedizione €</th><th aria-label="Azioni"></th></tr></thead>
         <tbody>${fasce.map(f => `<tr>
@@ -2529,12 +1214,14 @@ function renderCostiVivi() {
       </table></div>
       <p class="ctrl-cell-sub">Bonifico, contrassegno e pagamenti manuali non hanno commissioni.</p>`)}
 
-    ${sez('Rappresentanti', 0, '% sul ricavo senza IVA degli ordini dei loro clienti · il rappresentante si sceglie nella scheda del cliente', `
+    ${sez('Rappresentanti', 0, '% sul totale senza IVA: di tutti gli ordini di una tipologia, o dei clienti collegati nella loro scheda', `
       ${d.rappresentanti.length ? `<div class="cv-scroll"><table class="data-table tempi-table">
-        <thead><tr><th>Nome</th><th>%</th><th>Clienti</th><th aria-label="Azioni"></th></tr></thead>
+        <thead><tr><th>Nome</th><th>%</th><th>Tipologia ordini</th><th>Clienti</th><th aria-label="Azioni"></th></tr></thead>
         <tbody>${d.rappresentanti.map(r => `<tr>
           <td><input class="form-input" value="${escapeHtml(r.nome)}" maxlength="80" aria-label="Nome" onchange="cvSalvaRapp('${r.id}', 'nome', this.value)"></td>
           <td>${input(r.percentuale, `cvSalvaRapp('${r.id}', 'percentuale', this.value)`, `Percentuale ${r.nome}`)}</td>
+          <td><select class="form-select" aria-label="Tipologia degli ordini di ${escapeHtml(r.nome)}" onchange="cvSalvaRapp('${r.id}', 'tag', this.value)">
+            <option value="">Nessuna</option>${TCFactory.getTags().map(t => `<option ${t.name === r.tag ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}</select></td>
           <td>${r.clienti}</td>
           <td class="ctrl-cell-actions"><button class="btn-icon" onclick="cvTogliRapp('${r.id}', '${escapeHtml(r.nome).replace(/'/g, '&#39;')}')" aria-label="Togli ${escapeHtml(r.nome)}">${Icons.trash()}</button></td></tr>`).join('')}</tbody>
       </table></div>` : '<div class="empty-list">Nessun rappresentante.</div>'}
@@ -2546,59 +1233,6 @@ function renderCostiVivi() {
             <input class="form-input tempi-num" inputmode="decimal" placeholder="Costo €" aria-label="Costo di ${escapeHtml(x.nome || x.codice || '')}" onchange="cvSalvaProdotto('${x.id}', this.value)">
             <button type="button" class="ctrl-btn" onclick="openProductForm('${x.id}')">Scheda</button></li>`).join('')}</ul>`
         : '<div class="empty-list">Tutti i prodotti hanno un costo.</div>'}`)}`;
-}
-
-function renderControlTeam() {
-  const d = Ctrl.giorno;
-  const people = Ctrl.users;
-  const card = (nick) => {
-    const list = Ctrl.tasks.filter(t => t.assegnato_a === nick && t.giorno === d);
-    const p = Ctrl.punteggi[nick], p7 = Ctrl.punteggi7[nick];
-    const fatti = list.filter(t => t.stato === 'completato').length;
-    const minTot = p ? p.minuti_assegnati : 0, minFatti = p ? p.minuti_completati : 0;
-    const pct = minTot ? Math.min(100, Math.round(minFatti / minTot * 100)) : 0;
-    const arretrati = Ctrl.tasks.filter(t => t.assegnato_a === nick && t.giorno < d).length;
-    const bloccati = list.filter(t => t.stato === 'bloccato').length;
-    return `
-      <article class="glass-card ctrl-person">
-        <header>
-          <h3>${escapeHtml(nick)}</h3>
-          <div class="ctrl-score" title="Punteggio del giorno">
-            <strong>${p ? p.punteggio : '—'}</strong><small>7 gg: ${p7 ? p7.punteggio : '—'}</small>
-          </div>
-        </header>
-        <div class="ctrl-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"
-          aria-label="Minuti completati"><span style="width:${pct}%"></span></div>
-        <div class="ctrl-person-meta">
-          <span>${fatti}/${list.length} task</span>
-          <span>${ctrlFmtMin(minFatti)} / ${ctrlFmtMin(minTot)}</span>
-          ${arretrati ? `<span class="task-late">${arretrati} arretrati</span>` : ''}
-          ${bloccati ? `<span>${bloccati} bloccati</span>` : ''}
-        </div>
-      </article>`;
-  };
-
-  const tutti = Ctrl.tasks.filter(t => t.giorno === d && t.assegnato_a);
-  const haTask = (nick) => Ctrl.tasks.some(t => t.assegnato_a === nick);
-  const attiviOggi = people.filter(haTask);
-  return `
-    ${renderConsuntivo()}
-    <div class="ctrl-team">${attiviOggi.map(card).join('')}</div>
-    ${renderTeamTable(people)}
-    ${taskGroupOwner('Tutti i task del giorno', tutti, 'Nessun task assegnato per questo giorno.')}
-    <p class="settings-section-hint ctrl-note">Punteggio: 70% minuti standard completati sui minuti assegnati, 20% puntualità, 10% task non riaperti.
-      I bloccati non contano, i rimandati contano dal nuovo giorno. Visibile solo agli admin.</p>`;
-}
-
-function taskGroupOwner(title, list, emptyText = '', hint = '') {
-  if (!list.length && !emptyText) return '';
-  return `
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>${title}</h2><span class="table-count">${list.length}</span>
-        ${hint ? `<span class="ctrl-group-hint">${hint}</span>` : ''}</div>
-      ${list.length ? `<div class="task-list task-stack">${sortTasks(list).map(t => renderTaskRow(t, { showOwner: true })).join('')}</div>`
-                    : `<div class="empty-list">${emptyText}</div>`}
-    </section>`;
 }
 
 // ── Tipi di task (admin) ──
@@ -2621,8 +1255,8 @@ function renderControlTypes() {
 
   return `
     <section class="glass-card page-card">
-      <div class="page-card-head"><h2>Tipi di task</h2><span class="table-count">${Ctrl.tipi.length}</span>
-        <span class="ctrl-group-hint">Il tempo standard è la stima di partenza di ogni task di questo tipo.</span></div>
+      <div class="page-card-head"><h2>Tipi di richiesta</h2><span class="table-count">${Ctrl.tipi.length}</span>
+        <span class="ctrl-group-hint">Il tempo standard è la stima di partenza di ogni richiesta di questo tipo.</span></div>
       ${Ctrl.tipi.length ? `
         <div class="table-scroll"><table class="data-table ctrl-types">
           <thead><tr><th>Tipo</th><th>Standard</th><th>Competenza</th><th>Autonomia</th><th><span class="sr-only">Azioni</span></th></tr></thead>
@@ -2635,7 +1269,7 @@ function renderControlTypes() {
 
 async function removeTaskType(id) {
   const tp = Ctrl.tipo(id);
-  if (!(await uiConfirm(`Eliminare il tipo "${tp?.nome}"? I task già creati restano, senza tipo.`, { ok: 'Elimina', danger: true }))) return;
+  if (!(await uiConfirm(`Eliminare il tipo "${tp?.nome}"? Le richieste già create restano, senza tipo.`, { ok: 'Elimina', danger: true }))) return;
   try {
     await Ctrl.deleteTipo(id);
     showToast('Tipo eliminato');
@@ -2784,14 +1418,13 @@ function taskMailParts(t, can) {
 
 async function markTaskSpam(id) {
   const dest = _taskMail?.taskId === id ? _taskMail.mail?.da_email : '';
-  if (!(await uiConfirm(`Segnare come spam${dest ? ` ${dest}` : ''}? Il task sparisce e il cervello imparerà a scartare mail simili.`, { ok: 'Segna come spam' }))) return;
+  if (!(await uiConfirm(`Segnare come spam${dest ? ` ${dest}` : ''}? La richiesta sparisce e il cervello imparerà a scartare mail simili.`, { ok: 'Segna come spam' }))) return;
   try {
     await Ctrl._rpc('tc_task_spam', { p_id: id });
     closeModal(CTRL_MODAL);
     showToast('Segnata come spam');
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
   } catch (e) { showToast(e.message, 'error'); }
 }
 
@@ -2809,7 +1442,7 @@ async function sendTaskReply(id) {
   if (!testo) { showToast('Scrivi la risposta', 'error'); return; }
   const dest = _taskMail?.taskId === id ? _taskMail.mail?.da_email : '';
   const tipo = Ctrl.tipo(Ctrl.tasks.find(x => x.id === id)?.tipo_id);
-  const dopo = tipo?.chiude_con_risposta === false ? 'Il task resta aperto finché il lavoro non è fatto.' : 'Il task verrà completato.';
+  const dopo = tipo?.chiude_con_risposta === false ? 'La richiesta resta aperta finché il lavoro non è fatto.' : 'La richiesta verrà completata.';
   if (!(await uiConfirm(`Inviare la risposta a ${dest || 'al cliente'}? ${dopo}${notaSollecitoGls(testo)}`.replace(' a al ', ' al '), { ok: 'Invia' }))) return;
   const btn = document.getElementById('task-send');
   if (btn) { btn.disabled = true; btn.textContent = 'Invio…'; }
@@ -2824,7 +1457,6 @@ async function sendTaskReply(id) {
     showToast(`Risposta inviata${data.copia_in_inviata !== false ? '' : ' (copia in Inviata non riuscita)'}`);
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
     apriSecondoSollecito(data);
   } catch (e) {
     showToast(e.message, 'error');
@@ -2845,7 +1477,7 @@ function renderTaskContatto(t) {
   const testo = {
     chiamare: `<strong>Da chiamare.</strong> ${c.mail_n} ${c.mail_n === 1 ? 'mail inviata' : 'mail inviate'}, l'ultima il ${g(c.ultima_mail_at)}: nessuna risposta.`,
     in_attesa: `<strong>Mail inviata il ${g(c.ultima_mail_at)}</strong>, in attesa di risposta. Se non risponde entro un giorno lavorativo diventa da chiamare.`,
-    risposto: `<strong>Il cliente ha risposto il ${g(c.risposta_at)}.</strong> La sua mail è nel task della mail, con le istruzioni per GLS.`,
+    risposto: `<strong>Il cliente ha risposto il ${g(c.risposta_at)}.</strong> La sua mail è nella richiesta della mail, con le istruzioni per GLS.`,
     da_contattare: `<strong>Non ancora contattato.</strong> Nessuna mail inviata al cliente per questa spedizione.`,
     senza_email: `<strong>Nell'ordine non c'è l'email:</strong> va chiamato.`,
     dopo_svincolo: `<strong>Da chiamare.</strong> Già svincolato ${c.svincoli > 1 ? `${c.svincoli} volte` : 'una volta'} e fermo di nuovo: niente altro svincolo prima di aver parlato col cliente.`,
@@ -3074,7 +1706,7 @@ async function sendTaskSvincolo(id) {
   }
   const testo = t?.risposta_inviata_at ? '' : (_taskBozza || '').trim();
   const label = SVINCOLO_SCELTE.find(([k]) => k === body.scelta)?.[1] || body.scelta;
-  if (!(await uiConfirm(`Mandare a GLS: ${label}?${testo ? ' Poi parte la risposta al cliente e il task viene completato.' : ' Il task verrà completato.'}`, { ok: 'Manda a GLS' }))) return;
+  if (!(await uiConfirm(`Mandare a GLS: ${label}?${testo ? ' Poi parte la risposta al cliente e la richiesta viene completata.' : ' La richiesta verrà completata.'}`, { ok: 'Manda a GLS' }))) return;
   const btn = document.getElementById('sv-send');
   if (btn) { btn.disabled = true; btn.textContent = 'Invio a GLS…'; }
   try {
@@ -3088,13 +1720,12 @@ async function sendTaskSvincolo(id) {
     if (typeof mailSvincoloMandato === 'function') mailSvincoloMandato(id, data.in_coda ? 'in_coda' : 'inviato');
     if (data.in_coda) {
       showToast(data.messaggio || 'Svincolo in coda: parte appena GLS apre la giacenza');
-      await Ctrl.load(); refreshControlPage(); Ctrl.loadBadge();
+      await Ctrl.load(); refreshControlPage();
       return;
     }
     showToast(data.conferma?.startsWith('non inviata') ? `GLS ok, ma la risposta al cliente ${data.conferma}` : 'Istruzioni mandate a GLS', data.conferma?.startsWith('non inviata') ? 'error' : undefined);
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
   } catch (e) {
     showToast(e.message, 'error');
     if (btn) { btn.disabled = false; btn.textContent = testo ? 'Manda a GLS e rispondi' : 'Manda a GLS'; }
@@ -3130,7 +1761,7 @@ function renderTaskRientro(t) {
             ${tel ? `<a class="ctrl-btn" href="tel:${escapeHtml(tel)}">Chiama ${escapeHtml(c.telefono)}</a>` : ''}
           </div></li>
         <li><strong>Quando risponde:</strong> rispedisci con i dati nuovi, oppure fai il rimborso su Shopify.</li>
-        <li><strong>Pacco rispedito o rimborso fatto:</strong> segna il task Completato.</li>
+        <li><strong>Pacco rispedito o rimborso fatto:</strong> segna la richiesta Completata.</li>
       </ol>
     </section>`;
 }
@@ -3333,7 +1964,7 @@ function taskApriAllegato(orderId, i) {
 
 async function taskDetailStato(id, stato) {
   if (await taskSetStato(id, stato)) {
-    showToast(`Task: ${taskStato(stato).label.toLowerCase()}`);
+    showToast(`Richiesta: ${taskStato(stato).label.toLowerCase()}`);
     openTaskDetail(id);
   }
 }
@@ -3368,27 +1999,21 @@ async function submitTaskMotivo(id) {
   const giorno = document.getElementById('tm-giorno')?.value || null;
   if (!motivo) { document.getElementById('tm-motivo')?.focus(); showToast('Scrivi il motivo', 'error'); return; }
   if (await taskSetStato(id, stato, motivo, giorno)) {
-    showToast(stato === 'rimandato' ? `Rimandato a ${ctrlFmtGiorno(giorno).toLowerCase()}` : `Task: ${taskStato(stato).label.toLowerCase()}`);
+    showToast(stato === 'rimandato' ? `Rimandato a ${ctrlFmtGiorno(giorno).toLowerCase()}` : `Richiesta: ${taskStato(stato).label.toLowerCase()}`);
     _taskAction = null;
     if (Ctrl.get(id)) openTaskDetail(id); else closeModal(CTRL_MODAL);
   }
 }
 
-// X rossa sulla riga: elimina il task (per tutti, con conferma)
-function taskXBtn(t) {
-  return `<button type="button" class="task-x" onclick="event.stopPropagation();removeTask('${t.id}')" aria-label="Elimina ${escapeHtml(t.titolo)}" title="Elimina">${Icons.x(14)}</button>`;
-}
-
 async function removeTask(id) {
   const t = Ctrl.get(id);
-  if (!(await uiConfirm(`Eliminare il task "${t?.titolo}"? Impossibile annullare.`, { ok: 'Elimina', danger: true }))) return;
+  if (!(await uiConfirm(`Eliminare la richiesta "${t?.titolo}"? Impossibile annullare.`, { ok: 'Elimina', danger: true }))) return;
   try {
     await Ctrl.deleteTask(id);
     closeModal(CTRL_MODAL);
-    showToast('Task eliminato');
+    showToast('Richiesta eliminata');
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
   } catch (e) { showToast(e.message, 'error'); }
 }
 
@@ -3408,7 +2033,7 @@ function openTaskForm(id = null) {
   const people = Ctrl.users.length ? Ctrl.users : [Ctrl._me()];
 
   ctrlModal(`
-    ${ctrlModalHead(t ? 'Modifica task' : 'Nuovo task')}
+    ${ctrlModalHead(t ? 'Modifica richiesta' : 'Nuova richiesta')}
     <form class="modal-body" style="gap:14px;" onsubmit="event.preventDefault();submitTaskForm()">
       <div class="form-group">
         <label class="form-label" for="tf-titolo">Titolo *</label>
@@ -3457,7 +2082,7 @@ function openTaskForm(id = null) {
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="btn btn-secondary" onclick="closeModal('${CTRL_MODAL}')">Annulla</button>
-        <button type="submit" class="btn btn-primary" id="tf-save">${t ? 'Salva' : 'Crea task'}</button>
+        <button type="submit" class="btn btn-primary" id="tf-save">${t ? 'Salva' : 'Crea richiesta'}</button>
       </div>
     </form>`);
   setTimeout(() => document.getElementById('tf-titolo')?.focus(), 30);
@@ -3490,10 +2115,9 @@ async function submitTaskForm() {
   try {
     await Ctrl.saveTask(_taskDraft.id, row);
     closeModal(CTRL_MODAL);
-    showToast(_taskDraft.id ? 'Task salvato' : `Task creato${row.assegnato_a ? ` per ${row.assegnato_a}` : ' in coda comune'}`);
+    showToast(_taskDraft.id ? 'Richiesta salvata' : `Richiesta creata${row.assegnato_a ? ` per ${row.assegnato_a}` : ' in coda comune'}`);
     await Ctrl.load();
     refreshControlPage();
-    Ctrl.loadBadge();
   } catch (e) { showToast(e.message, 'error'); btn.disabled = false; }
 }
 
@@ -3502,7 +2126,7 @@ async function submitTaskForm() {
 function openTaskTypeForm(id = null) {
   const tp = id ? Ctrl.tipo(id) : null;
   ctrlModal(`
-    ${ctrlModalHead(tp ? 'Modifica tipo di task' : 'Nuovo tipo di task')}
+    ${ctrlModalHead(tp ? 'Modifica tipo di richiesta' : 'Nuovo tipo di richiesta')}
     <form class="modal-body" style="gap:14px;" onsubmit="event.preventDefault();submitTaskTypeForm(${tp ? `'${tp.id}'` : 'null'})">
       <div class="form-group">
         <label class="form-label" for="tt-nome">Nome *</label>
@@ -3533,7 +2157,7 @@ function openTaskTypeForm(id = null) {
         <textarea id="tt-desc" class="form-textarea" rows="2" maxlength="1000">${escapeHtml(tp?.descrizione || '')}</textarea>
       </div>
       <label class="switch-row" style="padding:0;">
-        <span><strong>Attivo</strong><small>I tipi disattivati non si possono scegliere per i nuovi task</small></span>
+        <span><strong>Attivo</strong><small>I tipi disattivati non si possono scegliere per le nuove richieste</small></span>
         <input id="tt-attivo" type="checkbox" class="switch" ${tp?.attivo === false ? '' : 'checked'}>
       </label>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
@@ -3695,7 +2319,7 @@ async function recoverDiscarded(id) {
     const { data, error } = await supabaseClient.rpc('tc_evento_crea_task', { p_id: id });
     if (error) throw Ctrl._fail(error);
     if (!data?.success) throw new Error(data?.error || 'Errore');
-    showToast('Task creato in coda comune');
+    showToast('Richiesta creata');
     await Ctrl.load();
     await loadShopifyLinks();
   } catch (e) { showToast(e.message, 'error'); }
@@ -4321,7 +2945,7 @@ function renderGlsRow(c, { ritardo = false, conFare = true } = {}) {
         ${!tel && !c.email ? '<small>Nessun contatto</small>' : ''}
       </div>
       <div class="ctrl-cell ctrl-cell-act">
-        ${c.task_id && Ctrl.get(c.task_id) ? `<button class="ctrl-btn is-primary" type="button" onclick="openTaskDetail('${c.task_id}')">Apri task</button>` : ''}
+        ${c.task_id && Ctrl.get(c.task_id) ? `<button class="ctrl-btn is-primary" type="button" onclick="openTaskDetail('${c.task_id}')">Apri richiesta</button>` : ''}
         <a class="ctrl-btn" href="${escapeHtml(glsUrl(c.numero))}" target="_blank" rel="noopener" title="Tracking GLS">${Icons.truck(14)} ${escapeHtml(c.numero)}</a>
       </div>
     </article>`;
@@ -4418,7 +3042,7 @@ function renderGiacenza(c) {
         ${(c.eventi || []).length ? `<details class="gz-ev"><summary>Ultimi eventi GLS</summary><ol>${c.eventi.map(e => `<li><strong>${escapeHtml(e.stato)}</strong><small>${ctrlQuandoBreve(e.at)}${e.luogo ? ` · ${escapeHtml(e.luogo)}` : ''}</small></li>`).join('')}</ol></details>` : '<span></span>'}
         <div class="gz-act">
           ${c.task_svincolo_id && Ctrl.get(c.task_svincolo_id) ? `<button class="ctrl-btn is-primary" type="button" onclick="openTaskDetail('${c.task_svincolo_id}')">${Icons.truck(14)} Istruzioni GLS</button>` : ''}
-          ${c.task_id && Ctrl.get(c.task_id) ? `<button class="ctrl-btn ${c.task_svincolo_id ? '' : 'is-primary'}" type="button" onclick="openTaskDetail('${c.task_id}')">Apri task</button>` : ''}
+          ${c.task_id && Ctrl.get(c.task_id) ? `<button class="ctrl-btn ${c.task_svincolo_id ? '' : 'is-primary'}" type="button" onclick="openTaskDetail('${c.task_id}')">Apri richiesta</button>` : ''}
           <button class="ctrl-btn" type="button" onclick="segnaSvincolata('${escapeHtml(c.numero)}', '${escapeHtml(String(c.ordine || '').replace(/'/g, ''))}')">Già svincolata su GLS</button>
           <a class="ctrl-btn" href="${escapeHtml(glsUrl(c.numero))}" target="_blank" rel="noopener" title="Tracking GLS">${Icons.truck(14)} ${escapeHtml(c.numero)}</a>
         </div>
@@ -4434,7 +3058,6 @@ async function segnaSvincolata(numero, ordine) {
   ShopLinks.consegne = (ShopLinks.consegne || []).map(c => c.numero === numero ? { ...c, svincolata: true } : c);
   refreshControlPage();
   showToast('Segnata come svincolata');
-  Ctrl.loadBadge();
 }
 
 function renderControlGls() {
@@ -4691,7 +3314,7 @@ function ctrlSchede(schede, attiva, fn) {
 }
 
 function renderControlBrain() {
-  const sezioni = [['regole', 'Regole dei brand'], ['tipi', 'Tipi di task'], ['tempi', 'Tempi di lavorazione'], ['scartate', 'Mail scartate', ShopLinks.scartate.length], ['correzioni', 'Correzioni', ShopLinks.regole.length]];
+  const sezioni = [['regole', 'Regole dei brand'], ['tipi', 'Tipi di richiesta'], ['tempi', 'Tempi di lavorazione'], ['scartate', 'Mail scartate', ShopLinks.scartate.length], ['correzioni', 'Correzioni', ShopLinks.regole.length]];
   const body = CtrlBrain.sez === 'tipi' ? renderControlTypes()
     : CtrlBrain.sez === 'tempi' ? renderTempiLavorazione()
     : CtrlBrain.sez === 'scartate' ? renderBrainDiscarded()
@@ -4804,7 +3427,7 @@ function renderBrainDiscarded() {
 }
 
 function renderBrainCorrections() {
-  if (!ShopLinks.regole.length) return `<div class="glass-card page-card"><div class="empty-list">Nessuna correzione. Si creano col pulsante "È spam" nei task e recuperando una mail scartata.</div></div>`;
+  if (!ShopLinks.regole.length) return `<div class="glass-card page-card"><div class="empty-list">Nessuna correzione. Si creano col pulsante "È spam" nelle richieste e recuperando una mail scartata.</div></div>`;
   return `
     <section class="glass-card page-card ctrl-group">
       <div class="page-card-head"><h2>Correzioni</h2><span class="ctrl-group-hint">Valgono anche per mail simili da mittenti nuovi</span></div>
@@ -4844,45 +3467,16 @@ const tempiFmtSec = (sec) => {
   const m = Math.floor(sec / 60), r = sec % 60;
   return m >= 60 ? ctrlFmtMin(m) : `${m}′${r ? ` ${r}″` : ''}`;
 };
-const tempiScarto = (stima, reale) => {
-  if (!stima) return '<span class="ctrl-cell-sub">—</span>';
-  const p = Math.round((reale - stima) / stima * 100);
-  return `<span class="tempi-scarto ${Math.abs(p) <= 15 ? 'is-ok' : p > 0 ? 'is-over' : 'is-under'}">${p > 0 ? '+' : ''}${p}%</span>`;
-};
-
 function renderTempiLavorazione() {
   if (CtrlTempi.error) return `<div class="glass-card page-card"><div class="empty-list">${CtrlTempi.error.notInstalled ? 'Esegui lo script <strong>sql/tempi-lavorazione.sql</strong> su Supabase.' : escapeHtml(CtrlTempi.error.message)}</div></div>`;
   if (!CtrlTempi.categorie) return `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`;
-  const cats = CtrlTempi.categorie, pr = CtrlTempi.prova || {}, test = Ctrl.tempiTest || {};
-  const lotti = pr.lotti || [], senza = pr.senza_categoria || [], fasi = pr.fasi || [];
-  // Fasi per tipo e ordini con il tempo di tutte le loro fasi misurate
-  const perTipo = {}, perOrdine = {};
-  fasi.forEach(f => {
-    const t = perTipo[f.tipo] ||= { n: 0, stima: 0, reale: 0 };
-    t.n++; t.stima += f.stima_sec; t.reale += f.reale_sec;
-    if (!f.ordine) return;
-    const o = perOrdine[f.ordine] ||= { nome: f.ordine_nome, fasi: [], reale: 0, stima: 0, at: f.at };
-    o.fasi.push(f.tipo); o.reale += f.reale_sec; o.stima += f.stima_sec; if (f.at > o.at) o.at = f.at;
-  });
-  const ordini = Object.values(perOrdine).sort((a, b) => b.at.localeCompare(a.at));
+  const cats = CtrlTempi.categorie, senza = (CtrlTempi.prova || {}).senza_categoria || [];
 
   // Tipologie col tempo: si impostano in Costi vivi
   const conTitoli = cats.filter(c => c.secondi_pezzo != null);
   const righe = conTitoli.map(c => `
     <tr><td><strong>${escapeHtml(c.nome)}</strong></td>
       <td class="tempi-capo">${tempiFmtSec(c.secondi_pezzo)}</td></tr>`).join('');
-
-  // Confronto per categoria: solo i lotti con capi di una categoria sola
-  const perCat = {};
-  lotti.forEach(l => {
-    const nomi = Object.keys(l.capi || {});
-    if (nomi.length !== 1 || nomi[0] === 'Senza categoria') return;
-    const c = cats.find(x => x.nome === nomi[0]); if (!c) return;
-    const p = perCat[c.nome] ||= { lotti: 0, capi: 0, reale: 0, stima: 0 };
-    p.lotti++; p.capi += l.capi[c.nome]; p.reale += l.reale_sec; p.stima += l.stima_sec;
-  });
-  const totStima = lotti.reduce((a, l) => a + l.stima_sec, 0), totReale = lotti.reduce((a, l) => a + l.reale_sec, 0);
-  const capiTesto = (capi) => Object.entries(capi || {}).map(([k, v]) => `${v} ${escapeHtml(k.toLowerCase())}`).join(', ');
 
   return `
     <section class="glass-card page-card ctrl-group">
@@ -4892,60 +3486,7 @@ function renderTempiLavorazione() {
         <thead><tr><th>Tipologia</th><th>A pezzo</th></tr></thead>
         <tbody>${righe}</tbody>
       </table></div>
-      <div class="tempi-foot"><button class="ctrl-btn" onclick="setControlView('costivivi')">Imposta in Costi vivi → Tipologie</button>
-        <span class="ctrl-cell-sub">La stima di un lotto "Lavorazione ordini" è la somma dei pezzi dei suoi ordini.</span></div>
-    </section>
-
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Prova dei tempi</h2>
-        <span class="ctrl-group-hint">${test.attivo ? `In corso dal ${ctrlFmtGiorno(test.dal).toLowerCase()}` : test.dal ? `Ferma · risultati dal ${ctrlFmtGiorno(test.dal).toLowerCase()}` : 'Non avviata'}</span></div>
-      <p class="tempi-help">Durante la prova, su tutti i task produttivi chi lavora preme <strong>Inizia</strong> (il task diventa suo) e <strong>Pausa</strong> se si ferma.
-        Alla fine preme <strong>Fatto</strong> sul task: il cronometro si ferma e lo stato dell'ordine si aggiorna da solo (es. Stampa DTF → STAMPA giallo, Applicazione DTF → DTF verde).
-        Se invece qualcuno preme il pulsante sull'ordine, il cronometro si ferma all'ora di quel clic. Il tempo misurato si confronta con la stima.</p>
-      <div class="tempi-foot">
-        ${test.attivo ? `<button class="ctrl-btn" onclick="setTempiTest(false)">${CtrlIcons.pause()} Ferma la prova</button>`
-          : `<button class="ctrl-btn is-primary" onclick="setTempiTest(true)">${CtrlIcons.play()} ${test.dal ? 'Avvia una nuova prova' : 'Avvia la prova'}</button>`}
-      </div>
-      ${lotti.length ? `
-        <div class="tempi-totale">
-          <div><span>Lotti misurati</span><strong>${lotti.length}</strong></div>
-          <div><span>Stima</span><strong>${tempiFmtSec(totStima)}</strong></div>
-          <div><span>Tempo reale</span><strong>${tempiFmtSec(totReale)}</strong></div>
-          <div><span>Scarto</span><strong>${tempiScarto(totStima, totReale)}</strong></div>
-        </div>
-        ${Object.keys(perCat).length ? `
-          <h3 class="tempi-h3">Per categoria <span class="ctrl-cell-sub">· solo i lotti con capi di una categoria</span></h3>
-          <div class="table-scroll"><table class="data-table tempi-table">
-            <thead><tr><th>Categoria</th><th>Lotti</th><th>Capi</th><th>Stima a capo</th><th>Reale a capo</th><th>Scarto</th></tr></thead>
-            <tbody>${Object.entries(perCat).map(([nome, p]) => `
-              <tr><td><strong>${escapeHtml(nome)}</strong></td><td>${p.lotti}</td><td>${p.capi}</td>
-                <td>${tempiFmtSec(p.stima / p.capi)}</td><td>${tempiFmtSec(p.reale / p.capi)}</td><td>${tempiScarto(p.stima, p.reale)}</td></tr>`).join('')}</tbody>
-          </table></div>` : ''}
-        <h3 class="tempi-h3">Lotti</h3>
-        <div class="table-scroll"><table class="data-table tempi-table">
-          <thead><tr><th>Quando</th><th>Chi</th><th>Negozio</th><th>Capi</th><th>Stima</th><th>Reale</th><th>Scarto</th></tr></thead>
-          <tbody>${lotti.map(l => `
-            <tr><td>${ctrlFmtQuando(l.at)}</td><td>${escapeHtml(l.chi || '—')}</td><td>${escapeHtml(shopNome(l.negozio))}</td>
-              <td>${capiTesto(l.capi)}<div class="ctrl-cell-sub">${l.ordini} ${l.ordini === 1 ? 'ordine' : 'ordini'}</div></td>
-              <td>${tempiFmtSec(l.stima_sec)}</td><td>${tempiFmtSec(l.reale_sec)}</td><td>${tempiScarto(l.stima_sec, l.reale_sec)}</td></tr>`).join('')}</tbody>
-        </table></div>`
-      : test.dal ? `<div class="empty-list">Nessun lotto misurato finora.</div>` : ''}
-      ${fasi.length ? `
-        <h3 class="tempi-h3">Fasi degli ordini <span class="ctrl-cell-sub">· ${fasi.length} misurate</span></h3>
-        <div class="table-scroll"><table class="data-table tempi-table">
-          <thead><tr><th>Fase</th><th>Volte</th><th>Stima media</th><th>Reale media</th><th>Scarto</th></tr></thead>
-          <tbody>${Object.entries(perTipo).sort((a, b) => b[1].n - a[1].n).map(([nome, t]) => `
-            <tr><td><strong>${escapeHtml(nome)}</strong></td><td>${t.n}</td>
-              <td>${tempiFmtSec(t.stima / t.n)}</td><td>${tempiFmtSec(t.reale / t.n)}</td><td>${tempiScarto(t.stima, t.reale)}</td></tr>`).join('')}</tbody>
-        </table></div>
-        ${ordini.length ? `
-          <h3 class="tempi-h3">Per ordine <span class="ctrl-cell-sub">· somma delle fasi misurate</span></h3>
-          <div class="table-scroll"><table class="data-table tempi-table">
-            <thead><tr><th>Ordine</th><th>Fasi misurate</th><th>Stima</th><th>Reale</th><th>Scarto</th></tr></thead>
-            <tbody>${ordini.map(o => `
-              <tr><td><strong>${escapeHtml(o.nome || '—')}</strong></td><td>${escapeHtml(o.fasi.join(', '))}</td>
-                <td>${tempiFmtSec(o.stima)}</td><td>${tempiFmtSec(o.reale)}</td><td>${tempiScarto(o.stima, o.reale)}</td></tr>`).join('')}</tbody>
-          </table></div>` : ''}` : ''}
+      <div class="tempi-foot"><button class="ctrl-btn" onclick="setControlView('costivivi')">Imposta in Costi vivi → Tipologie</button></div>
     </section>
 
     <section class="glass-card page-card ctrl-group">
@@ -4954,16 +3495,6 @@ function renderTempiLavorazione() {
       ${senza.length ? `<ul class="tempi-senza">${senza.map(x => `<li><span>${escapeHtml(x.titolo || '(senza titolo)')}</span><span class="ctrl-cell-sub">${x.capi} ${x.capi === 1 ? 'capo' : 'capi'}</span></li>`).join('')}</ul>`
         : `<div class="empty-list">Tutti i prodotti hanno una categoria.</div>`}
     </section>`;
-}
-
-async function setTempiTest(attivo) {
-  if (!attivo && !(await uiConfirm('Fermare la prova? Spariscono Inizia e Pausa dai lotti; i risultati restano.', { ok: 'Ferma la prova' }))) return;
-  const value = attivo ? { attivo: true, dal: ctrlOggi() } : { ...Ctrl.tempiTest, attivo: false };
-  const { error } = await supabaseClient.from('app_settings').upsert({ key: 'tempi_test', value, updated_at: new Date().toISOString() });
-  if (error) { showToast(Ctrl._fail(error).message, 'error'); return; }
-  Ctrl.tempiTest = value;
-  showToast(attivo ? 'Prova dei tempi avviata' : 'Prova dei tempi fermata');
-  loadTempiLavorazione();
 }
 
 // ── Collegamenti: solo lo stato ──
@@ -5095,14 +3626,10 @@ const CRON_NOMI = {
   'mail-sync': 'Lettura delle caselle email',
   'cervello': 'Cervello: mail lette da Claude',
   'mail-riordina': 'Spam nel cestino, automatiche in archivio',
-  'mail-risposte': 'Risposte dei clienti ai task',
+  'mail-risposte': 'Risposte dei clienti',
   'ordini-dati': 'Richiesta dei dati mancanti per spedire',
-  'task-automatici': 'Task automatici',
-  'linea-produttiva': 'Linea produttiva',
-  'ordini-fermi': 'Ordini fermi',
+  'task-automatici': 'Ordini nuovi dai siti',
   'tracking-check': 'Tracking GLS delle spedizioni',
-  'task-piano': 'Piano del giorno del team',
-  'briefing': 'Briefing del mattino',
   'mattino-controllo': 'Controllo dell\'automazione del mattino',
 };
 
@@ -5167,59 +3694,6 @@ function renderControlServices() {
 // PIANO DEL GIORNO (admin)
 // ─────────────────────────────────────────────
 
-async function distributeQueue() {
-  if (!(await uiConfirm('Distribuire ora la coda comune tra gli operatori attivi?', { ok: 'Distribuisci' }))) return;
-  try {
-    const data = await Ctrl._rpc('tc_task_distribuisci');
-    showToast(data.assegnati ? `${data.assegnati} task assegnati` : 'Nessun task assegnato: niente in coda o minuti esauriti');
-    await Ctrl.load();
-    refreshControlPage();
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-// Tabella del team: chi entra nel piano, i suoi minuti e quante competenze segue come primario o secondario
-function renderTeamTable(people) {
-  const riga = (nick) => {
-    const o = Ctrl.operatori.find(x => x.nickname === nick) || {};
-    const voci = Object.values(Ctrl.responsabili);
-    const prim = voci.filter(r => r.primario === nick).length, sec = voci.filter(r => r.secondario === nick).length;
-    const attivo = o.attivo !== false;
-    const pr = (Presenze.stato?.tutti || []).find(x => x.nickname === nick);
-    const presenza = !pr ? '<span class="ctrl-cell-sub">—</span>'
-      : pr.confermato_at ? `<span class="ctrl-status" style="--st:#22c55e;">Dalle ${ctrlFmtOra(pr.confermato_at)}</span>${pr.confermato_da !== nick ? `<div class="ctrl-cell-sub">da ${escapeHtml(pr.confermato_da)}</div>` : ''}`
-      : pr.scaduto ? '<span class="task-late">Non confermata</span>' : '<span class="ctrl-cell-sub">In attesa</span>';
-    return `
-      <tr>
-        <td><strong>${escapeHtml(nick)}</strong></td>
-        <td>${attivo ? '<span class="ctrl-status" style="--st:#22c55e;">Sì</span>' : '<span class="ctrl-cell-sub">No</span>'}</td>
-        <td>${!attivo ? '<span class="ctrl-cell-sub">—</span>' : nick === 'claude' ? 'Senza limite' : ctrlFmtMin(o.minuti_giorno || 420)}</td>
-        <td>${prim || sec ? `${prim} primario · ${sec} secondario` : '<span class="ctrl-cell-sub">Nessuna competenza</span>'}</td>
-        <td>${o.ora_inizio ? o.ora_inizio.slice(0, 5) : '<span class="ctrl-cell-sub">—</span>'}${o.addetto_presenze ? '<div class="ctrl-cell-sub">addetto presenze</div>' : ''}</td>
-        <td>${presenza}</td>
-        <td class="ctrl-cell-actions"><button class="ctrl-btn" onclick="openMemberForm('${escapeHtml(nick)}')">Piano</button></td>
-      </tr>`;
-  };
-  return `
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Team</h2><span class="table-count">${people.length}</span>
-        <span class="ctrl-group-hint">Le competenze si assegnano dalla scheda Competenze</span></div>
-      <div class="table-scroll"><table class="data-table ctrl-links">
-        <thead><tr><th>Persona</th><th>Nel piano</th><th>Tempo al giorno</th><th>Competenze</th><th>Entrata</th><th>Presenza oggi</th><th><span class="sr-only">Azioni</span></th></tr></thead>
-        <tbody>${people.map(riga).join('')}</tbody>
-      </table></div>
-    </section>
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Rete del posto di lavoro</h2><span class="table-count">${(Ctrl.reti || []).length}</span>
-        <span class="ctrl-group-hint">La presenza si conferma solo da queste reti</span></div>
-      ${(Ctrl.reti || []).length ? `<ul class="tempi-senza">${(Ctrl.reti || []).map(r => `
-        <li><span>${escapeHtml(r.nome || r.rete)}${r.nome ? ` <span class="ctrl-cell-sub">${escapeHtml(r.rete)}</span>` : ''}</span>
-          <button class="btn-icon" onclick="removeRetePresenze('${escapeHtml(r.rete)}')" aria-label="Togli la rete">${Icons.trash()}</button></li>`).join('')}</ul>`
-        : `<div class="empty-list">Nessuna rete: finché non ne aggiungi una, nessuno può confermare la presenza.</div>`}
-      <div class="tempi-foot"><button class="ctrl-btn" onclick="addRetePresenze()">${Icons.plus(14)} Aggiungi la rete di questo dispositivo</button>
-        <span class="ctrl-cell-sub">Da usare quando sei collegato al Wi-Fi del laboratorio.</span></div>
-    </section>`;
-}
-
 // Scheda Competenze: per ogni competenza il primario (giallo) e il secondario (bordo giallo).
 // Una competenza con primario claude è un'automazione.
 const skillRuolo = (voce, nick) => {
@@ -5251,8 +3725,8 @@ function renderControlSkills() {
         <span class="ctrl-auto-tag is-on">${Icons.zap(11)} Automazione</span>
       </div>
       <p>Il primo clic su una persona la rende primario, il secondo clic su un'altra la rende secondario; un clic su chi è evidenziato lo toglie.
-        Se il primario è in ferie o a un evento il task passa al secondario; se manca anche lui resta in coda comune.
-        Un clic su claude rende la competenza un'automazione: se non funziona, il task passa al secondario e nasce un task di verifica nell'area Automazioni. Quando chi verifica segna Fatto, i task non ancora iniziati tornano a Claude.
+        Se il primario è in ferie o a un evento la richiesta passa al secondario.
+        Un clic su claude rende la competenza un'automazione: se non funziona, la richiesta passa al secondario.
         Tutti, Claude compreso, lavorano da lunedì a venerdì: fermi nei festivi e nelle chiusure del Planner.
         ${fuoriPiano.length ? `Fuori dal piano del giorno: ${fuoriPiano.map(escapeHtml).join(', ')}.` : ''}</p>
     </section>
@@ -5297,70 +3771,6 @@ function toggleSkillOwner(btn) {
   });
 }
 
-function openMemberForm(nick) {
-  const o = Ctrl.operatori.find(x => x.nickname === nick) || {};
-  ctrlModal(`
-    ${ctrlModalHead(`Piano di ${escapeHtml(nick)}`)}
-    <form class="modal-body" style="gap:14px;" onsubmit="event.preventDefault();submitMemberForm('${escapeHtml(nick)}')">
-      <label class="switch-row" style="padding:0;">
-        <span><strong>Nel piano del giorno</strong><small>Riceve i task delle sue competenze ogni mattina</small></span>
-        <input id="mb-attivo" type="checkbox" class="switch" ${o.attivo !== false ? 'checked' : ''}>
-      </label>
-      ${nick === 'claude' ? '' : `<div class="form-group">
-        <label class="form-label" for="mb-minuti">Minuti di lavoro al giorno</label>
-        <input id="mb-minuti" type="number" class="form-input" min="30" max="720" value="${o.minuti_giorno || 420}">
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="mb-entrata">Orario di entrata</label>
-        <input id="mb-entrata" type="time" class="form-input" value="${o.ora_inizio ? o.ora_inizio.slice(0, 5) : ''}">
-        <small class="ctrl-cell-sub">Vuoto: non deve confermare la presenza. Dopo 30 minuti senza conferma si apre il popup.</small>
-      </div>
-      <label class="switch-row" style="padding:0;">
-        <span><strong>Addetto alle presenze</strong><small>Può confermare la presenza degli altri e riceve il popup di chi non ha confermato</small></span>
-        <input id="mb-addetto" type="checkbox" class="switch" ${o.addetto_presenze ? 'checked' : ''}>
-      </label>`}
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button type="button" class="btn btn-secondary" onclick="closeModal('${CTRL_MODAL}')">Annulla</button>
-        <button type="submit" class="btn btn-primary" id="mb-save">Salva</button>
-      </div>
-    </form>`, 460);
-}
-
-async function submitMemberForm(nick) {
-  const minuti = document.getElementById('mb-minuti');
-  const row = { nickname: nick, attivo: document.getElementById('mb-attivo').checked };
-  if (minuti) row.minuti_giorno = Math.min(720, Math.max(30, parseInt(minuti.value, 10) || 420));
-  if (minuti) {
-    row.ora_inizio = document.getElementById('mb-entrata').value || null;
-    row.addetto_presenze = document.getElementById('mb-addetto').checked;
-  }
-  const btn = document.getElementById('mb-save');
-  btn.disabled = true;
-  const { error } = await supabaseClient.from('task_operatori').upsert(row);
-  if (error) { showToast(Ctrl._fail(error).message, 'error'); btn.disabled = false; return; }
-  closeModal(CTRL_MODAL);
-  showToast('Piano salvato');
-  await Ctrl.load();
-  refreshControlPage();
-}
-
-async function addRetePresenze() {
-  const nome = await uiPrompt('Nome della rete', { placeholder: 'es. Wi-Fi laboratorio', ok: 'Aggiungi' });
-  if (nome === null) return;
-  try {
-    const r = await Ctrl._rpc('tc_presenze_rete_aggiungi', { p_nome: nome.trim() });
-    showToast(`Rete aggiunta: ${r.rete}`);
-    await Ctrl.load(); refreshControlPage(); Presenze.check();
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-async function removeRetePresenze(rete) {
-  if (!(await uiConfirm(`Togliere la rete ${rete}? Da lì non si potrà più confermare la presenza.`, { ok: 'Togli', danger: true }))) return;
-  const { error } = await supabaseClient.from('presenze_reti').delete().eq('rete', rete);
-  if (error) { showToast(Ctrl._fail(error).message, 'error'); return; }
-  await Ctrl.load(); refreshControlPage(); Presenze.check();
-}
-
 async function removeMailRule(mittente) {
   if (!(await uiConfirm(`Togliere la correzione per ${mittente}?`, { ok: 'Togli', danger: true }))) return;
   const { error } = await supabaseClient.from('mail_regole').delete().eq('mittente', mittente);
@@ -5401,16 +3811,16 @@ const AUTOMAZIONI = {
     ['automatica', 'Automatica', 'Corregge su Shopify le mail col dominio scritto male (es. iclou.com → icloud.com)'],
     ['spenta', 'Spenta', 'Nessuna correzione']] },
   'ordine-non-trovato': { nome: 'Mail «non troviamo il tuo ordine»', quando: 'Quando arriva la mail, se il cervello non trova l\'ordine del cliente', modo: true, modi: [
-    ['prova', 'Prova', 'La mail non parte: resta il task con la bozza di Claude'],
+    ['prova', 'Prova', 'La mail non parte: resta la richiesta con la bozza di Claude'],
     ['automatica', 'Automatica', 'Chiede da sola numero d\'ordine, nome e cognome (una volta ogni 7 giorni per cliente, solo in italiano)'],
     ['spenta', 'Spenta', 'Niente mail']] },
   'cambio-articolo': { nome: 'Cambio di taglia o colore', quando: 'Ogni giro del cervello (5 minuti), quando un cliente lo chiede per mail', modo: true, modi: [
-    ['prova', 'Prova', 'Non cambia niente: scrive nel task cosa avrebbe fatto'],
-    ['automatica', 'Automatica', 'Cambia la variante su Shopify (email o nome e cognome come nell\'ordine; solo il cognome = prima chiede al cliente di confermare ordine e prodotti; articolo non personalizzato, stesso prezzo, disponibile) e manda la risposta; se l\'ordine è già stampato nasce il task «RISTAMPARE DDT» e la risposta parte quando è chiuso'],
+    ['prova', 'Prova', 'Non cambia niente: scrive nella richiesta cosa avrebbe fatto'],
+    ['automatica', 'Automatica', 'Cambia la variante su Shopify (email o nome e cognome come nell\'ordine; solo il cognome = prima chiede al cliente di confermare ordine e prodotti; articolo non personalizzato, stesso prezzo, disponibile) e manda la risposta; se l\'ordine è già stampato nasce la richiesta «RISTAMPARE DDT» e la risposta parte quando è chiusa'],
     ['spenta', 'Spenta', 'Il cambio lo fa sempre una persona']] },
 };
 const AUTOMAZIONE_MODI = [['prova', 'Prova', 'La mail la manda una persona, col clic sull\'etichetta rossa nella scheda Shop'],
-  ['automatica', 'Automatica', 'La mail parte da sola'], ['spenta', 'Spenta', 'Niente mail, niente task']];
+  ['automatica', 'Automatica', 'La mail parte da sola'], ['spenta', 'Spenta', 'Niente mail, niente richiesta']];
 const AUTOMAZIONE_STATI = {
   in_corso: ['In corso', '#f59e0b'], ok: ['Riuscita', '#22c55e'], errore: ['Errore', '#ef4444'],
   saltato: ['Non lavorativo', '#94a3b8'], prova: ['Prova', '#6366f1'], interrotta: ['Interrotta', '#ef4444'],
@@ -5489,7 +3899,7 @@ function esitoConsumo(c) {
     const scartata = /^Scartata/i.test(testo);
     return {
       ruolo: haiku ? 'filtro' : 'analisi e bozza',
-      etichetta: scartata ? 'Scartata' : /^Risposta automatica/i.test(testo) ? 'Risposta inviata' : /^Task creato/i.test(testo) ? 'Task creato' : (testo.split(/[:(]/)[0] || 'Fatto'),
+      etichetta: scartata ? 'Scartata' : /^Risposta automatica/i.test(testo) ? 'Risposta inviata' : /^Task creato/i.test(testo) ? 'Richiesta creata' : (testo.split(/[:(]/)[0] || 'Fatto'),
       tono: scartata ? 'scarto' : /^Risposta automatica/i.test(testo) ? 'ok' : ev.task_id ? 'task' : 'errore',
       testo: scartata ? testo.replace(/^Scartata\s*/, '') : testo,
       taskId: ev.task_id || null,
@@ -5499,14 +3909,14 @@ function esitoConsumo(c) {
   const v = (CtrlAuto.verifiche[c.mail_id] || []).filter(x => !!x.prova === !!c.prova)
     .map(x => [x, Math.abs(new Date(x.at) - new Date(c.at))]).filter(([, d]) => d < 10 * 60e3).sort((a, b) => a[1] - b[1])[0]?.[0];
   if (v) return {
-    ruolo: 'verifica task', etichetta: v.chiuso ? 'Task chiuso' : (VERIFICA_ESITI[v.esito] || v.esito),
+    ruolo: 'verifica richiesta', etichetta: v.chiuso ? 'Richiesta chiusa' : (VERIFICA_ESITI[v.esito] || v.esito),
     tono: v.chiuso ? 'ok' : v.esito === 'errore' ? 'errore' : v.esito === 'aperto' ? 'task' : 'attesa',
-    testo: `${v.motivo || ''}${!v.chiuso && v.esito !== 'aperto' && v.esito !== 'errore' ? (v.certo ? ' · Non chiuso: questo tipo di task non si chiude da solo.' : ' · Non chiuso: Haiku non era sicuro.') : ''}`.trim(),
+    testo: `${v.motivo || ''}${!v.chiuso && v.esito !== 'aperto' && v.esito !== 'errore' ? (v.certo ? ' · Non chiuso: questo tipo di richiesta non si chiude da sola.' : ' · Non chiuso: Haiku non era sicuro.') : ''}`.trim(),
     taskId: v.task_id,
   };
-  if (c.mail_id && CtrlAuto.solleciti[c.mail_id]) return { ruolo: 'sollecito', etichetta: 'Task sollecito', tono: 'task', testo: 'Il cliente non ha risposto: messaggio e traccia della telefonata sono nel task.', taskId: CtrlAuto.solleciti[c.mail_id] };
-  if (c.mail_id) return { ruolo: haiku ? 'verifica task' : 'sollecito', etichetta: '—', tono: null, testo: '', taskId: null };
-  return { ruolo: 'testi contatto', etichetta: 'Testi scritti', tono: 'task', testo: 'Messaggio e traccia della telefonata per un task "Dati mancanti per spedire".', taskId: null };
+  if (c.mail_id && CtrlAuto.solleciti[c.mail_id]) return { ruolo: 'sollecito', etichetta: 'Sollecito', tono: 'task', testo: 'Il cliente non ha risposto: messaggio e traccia della telefonata sono nella richiesta.', taskId: CtrlAuto.solleciti[c.mail_id] };
+  if (c.mail_id) return { ruolo: haiku ? 'verifica richiesta' : 'sollecito', etichetta: '—', tono: null, testo: '', taskId: null };
+  return { ruolo: 'testi contatto', etichetta: 'Testi scritti', tono: 'task', testo: 'Messaggio e traccia della telefonata per una richiesta "Dati mancanti per spedire".', taskId: null };
 }
 
 async function ricaricaEsiti() {
@@ -5541,7 +3951,7 @@ function dettaglioConsumo(c, e) {
   const chi = m ? (m.direzione === 'out' ? `A ${m.a || ''}` : `Da ${m.da_nome ? `${m.da_nome} ` : ''}<${m.da_email || ''}>`) : '';
   return `<tr class="ctrl-live-detail"><td colspan="6"><div class="ctrl-live-detail-box">
     ${e.testo ? `<p class="ctrl-live-esito"><strong>Cosa ha fatto:</strong> ${escapeHtml(e.testo)}</p>` : ''}
-    ${e.taskId ? `<button type="button" class="ctrl-btn" onclick="event.stopPropagation(); apriTaskDaLink('${e.taskId}')">Apri task</button>` : ''}
+    ${e.taskId ? `<button type="button" class="ctrl-btn" onclick="event.stopPropagation(); apriTaskDaLink('${e.taskId}')">Apri richiesta</button>` : ''}
     ${c.mail_id ? (!caricata ? '<p class="ctrl-cell-sub">Carico la mail…</p>' : m ? `
       <div class="ctrl-live-mail"><span class="ctrl-cell-sub">${escapeHtml(chi)} · ${ctrlFmtQuando(m.ricevuto_at)}</span>
         <div class="ctrl-live-mail-text">${escapeHtml(String(m.testo || '(mail senza testo)').slice(0, 2000))}${String(m.testo || '').length > 2000 ? '…' : ''}</div></div>`
@@ -5756,27 +4166,15 @@ function renderControlReport() {
     <div class="glass-card stat-card"><div class="stat-card-label">${label}</div>
       <div class="stat-card-value">${value}</div>${sub ? `<div class="ctrl-stat-sub">${sub}</div>` : ''}</div>`;
   const euro = (n) => Number(n || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fonti = { manuale: 'Manuali', mail: 'Mail', shopify: 'Shopify', gestionale: 'Gestionale' };
-  const operatori = (r.operatori || []).slice().sort((a, b) => b.punteggio - a.punteggio);
   const m = r.mail || {};
 
   return `
     ${periodi}
     <div class="stat-grid ctrl-stats">
-      ${stat('Task completati', r.task?.completati ?? 0, `su ${r.task?.creati ?? 0} creati`)}
       ${stat('Mail da persone', m.da_persone ?? 0, `${m.scartate ?? 0} scartate dal cervello`)}
       ${stat('Risposte inviate', m.risposte ?? 0, `${m.automatiche ?? 0} automatiche`)}
       ${stat('Tempo di risposta', m.minuti_risposta != null ? ctrlFmtMin(m.minuti_risposta) : '—', 'mediana')}
     </div>
-
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Operatori</h2><span class="ctrl-group-hint">Solo admin</span></div>
-      ${operatori.length ? `<div class="table-scroll"><table class="data-table">
-        <thead><tr><th>Operatore</th><th>Punteggio</th><th>Task</th><th>Minuti stimati</th></tr></thead>
-        <tbody>${operatori.map(o => `<tr><td><strong>${escapeHtml(o.operatore)}</strong></td><td>${o.punteggio}</td>
-          <td>${o.completati}/${o.task}</td><td>${ctrlFmtMin(o.minuti_completati)} / ${ctrlFmtMin(o.minuti_assegnati)}</td></tr>`).join('')}</tbody>
-      </table></div>` : `<div class="empty-list">Nessun task assegnato in questo periodo.</div>`}
-    </section>
 
     <section class="glass-card page-card ctrl-group">
       <div class="page-card-head"><h2>Ordini online</h2></div>
@@ -5784,13 +4182,6 @@ function renderControlReport() {
         <thead><tr><th>Negozio</th><th>Ordini</th><th>Totale</th></tr></thead>
         <tbody>${r.negozi.map(n => `<tr><td><strong>${escapeHtml(n.nome)}</strong></td><td>${n.ordini}</td><td>${euro(n.totale)} ${escapeHtml(n.valuta || '')}</td></tr>`).join('')}</tbody>
       </table></div>` : `<div class="empty-list">Nessun ordine in questo periodo.</div>`}
-    </section>
-
-    <section class="glass-card page-card ctrl-group">
-      <div class="page-card-head"><h2>Da dove arrivano i task</h2></div>
-      <div class="ctrl-person-meta" style="padding:12px 16px;">
-        ${Object.entries(r.task?.per_fonte || {}).map(([k, n]) => `<span><strong>${n}</strong> ${escapeHtml(fonti[k] || k)}</span>`).join('') || 'Nessun task in questo periodo.'}
-      </div>
     </section>`;
 }
 
@@ -5830,7 +4221,7 @@ async function usoMacOnOff(chiave, nome, on) {
 }
 
 async function rimuoviMac(chiave, nome) {
-  if (!(await uiConfirm(`Scollegare ${nome}? Il tempo già registrato resta nei task; da quel Mac non arriva più niente.`, { ok: 'Scollega', danger: true }))) return;
+  if (!(await uiConfirm(`Scollegare ${nome}? Da quel Mac non arriva più niente.`, { ok: 'Scollega', danger: true }))) return;
   const { error } = await supabaseClient.rpc('tc_lavoro_rimuovi', { p_chiave: chiave });
   if (error) return showToast(error.message, 'error');
   if (CtrlAtt.nuova === chiave) CtrlAtt.nuova = null;

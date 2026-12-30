@@ -58,7 +58,3 @@
 .cassa-fatt { font-size: 0.74rem; color: var(--text-muted); white-space: nowrap; }
 .cassa-fatt.da-fare { color: #B45309; font-weight: 700; }
 
-/* Riquadro dell'ordine: righe degli incassi su due righe (data, poi metodo e nota) */
-.od-riga.fatt-inc > span { flex: 1 1 auto; min-width: 0; }
-.od-riga.fatt-inc small { display: block; font-size: 0.72rem; }
-.od-riga.fatt-inc > strong { flex: none; }

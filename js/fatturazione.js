@@ -57,33 +57,25 @@ const Fatt = {
   daRiscuotere(o) { return o.paymentDone ? 0 : Math.max(0, this.totale(o) - this.incassato(o)); },
 
   // ── Riquadro Pagamento nel dettaglio ordine ──
-  cardHtml(order) {
+  // Celle della riga in alto nella scheda dell'ordine (`cella` è di renderOrderDetail)
+  celleHtml(order, cella) {
     const id = order.id;
     const s = this.get(order.fattSocietaId);
     const tot = this.totale(order), resto = this.daRiscuotere(order);
     const pagato = !!order.paymentDone, fatt = this.fatturato(order);
-    const riga = (l, v) => `<div class="od-riga"><span>${l}</span><strong>${v}</strong></div>`;
     const data = (d) => d ? TCFactory.formatDate(d, { day: '2-digit', month: '2-digit', year: '2-digit' }) : '';
     const incassi = order.incassi?.length ? order.incassi
       : (this.num(order.orderModule?.acconto) ? [{ data: '', importo: this.num(order.orderModule.acconto), metodo: '', nota: 'Acconto' }] : []);
-    return `
-    <section class="of-card of-tono-soldi">
-      <div class="od-card-head">
-        <h3 class="of-card-title">Fattura e incassi</h3>
-        <button type="button" class="btn btn-sm btn-secondary" onclick="FattOrdine.apri('${id}')">${Icons.edit(13)} Modifica</button>
-      </div>
-      ${riga('Società', s ? escapeHtml(s.nome) : '<span class="od-muted">da scegliere</span>')}
-      ${riga('Totale', tot ? euro(tot) : '—')}
-      ${riga('Fattura', order.fattNumero
-        ? `n. ${escapeHtml(order.fattNumero)}${order.fattData ? ` <small class="od-muted">del ${data(order.fattData)}</small>` : ''}`
-        : fatt ? 'fatta' : '<span class="od-muted">da fare</span>')}
-      ${incassi.map(i => `<div class="od-riga fatt-inc"><span>Incasso${i.data ? ' ' + data(i.data) : ''}${[i.metodo, i.nota].filter(Boolean).length ? `<small>${escapeHtml([i.metodo, i.nota].filter(Boolean).join(' · '))}</small>` : ''}</span><strong>${euro(this.num(i.importo))}</strong></div>`).join('')}
-      <div class="od-saldo ${pagato ? 'pagato' : resto > 0 ? 'dovuto' : ''}"><span>${pagato ? 'Pagato' : 'Da riscuotere'}</span><strong>${pagato ? euro(tot) : euro(resto)}</strong></div>
-      <div class="od-tasti">
+    const incassato = incassi.reduce((t, i) => t + this.num(i.importo), 0);
+    const elenco = incassi.map(i => [data(i.data), euro(this.num(i.importo)), i.metodo, i.nota].filter(Boolean).join(' · ')).join('\n');
+    const numero = order.fattNumero ? `n. ${escapeHtml(order.fattNumero)}${order.fattData ? ` del ${data(order.fattData)}` : ''}` : '';
+    return cella('Totale', tot ? euro(tot) : '—', incassato ? `<span title="${escapeHtml(elenco)}">incassati ${euro(incassato)}</span>` : '')
+      + cella(pagato ? 'Pagato' : 'Da riscuotere', `<span class="${pagato ? 'od-verde' : resto > 0 ? 'od-rosso' : ''}">${euro(pagato ? tot : resto)}</span>`)
+      + cella('Fattura e incassi', `
         <button type="button" class="od-tasto ${pagato ? 'on' : ''}" aria-pressed="${pagato}" onclick="odAzione('${id}', () => togglePayment('${id}', ${!pagato}))">€ ${pagato ? 'Pagato' : 'Segna pagato'}</button>
         <button type="button" class="od-tasto ${fatt ? 'on' : ''}" aria-pressed="${fatt}" onclick="odAzione('${id}', () => toggleInvoiceConfirmed('${id}', ${!fatt}))">🧾 ${fatt ? 'Fatturato' : 'Fattura'}</button>
-      </div>
-    </section>`;
+        <button type="button" class="od-tasto" onclick="FattOrdine.apri('${id}')" title="Modifica fattura e incassi" aria-label="Modifica fattura e incassi">${Icons.edit(14)}</button>`,
+        [s ? escapeHtml(s.nome) : 'società da scegliere', numero].filter(Boolean).join(' · '), 'od-cella-fatt');
   },
 };
 

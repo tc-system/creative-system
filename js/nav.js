@@ -315,7 +315,6 @@ function openMoreSheet(personalizza = false) {
         ${messagesButton('btn-icon more-msg-btn')}
         ${assistantButton('btn-icon more-msg-btn')}
         <button class="btn-icon" onclick="Theme.toggle();openMoreSheet()" aria-label="${isDark ? 'Passa al tema chiaro' : 'Passa al tema scuro'}">${isDark ? Icons.sun(18) : Icons.moon(18)}</button>
-        <button class="btn-icon" onclick="closeModal('more-sheet');openQuestionario()" aria-label="Questionario anonimo">${Icons.messageCircle(18)}</button>
         <button class="btn-icon" onclick="closeModal('more-sheet');openPasswordDialog()" aria-label="Cambia password">${Icons.lock(18)}</button>
         <button class="btn-icon" onclick="closeModal('more-sheet');doLogout()" aria-label="Esci">${Icons.logOut(18)}</button>
       </div>
@@ -383,9 +382,6 @@ function renderHeader() {
 
   const actions = ctrlAperto() && TCAuth.isAdmin() && Ctrl.view === 'cervello'
     ? (CtrlBrain.sez === 'tipi' ? `<button class="btn btn-primary" onclick="openTaskTypeForm()">${Icons.plus()} <span class="new-order-btn-text">Nuovo tipo</span></button>` : '')
-    : ctrlAperto() && TCAuth.isAdmin() && ['giorno', 'squadra'].includes(Ctrl.view)
-    ? `${Ctrl.view === 'giorno' ? `<button class="btn btn-secondary" ${Ctrl.operatori.some(o => o.attivo) ? '' : 'disabled title="Nessuna persona nel piano del giorno"'} onclick="distributeQueue()"><span class="new-order-btn-text">Distribuisci coda</span></button>` : ''}
-       <button class="btn btn-primary" onclick="openTaskForm()">${Icons.plus()} <span class="new-order-btn-text">Nuovo task</span></button>`
     : mailVisibile()
     ? `<button class="btn btn-secondary" onclick="openMailFirme()">${Icons.edit(15)} <span class="new-order-btn-text">Firme</span></button>
        ${TCAuth.isAdmin() ? `<button class="btn btn-secondary" onclick="openMailTags()">${Icons.tag(15)} <span class="new-order-btn-text">Tag</span></button>
@@ -426,7 +422,7 @@ function renderHeader() {
   // Stessa pagina (aggiornamento in tempo reale): cambiano solo le azioni, così l'animazione del titolo non si interrompe
   if (root.querySelector('#toolbar-title')?.textContent === title) {
     root.querySelector('.app-header-actions').innerHTML = actions;
-    if (!root.querySelector('#ordini-tb')?.contains(document.activeElement)) root.querySelector('.toolbar-center').innerHTML = controlDayNav() + ordiniToolbarHtml();
+    if (!root.querySelector('#ordini-tb')?.contains(document.activeElement)) root.querySelector('.toolbar-center').innerHTML = ordiniToolbarHtml();
     return;
   }
   root.innerHTML = `
@@ -437,7 +433,7 @@ function renderHeader() {
         <h1 id="toolbar-title" tabindex="-1">${title}</h1>
       </div>
     </div>
-    <div class="toolbar-center">${controlDayNav()}${ordiniToolbarHtml()}</div>
+    <div class="toolbar-center">${ordiniToolbarHtml()}</div>
     <div class="toolbar-clock" aria-hidden="true">
       <span class="toolbar-clock-date"></span><b></b>:<b></b>:<b></b>
     </div>

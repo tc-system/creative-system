@@ -7,6 +7,9 @@
 --   • Operatore: pezzi × secondi a pezzo della tipologia × manodopera (€/h)
 --   • Materiale DTF: metri misurati dei file × €/m
 --   • Lavorazioni esterne: costo scritto sul modulo d'ordine (order_module.costoEsterne)
+--   • (2026-12-29) Ordini del gestionale: imballaggio solo per gli ordini Salvatore imbustati (busta + secondi a capo),
+--     spedizione a parte (costo GLS, non ancora collegato), errori (DTF ristampato e capi rovinati scritti sul modulo),
+--     provvigione del rappresentante anche per tipologia dell'ordine (percentuali e costi SOLO nel database: si scrivono in Costi vivi)
 --   • Imballaggio e spedizione: fascia per numero di pezzi (spedizione solo se parte col corriere)
 --   • Commissioni: Shopify Payments e PayPal (% + fisso sul lordo), rappresentante del cliente (% sul netto)
 --   • IVA: aliquota unica; gestionale = importo IVA esclusa, Shopify = totale IVA compresa
@@ -72,7 +75,8 @@ update tipologie_sinonimi set nome = nome where parole is distinct from _tc_paro
 create function _tc_categoria_tempo(p_titolo text)
 returns tc_tipologia stable language plpgsql security definer set search_path = public as $$
 declare
-  tw text[] := _tc_parole(p_titolo); c record; w text; x text; tr int; le int; pieno boolean; preso boolean;
+  -- «Flash Sale - Calzini Spritz» si riconosce da quello che viene dopo il prefisso
+  tw text[] := _tc_parole(regexp_replace(p_titolo, '^\s*flash\s*sale\s*[-–—:]\s*', '', 'i')); c record; w text; x text; tr int; le int; pieno boolean; preso boolean;
   b_id uuid; b_nome text; b_sec int; b_pieno boolean := false; b_le int := -1; b_n int := 0;
 begin
   if cardinality(tw) = 0 then return null; end if;
@@ -147,6 +151,13 @@ returns text stable language sql security definer set search_path = public as $$
               when (_tc_categoria_tempo(r->>'titolo')).id is not null then 'nome' end;
 $$;
 
+-- Patch da personalizzare (taglio e stampa): tipologia a parte. Tutte le altre patch dei siti sono già pronte, nessuna lavorazione
+insert into product_categories (nome) select 'PATCH PERSONALIZZATE'
+ where not exists (select 1 from product_categories where nome = 'PATCH PERSONALIZZATE');
+insert into tipologie_sinonimi (nome, categoria_id)
+select v.nome, c.id from (values ('PATCH PICCOLA'), ('PATCH MEDIA'), ('PATCH GRANDE')) v(nome), product_categories c
+ where c.nome = 'PATCH PERSONALIZZATE' on conflict (nome) do nothing;
+
 -- Le stime dei lotti e la prova dei tempi usano la tipologia della riga (non solo il titolo)
 do $$
 declare f record;
@@ -189,12 +200,17 @@ drop policy if exists "Admin gestisce rappresentanti" on rappresentanti;
 create policy "Admin gestisce rappresentanti" on rappresentanti for all to authenticated using (app_is_admin()) with check (app_is_admin());
 revoke all on rappresentanti from anon;
 
+-- Rappresentante di tutti gli ordini di una tipologia (tag), senza collegarlo a ogni cliente
+alter table rappresentanti add column if not exists tag text;
+create unique index if not exists rappresentanti_tag on rappresentanti (tag) where tag is not null;
+
 alter table clients add column if not exists rappresentante_id uuid references rappresentanti(id) on delete set null;
 
 -- Metodo di pagamento dell'ordine Shopify (paymentGatewayNames, es. "shopify_payments", "paypal")
 alter table shopify_orders add column if not exists pagamento text;
 
 insert into costi_vivi (voce, valore) values ('iva', 22) on conflict (voce) do nothing;
+-- Imbustare un capo (ordini Salvatore): busta = voce 'imb:busta' di Costi vivi; tempo = secondi della tipologia IMBUSTAMENTO
 -- (2026-12-08) le lavorazioni esterne non hanno più un costo a pezzo: si scrive sull'ordine
 delete from costi_vivi where voce like 'lav:%';
 
@@ -218,7 +234,7 @@ begin
     if not found then select * into f from costi_spedizione order by fino_a_pezzi desc limit 1; end if;
     if f.id is null then v_manca := v_manca || text 'Imballaggio e spedizione: fasce';
     else
-      if f.imballaggio is null then v_manca := v_manca || ('Imballaggio: fino a ' || f.fino_a_pezzi || ' pezzi'); else v_imb := f.imballaggio; end if;
+      if f.imballaggio is null then v_manca := v_manca || case when f.fino_a_pezzi >= 100000 then 'Imballaggio dei siti: costo' else 'Imballaggio: fino a ' || f.fino_a_pezzi || ' pezzi' end; else v_imb := f.imballaggio; end if;
       if p_spedito then
         if f.spedizione is null then v_manca := v_manca || ('Spedizione: fino a ' || f.fino_a_pezzi || ' pezzi'); else v_sped := f.spedizione; end if;
       end if;
@@ -250,7 +266,10 @@ declare
   v_manca text[] := '{}'; r record; l record;
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0;
   v_senza_misura int := 0; v_dtf numeric := 0; v_lav numeric := 0; v_comm numeric := 0; v_netto numeric; v_rapp record;
-  v_stampa boolean;
+  v_stampa boolean; v_servizio boolean;
+  v_pezzi_costo numeric := 0; v_imb numeric := 0; v_err_m numeric; v_err_capi numeric; v_err numeric := 0;
+  v_spedito boolean; v_costo numeric;
+  v_imb_sec numeric := (select secondi_pezzo from product_categories where upper(trim(nome)) = 'IMBUSTAMENTO' limit 1);
 begin
   select * into o from orders where id = p_ordine;
   if not found then return null; end if;
@@ -260,18 +279,30 @@ begin
   v_solo_est := o.lavorazione_esterna and not v_interna;
 
   for r in
+    -- Riga senza prodotto collegato: vale il prodotto dell'anagrafica con lo stesso codice, se è uno solo
     select _tc_num(x->>'qnt') q, x, p.id pid, p.costo,
            coalesce(pc.id, m.id) tip, coalesce(pc.nome, m.nome) tip_nome,
            case when pc.id is not null then pc.secondi_pezzo else m.secondi end secondi
       from jsonb_array_elements(v_rows) x
-      left join products p on p.id::text = x->>'productId'
+      left join lateral (
+        select y.* from products y where y.id::text = x->>'productId'
+        union all
+        select y.* from products y
+         where trim(coalesce(x->>'codice', '')) <> '' and upper(trim(y.codice)) = upper(trim(x->>'codice'))
+           and not exists (select 1 from products z where z.id::text = x->>'productId')
+           and (select count(*) from products z where upper(trim(z.codice)) = upper(trim(x->>'codice'))) = 1
+        limit 1) p on true
       left join product_categories pc on pc.id = p.categoria_id
       left join lateral _tc_categoria_tempo(coalesce(nullif(x->>'descrizione', ''), p.descrizione)) m on pc.id is null
      where coalesce(x->>'preventivo', '') not in ('true') and coalesce(_tc_num(x->>'qnt'), 0) > 0
   loop
+    -- Righe di servizio (ricami, spedizione, impianti…): fanno ricavo ma non sono capi
+    v_servizio := r.pid is null and trim(coalesce(r.x->>'codice', '')) = ''
+                  and coalesce(r.x->>'descrizione', '') ~* '^\s*(ricam|spedizion|trasport|impiant|grafic|cliché|cliche|sconto)';
+    continue when v_servizio;
     v_pezzi := v_pezzi + r.q;
     -- Prodotti
-    if r.pid is not null and coalesce(r.costo, 0) > 0 then v_prod := v_prod + r.q * r.costo;
+    if r.pid is not null and coalesce(r.costo, 0) > 0 then v_prod := v_prod + r.q * r.costo; v_pezzi_costo := v_pezzi_costo + r.q;
     elsif r.pid is not null then v_manca := v_manca || text 'Prodotti: costo in anagrafica';
     else v_manca := v_manca || text 'Prodotti: righe senza prodotto';
     end if;
@@ -309,18 +340,89 @@ begin
       where coalesce(x->>'preventivo', '') not in ('true')) end;
   if coalesce(v_netto, 0) = 0 then v_manca := v_manca || text 'Ricavo: importo dell''ordine'; v_netto := 0; end if;
 
-  -- Rappresentante del cliente: % sul netto
-  select rp.nome, rp.percentuale into v_rapp from clients c join rappresentanti rp on rp.id = c.rappresentante_id where c.id = o.client_id;
+  -- Rappresentante del cliente, altrimenti quello della tipologia dell'ordine: % sul totale senza IVA
+  select rp.nome, rp.percentuale into v_rapp from rappresentanti rp
+    left join clients c on c.id = o.client_id and c.rappresentante_id = rp.id
+   where c.id is not null or rp.tag = any(o.tags)
+   order by (c.id is not null) desc limit 1;
   if v_rapp.nome is not null then v_comm := v_netto * v_rapp.percentuale / 100; end if;
 
-  return _tc_margine_chiudi(jsonb_build_object(
-      'prodotti', round(v_prod, 2), 'minuti', round(v_sec / 60.0, 1), 'operatore', round(v_sec / 3600.0 * v_ora, 2),
-      'metri_dtf', round(v_metri, 2), 'dtf', round(v_dtf, 2), 'lavorazioni', round(v_lav, 2),
-      'commissioni', round(v_comm, 2), 'commissione_di', case when v_rapp.nome is not null then v_rapp.nome || ' ' || v_rapp.percentuale || '%' end),
-    v_pezzi, coalesce(o.stages->'tracking'->>'numero', '') <> '', v_netto, v_netto * (1 + v_iva / 100), v_manca);
+  -- Imballaggio: solo gli ordini Salvatore, imbustati salvo spunta tolta sul modulo. Busta + tempo, a capo
+  if 'Salvatore' = any(o.tags) and coalesce(o.order_module->>'imbustato', 'true') <> 'false' then
+    if v_pezzi = 0 then v_manca := v_manca || text 'Imballaggio: capi dell''ordine';
+    elsif _tc_cv('imb:busta') is null or v_imb_sec is null then v_manca := v_manca || text 'Imballaggio: prezzo della busta e tempo della tipologia IMBUSTAMENTO';
+    else v_imb := v_pezzi * (_tc_cv('imb:busta') + v_imb_sec / 3600.0 * v_ora); end if;
+  end if;
+
+  -- Spedizione: solo se è partito col corriere. Il costo GLS non è ancora collegato
+  v_spedito := coalesce(o.stages->'tracking'->>'numero', '') <> '';
+  if v_spedito then v_manca := v_manca || text 'Spedizione: costo GLS'; end if;
+
+  -- Errori scritti sul modulo: metri di DTF ristampati, capi rovinati (costo medio del capo + tempo per rifarlo)
+  v_err_m    := _tc_num(o.order_module->'errori'->>'dtf_m');
+  v_err_capi := _tc_num(o.order_module->'errori'->>'capi');
+  if v_err_m > 0 then
+    if coalesce(v_dtf_m, 0) = 0 then v_manca := v_manca || text 'DTF: costo al metro'; else v_err := v_err_m * v_dtf_m; end if;
+  end if;
+  if v_err_capi > 0 then
+    if v_pezzi_costo = 0 then v_manca := v_manca || text 'Errori: costo dei capi rovinati';
+    else v_err := v_err + v_err_capi * v_prod / v_pezzi_costo; end if;
+    if v_pezzi > 0 then v_err := v_err + v_err_capi * v_sec / v_pezzi / 3600.0 * v_ora; end if;
+  end if;
+
+  -- Nessun capo sul modulo: il costo della merce non si può sapere
+  if v_pezzi = 0 then v_manca := v_manca || text 'Prodotti: nessun capo sul modulo'; end if;
+
+  v_costo := v_prod + v_sec / 3600.0 * v_ora + v_dtf + v_lav + v_imb + v_comm + v_err;
+  return jsonb_build_object(
+    'prodotti', round(v_prod, 2), 'minuti', round(v_sec / 60.0, 1), 'operatore', round(v_sec / 3600.0 * v_ora, 2),
+    'metri_dtf', round(v_metri, 2), 'dtf', round(v_dtf, 2), 'lavorazioni', round(v_lav, 2),
+    'imballaggio', round(v_imb, 2), 'spedizione', 0, 'spedito', v_spedito,
+    'errori', round(v_err, 2), 'errori_dtf_m', v_err_m, 'errori_capi', v_err_capi,
+    'commissioni', round(v_comm, 2),
+    'commissione_di', case when v_rapp.nome is not null then v_rapp.nome || ' ' || replace(trim_scale(v_rapp.percentuale)::text, '.', ',') || '%' end,
+    'pezzi', v_pezzi, 'costo', round(v_costo, 2),
+    'ricavo_lordo', round(v_netto * (1 + v_iva / 100), 2), 'iva', round(v_netto * v_iva / 100, 2), 'ricavo', round(v_netto, 2),
+    'margine', round(v_netto - v_costo, 2),
+    'margine_pct', case when v_netto > 0 then round((v_netto - v_costo) / v_netto * 100, 1) end,
+    'mancano', to_jsonb(array(select distinct x from unnest(v_manca) x order by 1)));
 end;
 $$;
 revoke execute on function _tc_margine_ordine(text) from public, anon, authenticated;
+
+-- ─────────────────────────────────────────────
+-- 4b. Stampa DTF dei prodotti dei siti (2026-12-30)
+--     file = grafica 28×28 cm (euro nella voce dtf:grafica) · marchio = solo il marchio (euro nella voce dtf:piccola, come il nome)
+--     patch = patch da personalizzare (euro nella voce dtf:patch). Vale SOLO per i siti: gli ordini del gestionale restano a metri di DTF
+--     I valori sono SOLO nel database (Costi vivi → DTF)
+-- ─────────────────────────────────────────────
+
+create table if not exists shopify_stampe_gruppi (
+  store_id   text not null references shopify_stores(id) on delete cascade,
+  gruppo     text not null check (length(gruppo) between 1 and 200),
+  stampa     text not null,
+  updated_at timestamptz not null default now(),
+  updated_by text,
+  primary key (store_id, gruppo)
+);
+alter table shopify_stampe_gruppi drop constraint if exists shopify_stampe_gruppi_stampa_check;
+alter table shopify_stampe_gruppi add constraint shopify_stampe_gruppi_stampa_check check (stampa in ('file', 'marchio', 'patch', 'nessuna'));
+alter table shopify_stampe_gruppi enable row level security;
+drop policy if exists "Admin gestisce stampe gruppi" on shopify_stampe_gruppi;
+create policy "Admin gestisce stampe gruppi" on shopify_stampe_gruppi for all to authenticated using (app_is_admin()) with check (app_is_admin());
+revoke all on shopify_stampe_gruppi from anon;
+
+-- Scelta a mano, altrimenti: capi = grafica; Bienjugado = solo marchio, tranne Fun, personalizzate e quelle con la frase fra virgolette
+create or replace function _tc_stampa_sito(p_store text, p_titolo text, p_tip text)
+returns text stable language sql security definer set search_path = public as $$
+  select coalesce(
+    (select stampa from shopify_stampe_gruppi where store_id = p_store and gruppo = _tc_gruppo_titolo(p_titolo)),
+    case when upper(p_tip) = 'PATCH PERSONALIZZATE' then 'patch'
+         when upper(coalesce(p_tip, '')) not in ('T-SHIRT', 'FELPE', 'PANTALONI', 'GIACCHE', 'BAVAGLINI', 'CAPPELLINI', 'BORSE', 'ALTRI PRODOTTI') then 'nessuna'
+         when p_store = 'bienjugado' and p_titolo !~* '(\mfun\M|personalizzat|["“”])' then 'marchio'
+         else 'file' end);
+$$;
+revoke execute on function _tc_stampa_sito(text, text, text) from public, anon, authenticated;
 
 -- ─────────────────────────────────────────────
 -- 5. Ordine Shopify
@@ -336,7 +438,9 @@ declare
   v_manca text[] := '{}'; r record;
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0; v_dtf numeric := 0;
   v_lordo numeric; v_comm numeric := 0; v_pag text; v_metodo text; v_pct numeric; v_fisso numeric;
-  v_costo numeric; v_senza boolean := false;
+  v_costo numeric; v_senza boolean := false; v_stampa text; v_piccole numeric := 0; v_patch numeric := 0; v_file numeric := 0;
+  -- Calzino bianco dell'anagrafica: vale per tutti i calzini dei siti senza un costo proprio
+  v_calzino numeric := (select nullif(costo, 0) from products where upper(trim(codice)) = 'CALZINO' limit 1);
 begin
   select * into s from shopify_orders where id = p_id;
   if not found then return null; end if;
@@ -346,10 +450,23 @@ begin
       from jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) x
       left join lateral _tc_categoria_riga(x) m on true
   loop
+    -- Supplementi di stampa (nome, bandiera, logo…): fanno ricavo ma non sono capi
+    if r.titolo ~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|gift card)' then
+      -- Sui calzini il nome è nella stampa del calzino: niente DTF. Logo grande e stampa personalizzata = grafica, il resto = nome
+      if s.store_id <> 'ciucciamilcalzino' and r.titolo !~* '(calzin|gift card)' then
+        if r.titolo ~* '(logo (fronte|schiena)|stampa personalizzata)' then v_file := v_file + r.q; else v_piccole := v_piccole + r.q; end if;
+      end if;
+      continue;
+    end if;
     v_pezzi := v_pezzi + r.q;
     -- Costo del prodotto: a pezzo per gruppo (Brand → Analytics → Margine; da Shopify se c'è il «Costo per articolo»)
-    v_costo := (select c.costo from shopify_costi_gruppi c where c.store_id = s.store_id and c.gruppo = r.gruppo);
+    -- Costo zero = mai scritto. I polsini stanno nella tipologia CALZINI ma non sono calzini
+    v_costo := (select nullif(c.costo, 0) from shopify_costi_gruppi c where c.store_id = s.store_id and c.gruppo = r.gruppo);
+    if v_costo is null and upper(r.nome) = 'CALZINI' and r.titolo !~* '^\s*polsin' then v_costo := v_calzino; end if;
     if v_costo is null then v_senza := true; else v_prod := v_prod + r.q * v_costo; end if;
+    v_stampa := _tc_stampa_sito(s.store_id, r.titolo, r.nome);
+    if v_stampa = 'file' then v_file := v_file + r.q; elsif v_stampa = 'marchio' then v_piccole := v_piccole + r.q;
+    elsif v_stampa = 'patch' then v_patch := v_patch + r.q; end if;
     if r.id is null then
       -- «Non si lavora» (scelto a mano, senza tipologia): nessun tempo e nessun avviso
       if not exists (select 1 from tipologie_titoli where titolo = r.titolo) then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; end if;
@@ -357,6 +474,19 @@ begin
     end if;
     if r.secondi is null then v_manca := v_manca || ('Tempo a pezzo: ' || r.nome); else v_sec := v_sec + r.q * r.secondi; end if;
   end loop;
+  -- Stampa DTF: grafiche, nomi e marchi a prezzo fisso l'uno
+  if v_file > 0 then
+    if _tc_cv('dtf:grafica') is null then v_manca := v_manca || text 'DTF dei siti: costo di una grafica';
+    else v_dtf := v_file * _tc_cv('dtf:grafica'); end if;
+  end if;
+  if v_piccole > 0 then
+    if _tc_cv('dtf:piccola') is null then v_manca := v_manca || text 'DTF dei siti: costo di nome e marchio';
+    else v_dtf := v_dtf + v_piccole * _tc_cv('dtf:piccola'); end if;
+  end if;
+  if v_patch > 0 then
+    if _tc_cv('dtf:patch') is null then v_manca := v_manca || text 'Siti: costo di stampa delle patch';
+    else v_dtf := v_dtf + v_patch * _tc_cv('dtf:patch'); end if;
+  end if;
   -- Costo dei prodotti (stampa compresa) per gruppo: quelli senza costo restano a zero e si segnalano
   if v_senza then v_manca := v_manca || text 'Shopify: prodotti senza costo'; end if;
 
@@ -381,20 +511,28 @@ begin
       'metri_dtf', round(v_metri, 2), 'dtf', round(v_dtf, 2), 'lavorazioni', 0,
       'commissioni', round(v_comm, 2), 'commissione_di', case v_metodo when 'paypal' then 'PayPal' when 'shopify' then 'Shopify Payments' end,
       'pagamento', s.pagamento),
-    v_pezzi, not s.ritiro, v_lordo / (1 + v_iva / 100), v_lordo, v_manca);
+    greatest(v_pezzi, 1), not s.ritiro, v_lordo / (1 + v_iva / 100), v_lordo, v_manca);
 end;
 $$;
 revoke execute on function _tc_margine_shopify(uuid) from public, anon, authenticated;
 
 -- ─────────────────────────────────────────────
--- 6. Per la pagina: margine di un ordine e degli ordini di un periodo (solo admin).
+-- 6. Per la pagina: margine di un ordine e degli ordini di un periodo (solo Riccardo e T&C Factory).
 --    Dei siti solo i totali per negozio; l'elenco degli ordini è quello del gestionale
 -- ─────────────────────────────────────────────
+
+-- La redditività degli ordini la vedono solo Riccardo e T&C Factory (2026-12-30)
+create or replace function tc_vede_redditivita()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from app_users where auth_id = auth.uid() and lower(nickname) in ('riccardo', 'tcfactory'));
+$$;
+revoke execute on function tc_vede_redditivita() from public, anon;
+grant execute on function tc_vede_redditivita() to authenticated;
 
 create or replace function tc_margine_ordine(p_ordine text)
 returns jsonb security definer set search_path = public language plpgsql stable as $$
 begin
-  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  if not tc_vede_redditivita() then return jsonb_build_object('success', false, 'error', 'La redditività la vedono solo Riccardo e T&C Factory'); end if;
   return jsonb_build_object('success', true, 'margine', _tc_margine_ordine(p_ordine));
 end;
 $$;
@@ -406,7 +544,7 @@ returns jsonb security definer set search_path = public language plpgsql stable 
 declare v_da timestamptz := p_dal::timestamp at time zone 'Europe/Rome';
         v_a  timestamptz := (p_al + 1)::timestamp at time zone 'Europe/Rome';
 begin
-  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  if not tc_vede_redditivita() then return jsonb_build_object('success', false, 'error', 'La redditività la vedono solo Riccardo e T&C Factory'); end if;
   if p_al - p_dal > 92 then return jsonb_build_object('success', false, 'error', 'Al massimo tre mesi'); end if;
   return (
     with tutti as (
@@ -429,7 +567,7 @@ begin
       'origini', coalesce((select jsonb_agg(jsonb_build_object('origine', coalesce(origine, 'Totale'), 'ordini', ordini, 'incompleti', incompleti,
                    'ricavo', round(ricavo, 2), 'costo', round(costo, 2), 'margine', round(ricavo - costo, 2),
                    'margine_pct', case when ricavo > 0 then round((ricavo - costo) / ricavo * 100, 1) end)
-                 order by origine is null, ricavo desc) from somme), '[]'::jsonb),
+                 order by origine is null, origine <> 'Gestionale', ricavo desc) from somme), '[]'::jsonb),
       'mancano', coalesce((select jsonb_agg(jsonb_build_object('voce', voce, 'ordini', n) order by n desc)
                  from (select x voce, count(*) n from tutti, jsonb_array_elements_text(m->'mancano') x group by 1) q), '[]'::jsonb),
       'ordini', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome, 'origine', origine, 'giorno', giorno) || m order by giorno desc, nome)
@@ -471,8 +609,29 @@ begin
            and _tc_categoria_riga(r) is null and not exists (select 1 from tipologie_titoli t where t.titolo = r->>'titolo')
          group by 1 order by 2 desc limit 200) x), '[]'::jsonb),
     'fasce', coalesce((select jsonb_agg(to_jsonb(f) order by f.fino_a_pezzi) from costi_spedizione f), '[]'::jsonb),
+    -- Prodotti venduti dai siti (gruppo = titolo prima di « - »), senza i supplementi di stampa
+    -- e senza i calzini col costo automatico del prodotto CALZINO
+    'siti_prodotti', coalesce((
+      with titoli as (
+        select s.store_id, r->>'titolo' titolo, max(r->>'tipo') tipo, sum(greatest(1, coalesce(_tc_num(r->>'qnt'), 1))) pezzi
+          from shopify_orders s, jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) r
+         where s.creato_at > now() - interval '90 days' and s.annullato_at is null and _tc_gruppo_titolo(r->>'titolo') is not null
+           and r->>'titolo' !~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|gift card)' group by 1, 2),
+      gruppi as (
+        select store_id, _tc_gruppo_titolo(titolo) gruppo, sum(pezzi) pezzi, count(*) titoli, min(titolo) esempio,
+               _tc_stampa_sito(store_id, min(titolo), min((_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome)) stampa,
+               bool_and(titolo !~* '^\s*polsin' and upper(coalesce((_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome, '')) = 'CALZINI') calzini
+          from titoli group by 1, 2)
+      select jsonb_agg(jsonb_build_object('store', g.store_id, 'negozio', st.nome, 'gruppo', g.gruppo, 'pezzi', g.pezzi, 'titoli', g.titoli,
+               'esempio', g.esempio, 'stampa', g.stampa, 'costo', nullif(c.costo, 0), 'fonte', c.fonte, 'prodotto_id', p.id, 'codice', p.codice,
+               'prodotto', coalesce(nullif(p.descrizione, ''), p.codice)) order by g.pezzi desc, g.gruppo)
+        from gruppi g join shopify_stores st on st.id = g.store_id
+        left join shopify_costi_gruppi c on c.store_id = g.store_id and c.gruppo = g.gruppo
+        left join products p on p.id = c.prodotto_id
+       where not (g.calzini and nullif(c.costo, 0) is null and c.prodotto_id is null
+                  and exists (select 1 from products z where upper(trim(z.codice)) = 'CALZINO' and z.costo > 0))), '[]'::jsonb),
     'rappresentanti', coalesce((
-      select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale,
+      select jsonb_agg(jsonb_build_object('id', r.id, 'nome', r.nome, 'percentuale', r.percentuale, 'tag', r.tag,
                'clienti', (select count(*) from clients c where c.rappresentante_id = r.id)) order by r.nome)
         from rappresentanti r), '[]'::jsonb),
     'prodotti_senza_costo', coalesce((
@@ -558,3 +717,40 @@ end;
 $$;
 revoke execute on function tc_tipologia_prodotti(uuid) from public, anon;
 grant execute on function tc_tipologia_prodotti(uuid) to authenticated;
+
+-- ─────────────────────────────────────────────
+-- 10. Prodotti dei siti → prodotto dell'anagrafica (Costi vivi → Prodotti dei siti)
+--     Il costo del gruppo è quello del prodotto collegato e lo segue quando cambia
+-- ─────────────────────────────────────────────
+
+create or replace function tc_prodotto_gruppo(p_store text, p_gruppo text, p_prodotto uuid)
+returns jsonb security definer set search_path = public language plpgsql as $$
+begin
+  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  if p_prodotto is null then
+    -- Scollegato: torna fra quelli da abbinare (o al costo di Shopify, alla prossima lettura)
+    delete from shopify_costi_gruppi where store_id = p_store and gruppo = p_gruppo;
+    return jsonb_build_object('success', true);
+  end if;
+  if not exists (select 1 from products where id = p_prodotto) then return jsonb_build_object('success', false, 'error', 'Prodotto non trovato'); end if;
+  insert into shopify_costi_gruppi (store_id, gruppo, costo, prodotto_id, fonte, aggiornato_at, aggiornato_da)
+  select p_store, p_gruppo, nullif(p.costo, 0), p.id, 'manuale', now(), app_nickname() from products p where p.id = p_prodotto
+  on conflict (store_id, gruppo) do update set costo = excluded.costo, prodotto_id = excluded.prodotto_id, fonte = 'manuale',
+    aggiornato_at = now(), aggiornato_da = excluded.aggiornato_da;
+  return jsonb_build_object('success', true);
+end;
+$$;
+revoke execute on function tc_prodotto_gruppo(text, text, uuid) from public, anon;
+grant execute on function tc_prodotto_gruppo(text, text, uuid) to authenticated;
+
+create or replace function _tc_costo_gruppi_segue()
+returns trigger security definer set search_path = public language plpgsql as $$
+begin
+  update shopify_costi_gruppi set costo = nullif(new.costo, 0), aggiornato_at = now() where prodotto_id = new.id;
+  return null;
+end;
+$$;
+revoke execute on function _tc_costo_gruppi_segue() from public, anon, authenticated;
+drop trigger if exists products_costo_gruppi on products;
+create trigger products_costo_gruppi after update of costo on products
+  for each row when (old.costo is distinct from new.costo) execute function _tc_costo_gruppi_segue();

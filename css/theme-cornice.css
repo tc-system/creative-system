@@ -1018,7 +1018,8 @@ html.dark .dtf-tag.warn { background: #3A1C1C; color: #FCA5A5; }
 .of-lav-tipo { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.8rem; font-weight: 600; cursor: pointer; user-select: none; transition: background var(--transition), color var(--transition); }
 .of-lav-tipo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .of-lav-costo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
-.of-lav-costo > span:first-child { white-space: nowrap; }
+.of-lav-costo > span:first-child { min-width: 0; }
+.of-lav-costo small { font-weight: 600; }
 .of-lav-costo .of-money-input { height: 44px; width: 120px; flex: none; }
 .of-lav-costo .of-money-input input { text-align: right; }
 .of-lav-tipo::before { content: ''; width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid currentColor; opacity: 0.6; }
@@ -1395,6 +1396,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-ai-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(79, 70, 229, 0.8); }
 .of-ai-btn:focus-visible { outline: 2px solid #7C3AED; outline-offset: 3px; }
 .of-ai-btn:disabled { opacity: 0.7; cursor: progress; transform: none; }
+/* Stesso tasto per trascrivere i moduli scritti a mano: piccolo accanto al file, largo nel suo riquadro */
+.of-ai-btn.of-trascrivi { flex: 1 0 100%; width: 100%; height: 40px; padding: 0 10px; justify-content: center; font-size: 0.86rem; white-space: nowrap; }
 /* Esito della lettura: compare solo quando c'è un messaggio */
 .order-form .of-photo { padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid #C7D2FE; background: #EEF2FF; color: #3730A3; font-size: 0.82rem; }
 .order-form .of-photo:has(.of-photo-msg:empty) { display: none; }
@@ -1429,8 +1432,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-card .of-lav { width: 100%; display: flex; } .of-card .of-lav button { flex: 1; min-width: 0; }
 .of-card .of-lav-tipi:not(:empty) { margin-top: 0; }
 .of-card .form-textarea { min-height: 70px; }
-/* Documenti: due riquadri (Bozze · Allegati), tinti col colore della card */
-.of-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
+/* Documenti: tre riquadri (Modulo d'ordine · Bozze · Allegati), tinti col colore della card */
+.of-docs { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 3fr); gap: 12px; align-items: stretch; }
 .of-drop-riga { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .of-doc-box {
   display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md);
@@ -1439,20 +1442,25 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-doc-title { margin: 0; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in srgb, var(--tono) 75%, var(--text-primary)); }
 .of-drop { display: flex; flex-direction: column; gap: 6px; }
 .of-drop-btn {
-  display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 12px 10px;
+  display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; text-align: left; line-height: 1.25;
   border: none; border-radius: var(--radius-sm); background: var(--surface, #fff);
   box-shadow: 0 1px 2px rgba(20, 24, 36, 0.08), 0 6px 16px -10px rgba(20, 24, 36, 0.35);
   color: var(--text-primary); font: inherit; cursor: pointer; transition: box-shadow var(--transition), transform var(--transition);
 }
 .of-drop-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(20, 24, 36, 0.1), 0 12px 24px -12px color-mix(in srgb, var(--tono) 70%, transparent); }
 .of-drop-btn:focus-visible { outline: 2px solid var(--tono); outline-offset: 2px; }
+/* Freccia a sinistra, a fianco delle due righe di testo */
+.of-drop-testo { display: flex; flex-direction: column; min-width: 0; }
+.of-drop-testo > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .of-drop-btn strong { font-size: 0.82rem; }
 .of-drop-btn small { font-size: 0.72rem; color: var(--text-muted); }
 .of-drop-list { display: flex; flex-direction: column; gap: 4px; }
 .of-drop-list:empty { display: none; }
 .of-file-riga { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--surface, #fff); box-shadow: 0 1px 3px rgba(20, 24, 36, 0.1); border-radius: var(--radius-sm); font-size: 0.78rem; }
-.of-file-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.of-file-kb { color: var(--text-muted); }
+.of-file-nome { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of-file-kb { color: var(--text-muted); white-space: nowrap; }
+#of-files-list .of-file-riga { flex-wrap: wrap; }
+.of-file-riga .btn-icon { flex: none; }
 /* Riepilogo economico: saldo in evidenza su fondo verde chiaro */
 .of-riepilogo { display: flex; flex-direction: column; gap: 10px; }
 .of-riep-riga { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: var(--text-muted); }
@@ -1478,6 +1486,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-card .of-lav { gap: 6px; }
 .of-card .of-lav button { height: 44px; font-size: 0.82rem; }
 .of-card .of-lav-tipi { gap: 14px; }
+#of-lav-costi { --lavc: #009100; }   /* spunta «Imbustato» (ordini Salvatore) */
+#of-lav-costi .of-lav-tipo { min-height: 44px; }
 .of-card .of-lav-tipi-row { --lavc: #7C3AED; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; transition: opacity .2s; }
 .of-card .of-lav-tipi-row + .of-lav-tipi-row { --lavc: #0891B2; }
 .of-card .of-lav-tipi-row.off { opacity: 0.5; }
@@ -1550,7 +1560,7 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 @media (max-width: 760px) { .ddt-due, .ddt-griglia { grid-template-columns: 1fr; } .ddt-riga5 { grid-template-columns: 1fr 1fr; } }
 
 /* ── Scheda dell'ordine (clic su una riga): cruscotto a card ── */
-.modal.od-modal { max-width: 1100px; width: 100%; }
+.modal.od-modal { max-width: 1440px; width: 100%; }
 .od-header { align-items: flex-start; gap: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--tag) 14%, var(--surface, #fff)), var(--surface, #fff)); }
 .od-titolo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .od-titolo h2 { margin: 0; font-size: 1.45rem; font-weight: 900; line-height: 1.15; }
@@ -1562,7 +1572,37 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .od-chip.od-urgente { color: #fff; background: #DC2626; }
 .od-chip.od-evaso { color: #fff; background: #16A34A; }
 .od-body { background: color-mix(in srgb, var(--surface, #fff) 84%, #1D2433); display: flex; flex-direction: column; gap: 16px; }
-.od-tre { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+/* Tutte le informazioni su una riga: vanno a capo solo se lo schermo è stretto */
+.od-body .od-info { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; padding: 14px 18px; }
+.od-cella { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.od-cella-nome { font-size: 0.7rem; font-weight: 800; color: var(--text-muted); white-space: nowrap; }
+.od-cella-val { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 32px; font-size: 0.92rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.od-cella > small { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); overflow-wrap: anywhere; }
+.od-cella > small.od-rosso { color: #DC2626; }
+.od-cella > small a { color: var(--accent-ink); text-decoration: none; }
+.od-cella-cliente { max-width: 250px; }
+.od-cella .od-tasto { padding: 7px 10px; font-size: 0.76rem; }
+.od-cella .of-money-input { height: 32px; width: 110px; }
+.od-verde { color: #15803D; }
+/* Modulo d'ordine a sinistra, bozze a destra */
+.od-lavoro { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.od-tab-scorri { max-height: 460px; overflow: auto; }
+.od-tab-scorri .od-tab th { position: sticky; top: 0; background: var(--surface, #fff); }
+.od-vuoto { margin: 0; }
+.od-ante-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+/* Tante bozze: si scorrono nel riquadro, senza allungare la scheda */
+.od-ante-lista { max-height: 500px; overflow-y: auto; align-items: start; padding: 2px; }
+.od-ante { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: none; background: none; font: inherit; text-align: left; cursor: pointer; }
+.od-ante-img { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; padding: 8px; border-radius: 12px; overflow: hidden;
+  background: color-mix(in srgb, var(--tono) 7%, var(--surface, #fff)); box-shadow: 0 1px 3px rgba(20, 24, 36, 0.12); transition: box-shadow .2s; }
+.od-ante:hover .od-ante-img { box-shadow: 0 6px 18px -6px rgba(20, 24, 36, 0.4); }
+.od-ante:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 12px; }
+.od-ante-img img { max-width: 100%; max-height: 400px; object-fit: contain; border-radius: 6px; }
+/* Il foglio scritto a mano si legge: a tutta larghezza, si scorre dentro il riquadro */
+.od-ante-fogli .od-ante-img { height: 460px; overflow-y: auto; align-items: flex-start; }
+.od-ante-fogli .od-ante-img img { width: 100%; max-height: none; }
+.od-ante-pag { position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 999px; background: #0F172A; color: #fff; font-size: 0.7rem; font-weight: 800; }
+.od-ante-nome { font-size: 0.78rem; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .od-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .od-body .of-card { gap: 10px; }
 .od-muted { color: var(--text-muted); font-weight: 500; font-size: 0.78rem; }
@@ -1584,17 +1624,7 @@ a.od-cliente:hover { color: var(--accent-ink); }
 .od-tasto:hover { background: color-mix(in srgb, #0F172A 12%, var(--surface, #fff)); }
 .od-tasto.on { background: #16A34A; color: #fff; }
 .od-tasto:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-.od-lav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.od-lav-tipo { font-weight: 900; font-size: 0.86rem; margin-right: 4px; }
-.od-lav-chip { padding: 5px 10px; border-radius: 10px; font-size: 0.76rem; font-weight: 800; }
-.od-lav-chip.od-int { background: color-mix(in srgb, #7C3AED 12%, var(--surface, #fff)); color: #6D28D9; }
-.od-lav-chip.od-est { background: color-mix(in srgb, #0891B2 12%, var(--surface, #fff)); color: #0E7490; }
-.od-fasi { display: flex; flex-wrap: wrap; gap: 10px; }
-.od-fase { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #0F172A 5%, var(--surface, #fff)); }
 .od-fase-nome { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
-.od-fase-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.od-fase-pills .stage-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.od-trk { font-size: 0.78rem; color: var(--text-muted); }
 .od-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .od-card-head .of-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .od-tab { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
@@ -1615,9 +1645,14 @@ a.od-cliente:hover { color: var(--accent-ink); }
 .od-file-nas { background: #0F172A; color: #fff; }
 .od-note { white-space: pre-wrap; font-size: 0.88rem; line-height: 1.45; }
 .od-fondo { display: flex; justify-content: flex-end; }
-@media (max-width: 860px) { .od-tre { grid-template-columns: 1fr; } .od-tab th:nth-child(6), .od-tab td:nth-child(6), .od-tab th:nth-child(7), .od-tab td:nth-child(7) { display: none; } }
+@media (max-width: 860px) { .od-lavoro { grid-template-columns: minmax(0, 1fr); } .od-body .od-info { justify-content: flex-start; } .od-tab th:nth-child(6), .od-tab td:nth-child(6), .od-tab th:nth-child(7), .od-tab td:nth-child(7) { display: none; } }
 
 /* Scheda ordine: margine (solo admin) */
 .od-margine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.od-margine.od-margine-vuoto { grid-template-columns: 1fr; }
 .od-margine > div { display: flex; flex-direction: column; gap: 8px; }
+.od-indici { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.od-indici > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #64748B 10%, var(--surface, #fff)); }
+.od-indici span, .od-indici small { font-size: 0.76rem; color: var(--text-muted); font-weight: 600; }
+.od-indici strong { font-size: 1.25rem; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 @media (max-width: 760px) { .od-margine { grid-template-columns: 1fr; } }

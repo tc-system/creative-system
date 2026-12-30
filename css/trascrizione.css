@@ -1,0 +1,67 @@
+/* Trascrizione dei moduli scritti a mano: foglio a sinistra, modulo a destra (js/trascrizione.js) */
+.tr-velo { position: fixed; inset: 0; z-index: 1190; padding: 12px; background: rgba(10, 12, 16, 0.72); }   /* sotto le conferme (1200) */
+.tr-box { display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: 20px; background: #E7E8EB; color: #14181F; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6); }
+.tr-testa { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 14px 20px; background: #fff; }
+.tr-testa h2 { margin: 0; font-size: 1.1rem; font-weight: 800; }
+.tr-testa p { margin: 2px 0 0; min-height: 1.3em; font-size: 0.86rem; color: #5B6472; font-variant-numeric: tabular-nums; }
+.tr-testa p.is-errore { color: #B91C1C; font-weight: 700; }
+.tr-azioni { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tr-azioni [hidden] { display: none; }
+.tr-dubbi-btn { height: 40px; padding: 0 18px; border: none; border-radius: 999px; background: #FDE68A; color: #713F12; font: inherit; font-size: 0.86rem; font-weight: 800; cursor: pointer; }
+.tr-dubbi-btn:hover { background: #FCD34D; }
+.tr-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; padding: 12px; }
+
+.tr-foglio { position: relative; overflow: hidden; border-radius: 14px; background: #3A3F48; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tr-foglio:active { cursor: grabbing; }
+.tr-piano { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.tr-piano.is-dolce { transition: transform 0.35s cubic-bezier(0.22, 0.8, 0.3, 1); }
+.tr-piano img { position: absolute; left: 0; max-width: none; background: #fff; }
+.tr-riga-luce, .tr-luce { position: absolute; border-radius: 8px; pointer-events: none; mix-blend-mode: multiply; }
+.tr-riga-luce { background: rgba(99, 102, 241, 0.12); }
+.tr-luce { background: rgba(99, 102, 241, 0.28); }
+.tr-luce.is-dubbio { background: rgba(250, 204, 21, 0.5); }
+.tr-zoom { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
+.tr-zoom button { min-width: 38px; height: 38px; padding: 0 12px; border: none; border-radius: 999px; background: #fff; color: #14181F; font: inherit; font-size: 0.86rem; font-weight: 800; box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.5); cursor: pointer; }
+.tr-motivo { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: #FEF3C7; color: #713F12; font-size: 0.9rem; font-weight: 600; box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6); cursor: default; }
+.tr-motivo[hidden] { display: none; }
+.tr-motivo button { flex: none; height: 36px; padding: 0 16px; border: none; border-radius: 999px; background: #713F12; color: #fff; font: inherit; font-size: 0.84rem; font-weight: 700; cursor: pointer; }
+
+.tr-modulo { overflow: auto; border-radius: 14px; background: #fff; }
+.tr-testata { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px; }
+.tr-testata:empty { display: none; }
+.tr-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.74rem; font-weight: 700; color: #5B6472; }
+.tr-t-note { grid-column: 1 / -1; }
+.tr-t-urgente { flex-direction: row; align-items: center; gap: 8px; }
+.tr-campo :is(input:not([type=checkbox]), textarea), .tr-tabella :is(input, select) { width: 100%; border: none; border-radius: 8px; background: #F1F2F5; color: #14181F; font: inherit; font-size: 0.84rem; font-weight: 600; padding: 8px 9px; }
+.tr-campo textarea { resize: vertical; }
+.tr-modulo :is(input, select, textarea):focus { outline: 2px solid #6366F1; outline-offset: 0; }
+.tr-avviso { margin: 0 14px 12px; padding: 10px 14px; border-radius: 12px; background: #FEF3C7; color: #713F12; font-size: 0.84rem; font-weight: 600; white-space: pre-line; }
+.tr-avviso[hidden] { display: none; }
+.tr-tabella { min-width: 690px; padding-bottom: 14px; }
+.tr-tabella table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.tr-tabella th { position: sticky; top: 0; z-index: 1; padding: 9px 6px; background: #1E3A8A; color: #fff; font-size: 0.7rem; font-weight: 800; text-align: left; }
+.tr-tabella td { padding: 3px; }
+.tr-tabella tr.is-qui td { background: #EEF2FF; }
+.tr-tabella input, .tr-tabella select { padding: 8px 7px; font-size: 0.8rem; }
+.tr-tabella input[type=number] { text-align: right; -moz-appearance: textfield; appearance: textfield; }
+.tr-tabella input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
+.tr-tabella .tr-catalogo { width: 11%; } .tr-tabella .tr-codice { width: 15%; } .tr-tabella .tr-colore { width: 13%; }
+.tr-tabella .tr-tg { width: 8%; } .tr-tabella .tr-qnt { width: 8%; } .tr-tabella .tr-prezzo { width: 9%; } .tr-tabella .tr-lavorazione { width: 14%; }
+.tr-tabella th:last-child { width: 36px; }
+.tr-via button { width: 28px; height: 28px; border: none; border-radius: 999px; background: none; color: #B91C1C; cursor: pointer; }
+.tr-via button:hover { background: #FEE2E2; }
+:is(.tr-campo, .tr-tabella td).is-dubbio :is(input, select, textarea) { background: #FDE68A; color: #713F12; }
+.tr-attesa { display: grid; gap: 8px; padding: 10px 6px; }
+.tr-attesa[hidden] { display: none; }
+.tr-attesa span { height: 30px; border-radius: 8px; background: #EEF0F4; animation: tr-attesa 1.2s ease-in-out infinite alternate; }
+.tr-attesa span:nth-child(2) { animation-delay: 0.2s; } .tr-attesa span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes tr-attesa { to { opacity: 0.4; } }
+
+@media (max-width: 900px) {
+  .tr-velo { padding: 0; }
+  .tr-box { border-radius: 0; }
+  .tr-testa { padding: 10px 14px; }
+  .tr-corpo { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; padding: 8px; }
+  .tr-testata { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .tr-piano.is-dolce { transition: none; } .tr-attesa span { animation: none; } }

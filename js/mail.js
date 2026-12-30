@@ -666,7 +666,7 @@ function mailAzioneRiga(f, i) {
   if (a?.tipo === 'indirizzo' && TCAuth.isAdmin()) return btn('Cambia indirizzo', `mailAzioneIndirizzo(${i})`, `Scrivi su Shopify il nuovo indirizzo dell'ordine ${a.indirizzo?.numero || ''}`, 'indirizzo');
   // Svincolo già mandato (o in coda da GLS): rosso tenue, per distinguerlo da quelli da fare
   if (a?.tipo === 'svincolo' && ['inviato', 'in_coda'].includes(a.svincolo)) return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, a.svincolo === 'in_coda' ? 'Svincolo già mandato: parte da solo appena GLS apre la giacenza' : 'Svincolo già mandato a GLS', 'svincolo is-fatto');
-  if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri il task con i bottoni dello svincolo GLS', 'svincolo');
+  if (a?.tipo === 'svincolo') return btn('Svincolo', `mailAzioneTask('${a.task_id}')`, 'Apri la richiesta con i bottoni dello svincolo GLS', 'svincolo');
   // Giacenza senza il task dello svincolo: tasto grigio, al clic spiega perché non si può ancora
   // Abbiamo risposto e aspettiamo il cliente: niente tasto, una pillola ambra
   if (f.stato === 'attesa') return mailAttesaPill(f);
@@ -674,7 +674,7 @@ function mailAzioneRiga(f, i) {
   if (a?.tipo === 'risposta') return btn('Rispondi', `openMailThread(${i}, true)`, 'Risposta già pronta del cervello: controllala e inviala', 'rispondi');
   const tr = mailTrackingUrl(f.ordine);
   if (tr && ['Info spedizione', 'Stato ordine', 'Pacco non ricevuto'].includes(f.contesto)) return `<a class="btn btn-secondary btn-sm mail-azione is-tracking" href="${escapeHtml(tr)}" target="_blank" rel="noopener" title="Apri il tracking della spedizione">Tracking</a>`;
-  if (a && a.tipo !== 'rispondi') return btn('Apri task', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri il task', 'task');
+  if (a && a.tipo !== 'rispondi') return btn('Apri richiesta', `mailAzioneTask('${a.task_id}')`, a.nome || 'Apri la richiesta', 'task');
   return btn('Rispondi', `openMailThread(${i}, true)`, 'Apri la conversazione sulla risposta', 'rispondi');
 }
 function mailGiornoBreve(iso) {
@@ -693,7 +693,7 @@ function mailSvincoloMandato(taskId, stato) {
   renderMailList();
 }
 function mailSvincoloNonPronto() {
-  uiAlert('Lo svincolo non è ancora pronto: manca il suo task. Il task nasce da solo quando GLS dà il pacco fermo in giacenza e il cliente ci risponde dicendo cosa fare (riconsegna allo stesso indirizzo, altro indirizzo o ritiro in sede). Finché non risponde non c\'è niente da mandare a GLS: se serve, scrivigli da Leggi.');
+  uiAlert('Lo svincolo non è ancora pronto: manca la sua richiesta. Nasce da sola quando GLS dà il pacco fermo in giacenza e il cliente ci risponde dicendo cosa fare (riconsegna allo stesso indirizzo, altro indirizzo o ritiro in sede). Finché non risponde non c\'è niente da mandare a GLS: se serve, scrivigli da Leggi.');
 }
 function mailAzioneIndirizzo(i) {
   const f = MailBox.fili[i];
@@ -793,7 +793,7 @@ async function mailRisolto(i, btn) {
 // CONVERSAZIONE APERTA
 // ─────────────────────────────────────────────
 
-const MAIL_STATI_TASK = { da_fare: 'Da fare', in_corso: 'In corso', in_pausa: 'In pausa', rimandato: 'Rimandato', completato: 'Completato', non_completato: 'Non completato' };
+const MAIL_STATI_TASK = { da_fare: 'Da fare', in_corso: 'In corso', in_pausa: 'In pausa', rimandato: 'Rimandata', completato: 'Completata', non_completato: 'Non completata' };
 const MAIL_CARTELLE = { inbox: 'In arrivo', archivio: 'Archivio', cestino: 'Cestino' };
 
 // Cartella della conversazione: quella delle mail ricevute più recenti
@@ -852,8 +852,8 @@ function renderMailReader() {
       ${c.tasks.map(t => `
         <span class="mail-task">
           <span class="td-tag" style="--c:${['completato', 'non_completato'].includes(t.stato) ? '#16a34a' : '#f59e0b'};">${MAIL_STATI_TASK[t.stato] || t.stato}</span>
-          <span>${escapeHtml(t.titolo || 'Task')}${t.assegnato_a ? ` · ${escapeHtml(t.assegnato_a)}` : ' · coda comune'}</span>
-          ${Nav.isAllowed('comunicazione') ? `<a class="ctrl-btn" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">Apri task</a>` : ''}
+          <span>${escapeHtml(t.titolo || 'Richiesta')}${t.assegnato_a ? ` · ${escapeHtml(t.assegnato_a)}` : ''}</span>
+          ${Nav.isAllowed('comunicazione') ? `<a class="ctrl-btn" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">Apri richiesta</a>` : ''}
         </span>`).join('')}
     </div>` : '';
 
@@ -935,8 +935,8 @@ function mailNotaTaskInvio(taskAperti) {
   const chiusi = daFare.filter(t => t.chiude_con_risposta !== false);
   const aperti = daFare.filter(t => t.chiude_con_risposta === false);
   const parti = [];
-  if (chiusi.length) parti.push(chiusi.length === 1 ? 'il task collegato viene completato' : `i ${chiusi.length} task collegati vengono completati`);
-  if (aperti.length) parti.push(`${aperti.length === 1 ? 'resta aperto' : 'restano aperti'} ${[...new Set(aperti.map(t => t.tipo || 'task'))].map(n => `«${escapeHtml(n)}»`).join(', ')} finché il lavoro non è fatto`);
+  if (chiusi.length) parti.push(chiusi.length === 1 ? 'la richiesta collegata viene completata' : `le ${chiusi.length} richieste collegate vengono completate`);
+  if (aperti.length) parti.push(`${aperti.length === 1 ? 'resta aperta' : 'restano aperte'} ${[...new Set(aperti.map(t => t.tipo || 'richiesta'))].map(n => `«${escapeHtml(n)}»`).join(', ')} finché il lavoro non è fatto`);
   return `<small>Inviando, ${parti.join('; ')}.</small>`;
 }
 
@@ -991,8 +991,8 @@ function renderMailSpedizione(c, f) {
     if (!(f.tag || []).includes('giacenza') || !TCAuth.isAdmin()) return '';
     return `<a class="mail-sped" href="#/comunicazione/${mailBrand(f.casella_id)}/spedizioni">${Icons.truck(14)} Pacco in giacenza: apri le Spedizioni del negozio</a>`;
   }
-  const cosa = !aperto(t) ? `Task ${(MAIL_STATI_TASK[t.stato] || t.stato).toLowerCase()}`
-    : t.chiamare ? 'Chiamare il cliente: fermo di nuovo dopo lo svincolo, storico nel task'
+  const cosa = !aperto(t) ? `Richiesta ${(MAIL_STATI_TASK[t.stato] || t.stato).toLowerCase()}`
+    : t.chiamare ? 'Chiamare il cliente: fermo di nuovo dopo lo svincolo, storico nella richiesta'
     : t.svincolo ? 'Istruzioni GLS da mandare' : 'Spedizione da seguire';
   return `<a class="mail-sped${aperto(t) ? ' is-open' : ''}" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">${Icons.truck(14)} ${cosa}${t.tracking ? ` · <span class="td-mono">${escapeHtml(t.tracking)}</span>` : ''}: apri il task</a>`;
 }
@@ -1005,7 +1005,7 @@ function renderMailTaskAperto(c) {
   if (!t) return '';
   const cambia = t.indirizzo && TCAuth.isAdmin()
     ? `<button type="button" class="mail-sped is-open" onclick="mailCambiaIndirizzo('${t.id}')">${Icons.edit(14)} Cambia indirizzo ${escapeHtml(t.indirizzo.numero)}</button>` : '';
-  return `<span class="mail-task-azioni">${cambia}<a class="mail-sped" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">Apri task</a></span>`;
+  return `<span class="mail-task-azioni">${cambia}<a class="mail-sped" href="${mailLinkTask(t.id)}" onclick="return mailApriTask(event, '${t.id}')">Apri richiesta</a></span>`;
 }
 
 // L'indirizzo dato dal cliente va nell'ordine su Shopify: finestra unica (js/cambia-indirizzo.js),
@@ -1283,12 +1283,11 @@ async function markMailSpam() {
   const a = MailBox.aperto;
   const m = MailBox.conversazione && [...MailBox.conversazione.messaggi].reverse().find(x => x.direzione === 'in' && x.da_email);
   if (!a) return;
-  if (!(await uiConfirm(`Segnare come spam${m ? ` ${m.da_email}` : ''}? La conversazione va nel cestino, i task aperti spariscono e le prossime mail di questo mittente verranno scartate.`, { ok: 'Segna come spam' }))) return;
+  if (!(await uiConfirm(`Segnare come spam${m ? ` ${m.da_email}` : ''}? La conversazione va nel cestino, le richieste aperte spariscono e le prossime mail di questo mittente verranno scartate.`, { ok: 'Segna come spam' }))) return;
   try {
     await MailBox._rpc('tc_mail_spam', { p_casella: a.casella_id, p_filo: a.filo });
     MailBox.spostaSuAruba(a.casella_id);
     showToast('Segnata come spam');
-    if (window.Ctrl?.loadBadge) Ctrl.loadBadge();
     await afterMailMove();
   } catch (e) { showToast(e.message, 'error'); }
 }
@@ -1443,14 +1442,13 @@ async function sendMailReply() {
 // Risposta partita (dal riquadro o dal sollecito): bozza e allegati via, elenco e conversazione aggiornati
 async function mailDopoRisposta(data, k) {
   if (MailBox.bozzaId) {
-    await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
+    await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId });
     MailBox.bozzaId = null;
     await MailBozze.load();
   }
   MailBox.bozza = '';
   MailAllegati.risposta = [];
   MailBox.invio = false;
-  if (data.task_completati && window.Ctrl?.loadBadge) Ctrl.loadBadge();
   // La mail risposta passa da sola in «In attesa» o «Risolte»: elenco e numeri subito, senza aspettare il giro dopo
   await Promise.all([MailBox.loadLista(), MailBox.loadCaselle().catch(() => {})]);
   renderMailBoxes();

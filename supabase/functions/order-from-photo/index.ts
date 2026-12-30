@@ -40,7 +40,7 @@ const num = { type: ['number', 'null'] };
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['cliente', 'data_ordine', 'deadline', 'urgente', 'descrizione', 'note', 'righe', 'dubbi'],
+  required: ['cliente', 'data_ordine', 'deadline', 'urgente', 'descrizione', 'note', 'righe', 'totale', 'dubbi'],
   properties: {
     cliente: str,
     data_ordine: str,
@@ -53,13 +53,14 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['catalogo', 'codice', 'descrizione', 'colore', 'qnt', 'tg', 'prezzo', 'interna', 'esterna', 'neutro'],
+        required: ['catalogo', 'codice', 'descrizione', 'colore', 'qnt', 'tg', 'prezzo', 'interna', 'esterna', 'stampa', 'neutro'],
         properties: {
           catalogo: str, codice: str, descrizione: str, colore: str, qnt: num, tg: str, prezzo: num,
-          interna: str, esterna: str, neutro: { type: 'boolean' },
+          interna: str, esterna: str, stampa: { type: 'boolean' }, neutro: { type: 'boolean' },
         },
       },
     },
+    totale: num,
     dubbi: str,
   },
 };
@@ -76,15 +77,114 @@ Campi:
 - note: tutto il resto che serve a chi lavora l'ordine (posizione e colori di stampa o ricamo, loghi, nomi e numeri, indirizzo, acconti, telefono…), in frasi brevi. Non ripetere ciò che è già nelle righe.
 - righe: una riga per ogni combinazione di articolo, colore e taglia, con la sua quantità. "10 M, 5 L" sono due righe. Se una riga ha solo il totale senza taglie, mettila con tg "". Se il codice corrisponde a un prodotto in anagrafica, usa codice e catalogo (fornitore) dell'anagrafica. prezzo è il prezzo unitario se scritto, altrimenti null; qnt null se non leggibile. Taglie in maiuscolo (XS, S, M, L, XL, XXL, 3XL…) o come scritte per i bambini (es. "6/8").
   interna ed esterna: la lavorazione della riga (stampa, ricamo, DTF, UV, laser…), scelta tra le lavorazioni interne ed esterne in anagrafica e scritta con il loro nome esatto; "" se il file non la indica o nessuna corrisponde. Una lavorazione indicata per tutto l'ordine vale per tutte le sue righe. Se il file non basta a capire quale lavorazione dell'anagrafica è, lasciala "" e scrivilo nei dubbi.
+  stampa: true se la riga va stampata ma il file non dice con quale lavorazione (es. "St", "stampa"); in quel caso interna resta "" e non serve scriverlo nei dubbi.
   neutro: true solo se il file dice che quei capi vanno senza lavorazione (neutri, lisci, senza stampa).
+- totale: il totale dell'ordine se scritto, altrimenti null. Non calcolarlo tu.
 - dubbi: in italiano, brevemente, le cose che non sei riuscito a leggere con sicurezza; "" se è tutto chiaro.
 
+Modulo cartaceo T&C Factory compilato a penna (intestazione T&C FACTORY CREATIVE LAB, colonne CAT., CODICE, COLORE, DESCRIZIONE, TAGLIA, Q.TA, PREZZO, ORD, LAV):
+- CAT. è il fornitore (Payper, TopTex, Sipec…) e va in catalogo. Spesso è scritto solo sulla prima riga.
+- Virgolette, trattini di ripetizione, linee verticali e celle vuote sotto un valore significano "come sopra": ripeti in ogni riga fornitore, codice, descrizione, colore, prezzo e lavorazione. Una linea verticale vale fino a dove finisce. Quando cambia il codice il colore e la descrizione di prima non valgono più.
+- Le colonne ORD e LAV a volte sono scambiate o usate una per l'altra: guarda il contenuto. Ric = ricamo; St o Str = stampa; N, NT o Neutro = neutro. Le date a matita (es. 11/12) dicono quando la merce è stata ordinata: ignorale.
+- I numeri piccoli a matita oltre il bordo destro sono il costo d'acquisto: non sono il prezzo e non vanno riportati.
+- Evidenziatore e cerchi servono solo a chi ordina la merce. Le parole coperte di segni sono cancellate: vale la correzione scritta accanto o collegata con una freccia, anche per codice e fornitore.
+- Il prezzo è unitario, tranne per stampati e simili (biglietti da visita, volantini, calendari…): lì spesso c'è una quantità grande, a volte nella colonna TAGLIA, e il prezzo dell'intera riga. In quel caso qnt è la quantità, tg è "" e prezzo è il totale della riga diviso la quantità.
+- Il totale è in fondo a destra. I numeri in colonna in basso sono i conti parziali per articolo: usali per controllare quantità e prezzi. Se i conti non tornano rileggi le righe; se ancora non tornano scrivi nei dubbi quale articolo non torna.
+- Le scritte libere sotto le righe (posizione del logo, "logo solito", pagamento come "30/60/90 FM") vanno nelle note.
+- Più pagine ("pag 1", "pag 2") sono lo stesso ordine.
+
+Un codice in anagrafica vale solo se è dello stesso fornitore scritto nel file: lo stesso codice può esistere da un altro fornitore per un altro articolo. In quel caso tieni ciò che è scritto nel file.
 Non inventare: se un dato non c'è lascialo vuoto.`;
+
+// ── Trascrizione col foglio a fianco (body.trascrizione) ──
+// Le pagine arrivano come immagini già ridimensionate dal gestionale: per ogni riga Claude dice anche dove sta
+// sul foglio (pixel) e quali caselle non ha letto con sicurezza. La risposta arriva a pezzi, una riga alla volta.
+
+const CAMPI_RIGA = ['catalogo', 'codice', 'descrizione', 'colore', 'tg', 'qnt', 'prezzo', 'lavorazione'];
+const CAMPI_TESTATA = ['cliente', 'data_ordine', 'deadline', 'urgente', 'descrizione', 'note', 'totale'];
+const int = { type: 'integer' };
+// deno-lint-ignore no-explicit-any
+const oggetto = (properties: Record<string, any>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+const elenco = (items: unknown) => ({ type: 'array', items });
+const dubbiSu = (campi: string[]) => elenco(oggetto({ campo: { type: 'string', enum: campi }, motivo: str }));
+const SCHEMA_TRASCRIZIONE = oggetto({
+  cliente: str, data_ordine: str, deadline: str, urgente: { type: 'boolean' }, descrizione: str, note: str, totale: num,
+  posizioni: elenco(oggetto({ campo: { type: 'string', enum: CAMPI_TESTATA }, pagina: int, x0: int, y0: int, x1: int, y1: int })),
+  incerti: dubbiSu(CAMPI_TESTATA),
+  colonne: elenco(oggetto({ pagina: int, campo: { type: 'string', enum: CAMPI_RIGA }, x0: int, x1: int })),
+  righe: elenco(oggetto({
+    ...SCHEMA.properties.righe.items.properties,
+    pagina: int, y0: int, y1: int,
+    ripetuti: elenco({ type: 'string', enum: CAMPI_RIGA }),
+    incerti: dubbiSu(CAMPI_RIGA),
+  })),
+  dubbi: str,
+});
+const SYSTEM_TRASCRIZIONE = `
+
+Questa lettura serve a mostrare il foglio accanto alla trascrizione, quindi indica anche dove hai letto ogni dato. Le coordinate sono in pixel assoluti dell'immagine della pagina, origine in alto a sinistra; pagina parte da 1, nell'ordine delle immagini.
+- posizioni: il riquadro stretto attorno alla scritta di ogni campo dell'intestazione che hai compilato (per urgente la scritta "urgente", per note la nota principale). Niente riquadro per i campi vuoti o dedotti.
+- colonne: per ogni pagina e per ogni campo delle righe, da x0 a x1, lo spazio occupato davvero dalle scritte a mano di quella colonna, non solo dall'intestazione stampata. lavorazione è la colonna con le sigle Ric, St, NT.
+- righe: nell'ordine del foglio, dall'alto in basso. y0 e y1 sono il bordo alto e basso della scritta di quella riga, precisi: due righe vicine non devono avere la stessa fascia.
+- ripetuti: i campi che in quella riga non sono scritti ma valgono "come sopra" (virgolette, linea verticale, cella vuota).
+- incerti: i campi che non hai letto con sicurezza, con un motivo di poche parole che dica l'alternativa (es. "può essere Kaky o Kelly", "cifra corretta: 2 o 3"). Segna solo i dubbi veri, ma non tralasciarne: codici e colori insoliti, cifre ripassate o corrette, parole che non riconosci. Se il dubbio è su un valore ripetuto, segnalo solo nella prima riga in cui compare.
+- dubbi: solo ciò che non riguarda una casella precisa.`;
 
 const listText = (title: string, items: unknown, max: number) => {
   const list = Array.isArray(items) ? items.map(x => String(x ?? '').trim().slice(0, 160)).filter(Boolean).slice(0, max) : [];
   return list.length ? `${title}:\n${list.join('\n')}` : `${title}: nessuno`;
 };
+
+// Risposta a righe JSON: { d: testo } mentre scrive, poi { ordine } oppure { errore }
+// deno-lint-ignore no-explicit-any
+function trascrivi(admin: any, utente: string, images: Record<string, unknown>[], content: Anthropic.Beta.BetaContentBlockParam[]) {
+  const misure = images.map((img, i) => `pagina ${i + 1}: ${Number(img.w) || 0}x${Number(img.h) || 0} pixel`).join('; ');
+  const stream = new Anthropic().beta.messages.stream({
+    model: 'claude-opus-5-5',
+    max_tokens: 64000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA_TRASCRIZIONE } },
+    system: SYSTEM + SYSTEM_TRASCRIZIONE,
+    messages: [{ role: 'user', content: [...content, { type: 'text', text: `Misure delle immagini: ${misure}.` }] }],
+  } as Parameters<Anthropic['beta']['messages']['stream']>[0]);
+
+  const enc = new TextEncoder();
+  let chiuso = false;
+  const corpo = new ReadableStream({
+    async start(controller) {
+      const manda = (x: unknown) => { if (!chiuso) controller.enqueue(enc.encode(JSON.stringify(x) + '\n')); };
+      // Mentre Claude ragiona non arriva testo: un segno di vita tiene aperta la connessione
+      const vivo = setInterval(() => manda({ vivo: true }), 10000);
+      try {
+        for await (const ev of stream) {
+          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') manda({ d: ev.delta.text });
+        }
+        const res = await stream.finalMessage();
+        const uso = consumoChiamata(res.model || 'claude-opus-5-5', res.usage);
+        const { error } = await admin.from('claude_consumi').insert({ ...uso, categoria: 'compila_da_file', utente, dettaglio: `trascrizione, ${images.length} pag.` });
+        if (error) console.error('Consumo', error.message);
+        if (res.stop_reason === 'refusal') manda({ errore: 'Non è stato possibile leggere questo foglio' });
+        else if (res.stop_reason === 'max_tokens') manda({ errore: 'Il foglio è troppo lungo: trascrivi meno pagine per volta' });
+        else {
+          const testo = res.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('');
+          try { manda({ ordine: JSON.parse(testo) }); } catch { manda({ errore: 'Risposta non leggibile, riprova' }); }
+        }
+      } catch (e) {
+        if (!chiuso) console.error('Trascrizione', e instanceof Error ? e.message : e);
+        manda({ errore: e instanceof Anthropic.RateLimitError ? 'Troppe richieste: riprova tra poco'
+          : e instanceof Anthropic.APIError && /usage limit/i.test(e.message) ? 'Raggiunto il limite di spesa mensile di Claude: alza il limite su console.anthropic.com'
+          : 'Lettura non riuscita, riprova' });
+      } finally {
+        clearInterval(vivo);
+        if (!chiuso) { chiuso = true; controller.close(); }
+      }
+    },
+    cancel() { chiuso = true; stream.abort(); },
+  });
+  return new Response(corpo, { headers: { ...cors, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
 
 // ─────────────────────────────────────────────
 
@@ -153,6 +253,11 @@ Deno.serve(async (req) => {
       'Leggi l\'ordine nei file.',
     ].filter(Boolean).join('\n\n'),
   });
+
+  if (body.trascrizione === true) {
+    if (pdfs.length || texts.length) return fail('Per la trascrizione servono le pagine come immagini');
+    return trascrivi(admin, me.nickname, images, content);
+  }
 
   try {
     const client = new Anthropic();

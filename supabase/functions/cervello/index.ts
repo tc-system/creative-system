@@ -22,6 +22,7 @@ import { mailOriginale, testiMail } from '../_shared/testi-mail.ts';
 import { applicaIndirizzi, chiudiAltreRichieste, confermeIndirizzo, indirizzoDaMail, richiesteDati } from './indirizzi.ts';
 import { applicaArticoli, articoloDaMail, chiediConfermaOrdine, conferme, rispondiDiscordante } from './articoli.ts';
 import { inviaDopoRistampa } from './ristampa.ts';
+import { dividi, scegli, testoRegole } from './regole.ts';
 import { consumoChiamata, haPrezzo } from '../_shared/prezzi.ts';
 import { MODELLI_VERIFICA, archiviaDoppioni, verificaTask } from './verifica.ts';
 import { numeriNostri, primoCellulare } from '../_shared/telefoni.ts';
@@ -573,7 +574,31 @@ export const MODELLO = 'claude-opus-5-5';
 // deno-lint-ignore no-explicit-any
 const consumo = (modello: string, u: any) => consumoChiamata(modello, u, MODELLO);
 
-async function analizza(client: Anthropic, contesto: string, modello = MODELLO) {
+// Regole mirate (regole.ts): accese solo col secret CERVELLO_REGOLE_MIRATE=1; la prova le usa sempre.
+// Spente, le istruzioni vanno tutte intere come prima.
+const regoleMirate = () => Deno.env.get('CERVELLO_REGOLE_MIRATE') === '1';
+
+// Le istruzioni uguali per tutte le mail restano nella cache di Claude per un'ora: la prima mail le paga il doppio,
+// quelle entro un'ora un ventesimo. Haiku costa già pochissimo: niente cache.
+let cacheProvata = false;
+function istruzioni(regole: string[], modello: string, mirate: boolean) {
+  const intero = SISTEMA || SYSTEM;
+  const { base, regole: testi } = mirate ? dividi(intero) : { base: intero, regole: new Map<string, string>() };
+  const mie = testoRegole(testi, regole);
+  return [
+    { type: 'text', text: base, ...(modello === 'claude-haiku-5-5' ? {} : { cache_control: { type: 'ephemeral', ttl: '1h' } }) },
+    ...(mie ? [{ type: 'text', text: mie }] : []),
+  ];
+}
+// La cache è calda se nell'ultima ora (con margine) una mail l'ha scritta o letta
+async function cacheCalda(db: SupabaseClient) {
+  const { data } = await db.from('cervello_consumi').select('id').eq('modello', MODELLO).eq('prova', false).or('cache_letti.gt.0,cache_scritti.gt.0')
+    .gte('at', new Date(Date.now() - 50 * 60_000).toISOString()).limit(1);
+  return !!data?.length;
+}
+
+async function analizza(client: Anthropic, contesto: string, regole: string[], modello = MODELLO, mirate = regoleMirate()) {
+  if (modello === MODELLO) cacheProvata = true;
   // Il fallback lato server non c'è su Haiku: lì un rifiuto resta un errore (e la mail diventa task)
   const fallback = modello === 'claude-haiku-5-5' ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
   const res = await client.beta.messages.create({
@@ -582,7 +607,7 @@ async function analizza(client: Anthropic, contesto: string, modello = MODELLO) 
     ...fallback,
     thinking: { type: 'adaptive' },
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-    system: SISTEMA || SYSTEM,
+    system: istruzioni(regole, modello, mirate),
     messages: [{ role: 'user', content: contesto }],
   } as Anthropic.Beta.MessageCreateParamsNonStreaming);
 
@@ -599,11 +624,11 @@ async function analizza(client: Anthropic, contesto: string, modello = MODELLO) 
 //   • se la mail parla di soldi (fatture, pagamenti, solleciti): nella prova Haiku scambiava solleciti veri per truffe
 // Se Haiku sbaglia o non risponde decide Opus. Le scartate restano nell'elenco e si recuperano.
 const SOLDI = /fattur|pagament|pagare|sollecit|scadenz|scadut|estratto conto|bonific|insolut|rimbors|addebit|invoice|payment|overdue|refund/i;
-async function filtroHaiku(db: SupabaseClient, client: Anthropic, evento: Row, mail: Row, contesto: string, ordini: Row[], regola: Row | null) {
+async function filtroHaiku(db: SupabaseClient, client: Anthropic, evento: Row, mail: Row, contesto: string, regole: string[], ordini: Row[], regola: Row | null) {
   if (ordini.length || regola?.azione === 'task') return null;
   if (SOLDI.test(`${mail.oggetto || ''}\n${mail.testo || ''}`)) return null;
   try {
-    const { dati, uso } = await analizza(client, contesto, 'claude-haiku-5-5');
+    const { dati, uso } = await analizza(client, contesto, regole, 'claude-haiku-5-5');
     await db.from('cervello_consumi').insert({ ...uso, evento_id: evento.id, mail_id: mail.id });
     if (dati?.azione !== 'scarta' || !['spam_phishing', 'nessuna_azione'].includes(dati.categoria)) return null;
     return { categoria: dati.categoria, esito: `Scartata (${dati.categoria}): ${dati.motivo_scarto || dati.riassunto || ''} [filtro Haiku]` };
@@ -1000,7 +1025,14 @@ async function preparaContesto(db: SupabaseClient, mail: Row, casella: Row | nul
     `<mail>\nDa: ${mail.da_nome || ''} <${mail.da_email || ''}>\nOggetto: ${mail.oggetto || '(senza oggetto)'}\nAllegati: ${(mail.allegati || []).map((a: Row) => a.nome).join(', ') || 'nessuno'}\n\n${(mail.testo || '(mail senza testo)').slice(0, MAX_TESTO)}\n</mail>`,
   ].filter(Boolean).join('\n\n');
 
-  return { contesto, memoria, ordini, precedenti, tracciate, fermate, daChiamare };
+  // Regole che servono a questa mail (regole.ts): dai dati degli ordini e dalle parole di tutta la conversazione
+  const regole = scegli({
+    ordini: JSON.stringify(ordini.map(o => perClaude(o, mittente, negozi, spedizioni)), null, 1),
+    nuovo: nuovo && dopoScadenzaNatale(Date.now()) ? '"dopo_scadenza_natale"' : '',
+    testo: [mail.oggetto, mail.testo, mail.testo_citato, ...(precedenti || []).flatMap(p => [p.oggetto, p.testo])].filter(Boolean).join('\n'),
+  });
+
+  return { contesto, regole, memoria, ordini, precedenti, tracciate, fermate, daChiamare };
 }
 
 const chiudi = (db: SupabaseClient, id: string, esito: string, taskId: string | null = null) =>
@@ -1021,7 +1053,7 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
       return { evento: evento.id, esito: 'scartata', categoria: 'regola' };
     }
 
-    const { contesto, memoria, ordini, precedenti, tracciate, fermate, daChiamare } = await preparaContesto(db, mail, casella, negozi, regola);
+    const { contesto, regole, memoria, ordini, precedenti, tracciate, fermate, daChiamare } = await preparaContesto(db, mail, casella, negozi, regola);
     const filtro = regola?.azione === 'task' ? null : await inutile(db, mail, mittente, ordini);
     if (filtro) {
       await chiudi(db, evento.id, `Scartata (filtro): ${filtro}`);
@@ -1029,13 +1061,13 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
     }
 
     // Haiku fa da filtro: se dice spam o "nessuna azione" la mail si scarta senza chiamare Opus
-    const scartoHaiku = await filtroHaiku(db, client, evento, mail, contesto, ordini, regola);
+    const scartoHaiku = await filtroHaiku(db, client, evento, mail, contesto, regole, ordini, regola);
     if (scartoHaiku) {
       await chiudi(db, evento.id, scartoHaiku.esito);
       return { evento: evento.id, esito: 'scartata', categoria: scartoHaiku.categoria };
     }
 
-    const { dati: a, uso } = await analizza(client, contesto);
+    const { dati: a, uso } = await analizza(client, contesto, regole);
     await db.from('cervello_consumi').insert({ ...uso, evento_id: evento.id, mail_id: mail.id });
 
     // Una bozza con parti da completare non è inviabile: meglio nessuna bozza
@@ -1219,6 +1251,15 @@ async function elabora(db: SupabaseClient, client: Anthropic, evento: Row, negoz
   }
 }
 
+// Le mail di un giro vanno in parallelo, ma se la cache è fredda prima ne passa una da sola: insieme
+// scriverebbero tutte la cache (che costa il doppio) senza che nessuna la legga.
+async function elaboraTutti(db: SupabaseClient, client: Anthropic, eventi: Row[], negozi: Map<string, string>, tipi: Map<string, Row>) {
+  const fatte: Row[] = [], coda = [...eventi];
+  cacheProvata = coda.length < 2 || await cacheCalda(db);
+  while (coda.length > 1 && !cacheProvata) fatte.push(await elabora(db, client, coda.shift()!, negozi, tipi));
+  return [...fatte, ...await Promise.all(coda.map(e => elabora(db, client, e, negozi, tipi)))];
+}
+
 // ── Prova di altri modelli (solo admin): rianalizza mail già gestite, salva in cervello_prove ──
 // Non crea task, non scrive ai clienti, non tocca memoria né ordini. Pochi per chiamata: si richiama finché "restano" è 0.
 const PROVA_PER_CHIAMATA = 8;
@@ -1233,21 +1274,24 @@ async function prova(db: SupabaseClient, client: Anthropic, negozi: Map<string, 
   const giaFatte = new Set((fatte || []).map((f: Row) => `${f.mail_id}|${f.modello}`));
   const daFare = (eventi || []).flatMap((e: Row) => modelli.filter(m => !giaFatte.has(`${e.payload?.mail_id}|${m}`)).map(m => ({ e, m })));
   const giro = daFare.slice(0, PROVA_PER_CHIAMATA);
-  await Promise.all(giro.map(async ({ e, m }) => {
+  const una = async ({ e, m }: { e: Row; m: string }) => {
     const inizio = Date.now();
     try {
       const { data: mail } = await db.from('mail_messaggi').select('*').eq('id', e.payload.mail_id).maybeSingle();
       if (!mail) return;
       const { data: casella } = await db.from('mail_caselle').select('*').eq('id', mail.casella_id).maybeSingle();
       const { data: regola } = await db.from('mail_regole').select('azione').eq('mittente', (mail.da_email || '').toLowerCase()).maybeSingle();
-      const { contesto } = await preparaContesto(db, mail, casella, negozi, regola);
-      const { dati, uso } = await analizza(client, contesto, m);
+      const { contesto, regole } = await preparaContesto(db, mail, casella, negozi, regola);
+      const { dati, uso } = await analizza(client, contesto, regole, m, true);
       await db.from('cervello_prove').insert({ mail_id: mail.id, evento_id: e.id, modello: m, risultato: dati, ms: Date.now() - inizio, ...uso });
       await db.from('cervello_consumi').insert({ ...uso, evento_id: e.id, mail_id: mail.id, prova: true });
     } catch (err) {
       await db.from('cervello_prove').insert({ mail_id: e.payload.mail_id, evento_id: e.id, modello: m, errore: String(err instanceof Error ? err.message : err).slice(0, 300), ms: Date.now() - inizio });
     }
-  }));
+  };
+  // La prima da sola: scrive la cache che le altre leggono
+  if (giro.length) await una(giro[0]);
+  await Promise.all(giro.slice(1).map(una));
   return { fatte: giro.length, restano: daFare.length - giro.length };
 }
 
@@ -1313,7 +1357,7 @@ Deno.serve(async (req) => {
   const client = new Anthropic();
   // Mail nuove e verifica dei task aperti in parallelo; un errore della verifica non ferma le mail
   const [risultati, verifiche] = await Promise.all([
-    Promise.all((eventi || []).map((e: Row) => elabora(db, client, e, negozi, tipi))),
+    elaboraTutti(db, client, eventi || [], negozi, tipi),
     verificaTask(db, client, consumo, negozi, VERIFICHE_PER_GIRO).then(v => v.risultati)
       .catch(e => [{ errore: e instanceof Error ? e.message : String(e) }]),
   ]);

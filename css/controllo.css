@@ -1193,11 +1193,12 @@ button.team-info:hover .team-nome { text-decoration: underline; }
 .costi-dett-table th { text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; padding: 6px 24px 6px 0; }
 .costi-dett-table td { padding: 6px 24px 6px 0; border-top: 1px solid var(--border, rgba(0,0,0,.06)); }
 
-/* Costi vivi: prodotti senza costo, uno per riga su due colonne, con il costo da scrivere */
-.cv-prodotti { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
-.cv-prodotti li { display: grid; grid-template-columns: minmax(0, 1fr) 100px auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.86rem; }
-.cv-prodotto { overflow-wrap: anywhere; }
-@media (max-width: 760px) { .cv-prodotti { grid-template-columns: 1fr; } }
+/* Costi vivi: prodotti senza costo, una scheda ciascuno, con il costo da scrivere */
+.cv-prodotti { list-style: none; margin: 6px 16px 0; padding: 0 0 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 8px 12px; }
+.cv-prodotti li { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: color-mix(in srgb, #64748B 6%, var(--surface, #fff)); font-size: 0.86rem; }
+.cv-prodotto { overflow-wrap: anywhere; line-height: 1.3; }
+.cv-prodotto .ctrl-cell-sub { display: block; }
+.cv-prodotti .tempi-num { width: 100%; min-width: 0; background: var(--surface, #fff); }
 
 /* ── Coda comune: bottone Apri ── */
 
@@ -1507,3 +1508,18 @@ html.dark .com-canale b { color: #f87171; }
 .np-check input { width: 22px; height: 22px; margin: 0; accent-color: #16a34a; cursor: pointer; }
 .np-riga.is-invio { opacity: .5; }
 .np-totale { margin-left: auto; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+/* Costi vivi → Prodotti dei siti */
+.cv-siti { list-style: none; margin: 0 16px 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 8px 12px; }
+.cv-siti li { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; border-radius: 12px; background: color-mix(in srgb, #64748B 6%, var(--surface, #fff)); }
+.cv-siti li.is-manca { background: color-mix(in srgb, #DC2626 7%, var(--surface, #fff)); }
+.cv-siti .cv-tip-voce small { font-size: 0.74rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.cv-siti .cv-tip-voce small.cv-sito-prod { color: inherit; font-weight: 600; }
+.cv-siti .ctrl-btn, .cv-siti .btn-icon { flex: none; }
+.cv-siti .cv-tip-sec .tempi-num { background: var(--surface, #fff); }
+.cv-siti .cv-sito-stampa { flex: none; width: auto; min-width: 0; font-size: 0.78rem; }
+.cv-sito-costo { flex: none; font-weight: 700; font-size: 0.86rem; white-space: nowrap; }
+.cv-siti-fatti { margin-bottom: 16px; }
+.cv-siti-fatti > summary { margin: 0 16px; padding: 8px 0; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
+.cv-siti-fatti .tempi-h3 { margin-left: 16px; margin-right: 16px; }
+@media (max-width: 560px) { .cv-siti li { flex-wrap: wrap; } .cv-siti .cv-tip-voce { flex-basis: 100%; } }
