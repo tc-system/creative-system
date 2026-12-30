@@ -1049,7 +1049,22 @@ async function syncMerceArrivo(orderId, dopoRiga = false) {
   const tutte = arrivate === tot;
   if (Pulsanti.stato(o, p).done !== tutte) await Pulsanti.set(orderId, p, tutte);
 }
-async function toggleModArrivo(orderId, idx, btn) {
+// Spunte messe una dietro l'altra: ogni salvataggio aspetta il precedente, altrimenti il secondo partirebbe
+// dalle righe vecchie e cancellerebbe il primo
+const _modCoda = {};
+const inCodaModulo = (orderId, fn) => (_modCoda[orderId] = (_modCoda[orderId] || Promise.resolve()).then(fn, fn));
+// Spunta ORD. dalla scheda dell'ordine: la riga è stata ordinata al fornitore
+const toggleModOrdinato = (orderId, idx) => inCodaModulo(orderId, async () => {
+  const order = TCFactory.getOrderById(orderId);
+  const rows = [...(order?.orderModule?.rows || [])];
+  if (!rows[idx] || isPrevRow(rows[idx])) return;
+  rows[idx] = { ...rows[idx], ordinato: !rows[idx].ordinato };
+  try { await TCFactory.updateOrder(orderId, { orderModule: { ...order.orderModule, rows } }); }
+  catch (e) { console.error('[ordinato]', e); showToast('Spunta non salvata — riprova', 'error'); }
+  odAggiornaModulo(orderId);
+});
+const toggleModArrivo = (orderId, idx, btn) => inCodaModulo(orderId, () => _toggleModArrivo(orderId, idx, btn));
+async function _toggleModArrivo(orderId, idx, btn) {
   const order = TCFactory.getOrderById(orderId);
   const rows = [...(order?.orderModule?.rows || [])];
   if (!rows[idx] || isPrevRow(rows[idx])) return;
@@ -1070,10 +1085,12 @@ async function toggleModArrivo(orderId, idx, btn) {
   const { tot, arrivate } = merceArrivo(TCFactory.getOrderById(orderId));
   showToast(r.arrivo ? (arrivate === tot ? 'Merce arrivata tutta: C ✓' : `Arrivato · ${arrivate} di ${tot} righe`) : 'Arrivo tolto');
   renderApp();
+  odAggiornaModulo(orderId);
 }
 // Intestazione ARR.: segna arrivate in un colpo tutte le righe da ordinare (C fatta); se sono già tutte arrivate
 // le toglie tutte (C da fare). Poi si depennano una per una e la Merce passa a PARZIALE. Si salva sull'ordine.
-async function arrivoTutte(orderId) {
+const arrivoTutte = (orderId) => inCodaModulo(orderId, () => _arrivoTutte(orderId));
+async function _arrivoTutte(orderId) {
   const order = TCFactory.getOrderById(orderId);
   const rows = order?.orderModule?.rows || [];
   if (!orderRows(rows).length) return;
@@ -1090,6 +1107,7 @@ async function arrivoTutte(orderId) {
   } catch (e) { console.error('[arrivo]', e); showToast('Arrivo non salvato — riprova', 'error'); return; }
   showToast(tutte ? 'Arrivi tolti da tutte le righe' : 'Merce arrivata tutta: C ✓');
   renderApp();
+  odAggiornaModulo(orderId);
   if (typeof SchedaOrdine !== 'undefined' && SchedaOrdine.id === orderId) SchedaOrdine.render();
 }
 function modArrivoTesta(orderId, rows) {
@@ -1242,7 +1260,8 @@ function omDeadlineClass(dl) {
 
 // Tabella del modulo con totali e note: anteprima del modulo e pagina dell'ordine aperta col QR
 // (lì senza "Approva": il modulo è in lettura, si possono solo evidenziare le righe e scrivere le note)
-function omCorpoHtml(D, { approva = true } = {}) {
+// ordina: la colonna ORD. si spunta; totali: false = solo la tabella (nella scheda dell'ordine il resto c'è già)
+function omCorpoHtml(D, { approva = true, ordina = false, totali = true } = {}) {
   const { order, rows } = D;
   const checks = modPreviewChecks(order.id);
   const renderModRow = (r) => {
@@ -1260,7 +1279,7 @@ function omCorpoHtml(D, { approva = true } = {}) {
       <td class="om-c">${escapeHtml(r.tg||'')}</td>
       <td class="om-r">${r.prezzo ? omEuro(r.prezzo) : ''}</td>
       <td class="om-r om-strong">${t>0 ? omEuro(t) : ''}</td>
-      <td class="om-c om-ok">${isPrevRow(r) ? '<span class="mod-prev-no" title="Preventivo: non ordinare">—</span>' : r.ordinato ? '✓' : ''}</td>
+      <td class="om-c om-ok">${isPrevRow(r) ? '<span class="mod-prev-no" title="Preventivo: non ordinare">—</span>' : ordina ? `<input type="checkbox" class="om-ord" aria-label="Ordinato" title="Ordinato al fornitore" ${r.ordinato ? 'checked' : ''} onclick="event.stopPropagation()" onchange="toggleModOrdinato('${order.id}',${idx})">` : r.ordinato ? '✓' : ''}</td>
       <td class="om-strong">${escapeHtml(modRowLav(r))}</td>
     </tr>${c.n ? modPreviewNoteRow(order.id, idx, c.n) : ''}`;
   };
@@ -1282,14 +1301,14 @@ function omCorpoHtml(D, { approva = true } = {}) {
             <thead><tr>${th(modArrivoTesta(order.id, rows), 'om-arr')}${th('', 'om-tools')}${th('Fornitore')}${th('Codice')}${th('Descrizione')}${th('Colore')}${th('QNT', 'om-c')}${th('TG', 'om-c')}${th('Prezzo', 'om-r')}${th('Totale', 'om-r')}${th('Ord.', 'om-c')}${th('Lavorazione')}</tr></thead>
             <tbody>${rowsHtml}</tbody>
           </table>
-        </div>
+        </div>${!totali ? '' : `
         <div class="om-tot">
           <div><span>Totale prodotti</span><strong>${omPezzi(D.pezzi)}</strong></div>
           <div><span>Totale ordine</span><strong>${omEuro(D.total)}</strong></div>
           <div><span>Acconto</span><strong>${omEuro(D.acconto)}</strong></div>
           <div class="om-saldo"><span>Saldo</span><strong>${omEuro(D.total - D.acconto)}</strong></div>
         </div>
-        ${D.notes ? `<div class="om-note"><div class="om-label">Note</div><div class="om-note-text">${escapeHtml(D.notes)}</div></div>` : ''}`;
+        ${D.notes ? `<div class="om-note"><div class="om-label">Note</div><div class="om-note-text">${escapeHtml(D.notes)}</div></div>` : ''}`}`;
 }
 
 function previewOrderModule(orderId) {
@@ -1865,11 +1884,10 @@ function renderOrderDetail() {
   const lavNomi = (kind) => (order.orderModule?.[kind === 'interne' ? 'lavInterne' : 'lavEsterne'] || [])
     .map(x => getLav(kind).find(l => l.id === x)?.nome).filter(Boolean);
   const lavTipo = TCFactory.isNeutro(order) ? 'Neutro' : [isLavInterna(order) ? 'Interna' : '', order.lavorazioneEsterna ? 'Esterna' : ''].filter(Boolean).join(' + ') || '—';
-  const gruppiFasi = Pulsanti.gruppi().filter(g => Pulsanti.visibili(order, g.id).length);
   const evaso = isEvasoOrdine(order), trk = TrackingOrdini.numeroDi(order);
   const lavScelte = [...lavNomi('interne'), ...lavNomi('esterne')];
   const fasiCella = cella(escapeHtml([lavTipo, ...lavScelte].join(' · ')), `
-        ${gruppiFasi.map(g => pulsantiPills(order, g.id)).join('')}
+        <span class="od-pillole" id="od-pillole">${odPilloleHtml(order)}</span>
         ${Pulsanti._ruolo(order, 'evade').length ? '' : `<button type="button" class="od-tasto ${evaso ? 'on' : ''}" aria-pressed="${evaso}" onclick="odAzione('${id}', () => evasioneClick('${id}'))">${trk ? Icons.truck(15) : Icons.pacco(15)} ${evaso ? 'Evaso' : 'Segna evaso'}</button>`}`,
     trk ? `Tracking ${escapeHtml(trk)}` : '', 'od-cella-fasi');
   const infoCard = `
@@ -1885,12 +1903,6 @@ function renderOrderDetail() {
   // Modulo d'ordine a sinistra: le righe; finché non è trascritto, il foglio scritto a mano
   const rows = order.orderModule?.rows || [];
   const fogli = perCat('modulo');
-  const modRighe = rows.map(r => {
-    const t = (parseFloat(r.qnt) || 0) * (parseFloat(r.prezzo) || 0);
-    return `<tr class="${isPrevRow(r) ? 'od-prev' : ''}"><td>${escapeHtml(r.descrizione || r.codice || '')}${r.descrizione && r.codice ? ` <small class="od-muted">${escapeHtml(r.codice)}</small>` : ''}</td><td>${escapeHtml(r.colore || '')}</td><td>${escapeHtml(r.tg || '')}</td>
-      <td class="c">${escapeHtml(String(r.qnt || ''))}</td><td class="r">${t > 0 ? euro(t) : ''}</td>
-      <td class="c">${isPrevRow(r) ? '<span class="od-muted">prev.</span>' : r.ordinato ? '✓' : ''}</td><td class="c">${!isPrevRow(r) && r.arrivo ? '✓' : ''}</td></tr>`;
-  }).join('');
   const moduloCard = `
     <section class="of-card of-tono-modulo">
       <div class="od-card-head">
@@ -1903,10 +1915,7 @@ function renderOrderDetail() {
         </span>
       </div>
       ${rows.length ? `
-        <div class="od-tab-scorri"><table class="od-tab">
-          <thead><tr><th>Descrizione</th><th>Colore</th><th>Tg</th><th class="c">Q.tà</th><th class="r">Totale</th><th class="c">Ord.</th><th class="c">Arr.</th></tr></thead>
-          <tbody>${modRighe}</tbody>
-        </table></div>
+        <div class="od-modulo om" id="od-modulo">${odModuloHtml(id)}</div>
         <button type="button" class="od-link" onclick="previewOrderModule('${id}')">Apri il modulo completo →</button>
         ${fogli.length ? `<div class="od-file-lista">${fogli.map(f => fileBtn(f, '📝')).join('')}</div>` : ''}`
         : fogli.length ? `<div class="od-ante-lista od-ante-fogli">${fogli.map(f => OdAnteprime.diFile(f, apriFile(f))).join('')}</div>`
@@ -1956,7 +1965,7 @@ function renderOrderDetail() {
           ${desc ? `<div class="od-desc">${escapeHtml(desc)}</div>` : ''}
         </div>
         <div class="of-header-actions">
-          <button class="btn btn-primary" onclick="closeModal('order-detail-modal');openOrderForm(AppState.selectedOrder)">${Icons.edit(15)} Modifica</button>
+          <button class="btn btn-primary" onclick="closeModal('order-detail-modal');openOrderForm(TCFactory.getOrderById('${id}') || AppState.selectedOrder)">${Icons.edit(15)} Modifica</button>
           <button class="btn-icon" onclick="closeModal('order-detail-modal')" aria-label="Chiudi">${Icons.x()}</button>
         </div>
       </div>
@@ -1972,6 +1981,27 @@ function renderOrderDetail() {
     </div>
   `;
   OdAnteprime.riempi(modal);
+}
+
+// Modulo d'ordine nella scheda: lo stesso del modulo completo, con le spunte (arrivata, giallo e nota, ordinata)
+function odModuloHtml(id) {
+  const D = orderModuleData(id);
+  return `<div style="display:contents;--om-c:${D.colore};--om-fg:${D.inchiostro};">${omCorpoHtml(D, { ordina: true, totali: false })}</div>`;
+}
+const odPilloleHtml = (o) => Pulsanti.gruppi().map(g => pulsantiPills(o, g.id)).join('');
+// Dopo una spunta si rifanno solo tabella e fasi: la scheda e le righe restano dove si erano scorse
+function odAggiornaModulo(id) {
+  const o = TCFactory.getOrderById(id), box = document.getElementById('od-modulo');
+  if (!o || !box || AppState.selectedOrder?.id !== id) return;
+  AppState.selectedOrder = o;
+  // Se si sta scrivendo una nota la tabella non si tocca
+  if (!box.contains(document.activeElement) || !document.activeElement.matches('.mod-preview-note input')) {
+    const { scrollTop, scrollLeft } = box.querySelector('.om-scroll') || {};
+    box.innerHTML = odModuloHtml(id);
+    box.querySelector('.om-scroll')?.scrollTo(scrollLeft || 0, scrollTop || 0);
+  }
+  const pillole = document.getElementById('od-pillole');
+  if (pillole) pillole.innerHTML = odPilloleHtml(o);
 }
 
 // Costo della lavorazione esterna: si scrive direttamente dalla scheda dell'ordine (conta nella redditività)
