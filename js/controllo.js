@@ -879,7 +879,7 @@ function cvSitiHtml(lista) {
         ${x.prodotto_id ? `<small class="cv-sito-prod">= ${escapeHtml(x.prodotto)}${x.codice && x.codice !== x.prodotto ? ` (${escapeHtml(x.codice)})` : ''}${cvSitiManca(x) ? ' · senza costo in anagrafica' : ''}</small>`
           : cvSitiManca(x) ? '' : `<small class="cv-sito-prod">${x.fonte === 'shopify' ? 'costo da Shopify' : 'costo scritto a mano'}</small>`}</div>
       <select class="form-select cv-sito-stampa" aria-label="Stampa di ${escapeHtml(x.gruppo)}" onchange="cvSitoStampa(${i}, this.value)">
-        ${[['file', 'Grafica 28×28'], ['marchio', 'Solo marchio'], ['nessuna', 'Niente DTF']].map(([k, l]) => `<option value="${k}" ${x.stampa === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${[['file', 'Grafica 28×28'], ['marchio', 'Solo marchio'], ['patch', 'Patch'], ['nessuna', 'Niente DTF']].map(([k, l]) => `<option value="${k}" ${x.stampa === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button type="button" class="ctrl-btn ${cvSitiManca(x) && !x.prodotto_id ? 'is-primary' : ''}" onclick="cvAbbina(${i})" aria-label="Scegli il prodotto di ${escapeHtml(x.gruppo)}">${x.prodotto_id ? 'Cambia' : 'Scegli prodotto'}</button>
       ${x.prodotto_id && !cvSitiManca(x) ? `<span class="cv-sito-costo">${consEuro(x.costo)}</span>`
         : `<label class="cv-tip-sec"><input class="form-input tempi-num" inputmode="decimal" value="${cvVal(x.costo)}" placeholder="0,00" aria-label="Costo di ${escapeHtml(x.gruppo)}" onchange="cvSitoCosto(${i}, this.value)"><span>€</span></label>`}
@@ -1172,13 +1172,15 @@ function renderCostiVivi() {
             <td>${alM ? consEuro(alM) : cvDaImpostare}</td></tr>`;
         }).join('')}</tbody>
       </table></div>
-      <h3 class="tempi-h3">Stampe degli ordini dei siti</h3>
+      <h3 class="tempi-h3">Stampe degli ordini dei siti <span class="ctrl-cell-sub">· prezzo fisso; gli ordini del gestionale restano a metri</span></h3>
       <div class="cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Stampa</th><th>€ l'una</th></tr></thead>
         <tbody><tr><td><strong>Grafica 28×28 cm</strong></td>
             <td>${input(val['dtf:grafica'], "cvSalvaVoce('dtf:grafica', this.value)", 'Costo di una grafica')}</td></tr>
           <tr><td><strong>Nome o solo marchio</strong></td>
-            <td>${input(val['dtf:piccola'], "cvSalvaVoce('dtf:piccola', this.value)", 'Costo di un nome o di un marchio')}</td></tr></tbody>
+            <td>${input(val['dtf:piccola'], "cvSalvaVoce('dtf:piccola', this.value)", 'Costo di un nome o di un marchio')}</td></tr>
+          <tr><td><strong>Patch personalizzata</strong></td>
+            <td>${input(val['dtf:patch'], "cvSalvaVoce('dtf:patch', this.value)", 'Costo di stampa di una patch')}</td></tr></tbody>
       </table></div>`)}
 
     ${sez('Imballaggio ordini Salvatore', 0, 'Solo gli ordini con la spunta «Imbustato» sul modulo: busta + tempo di lavoro, per ogni capo', `

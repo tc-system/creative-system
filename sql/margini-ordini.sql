@@ -393,17 +393,20 @@ revoke execute on function _tc_margine_ordine(text) from public, anon, authentic
 -- ─────────────────────────────────────────────
 -- 4b. Stampa DTF dei prodotti dei siti (2026-12-30)
 --     file = grafica 28×28 cm (euro nella voce dtf:grafica) · marchio = solo il marchio (euro nella voce dtf:piccola, come il nome)
+--     patch = patch da personalizzare (euro nella voce dtf:patch). Vale SOLO per i siti: gli ordini del gestionale restano a metri di DTF
 --     I valori sono SOLO nel database (Costi vivi → DTF)
 -- ─────────────────────────────────────────────
 
 create table if not exists shopify_stampe_gruppi (
   store_id   text not null references shopify_stores(id) on delete cascade,
   gruppo     text not null check (length(gruppo) between 1 and 200),
-  stampa     text not null check (stampa in ('file', 'marchio', 'nessuna')),
+  stampa     text not null,
   updated_at timestamptz not null default now(),
   updated_by text,
   primary key (store_id, gruppo)
 );
+alter table shopify_stampe_gruppi drop constraint if exists shopify_stampe_gruppi_stampa_check;
+alter table shopify_stampe_gruppi add constraint shopify_stampe_gruppi_stampa_check check (stampa in ('file', 'marchio', 'patch', 'nessuna'));
 alter table shopify_stampe_gruppi enable row level security;
 drop policy if exists "Admin gestisce stampe gruppi" on shopify_stampe_gruppi;
 create policy "Admin gestisce stampe gruppi" on shopify_stampe_gruppi for all to authenticated using (app_is_admin()) with check (app_is_admin());
@@ -414,7 +417,8 @@ create or replace function _tc_stampa_sito(p_store text, p_titolo text, p_tip te
 returns text stable language sql security definer set search_path = public as $$
   select coalesce(
     (select stampa from shopify_stampe_gruppi where store_id = p_store and gruppo = _tc_gruppo_titolo(p_titolo)),
-    case when upper(coalesce(p_tip, '')) not in ('T-SHIRT', 'FELPE', 'PANTALONI', 'GIACCHE', 'BAVAGLINI', 'CAPPELLINI', 'BORSE', 'ALTRI PRODOTTI') then 'nessuna'
+    case when upper(p_tip) = 'PATCH PERSONALIZZATE' then 'patch'
+         when upper(coalesce(p_tip, '')) not in ('T-SHIRT', 'FELPE', 'PANTALONI', 'GIACCHE', 'BAVAGLINI', 'CAPPELLINI', 'BORSE', 'ALTRI PRODOTTI') then 'nessuna'
          when p_store = 'bienjugado' and p_titolo !~* '(\mfun\M|personalizzat|["“”])' then 'marchio'
          else 'file' end);
 $$;
@@ -434,7 +438,7 @@ declare
   v_manca text[] := '{}'; r record;
   v_pezzi numeric := 0; v_prod numeric := 0; v_sec numeric := 0; v_metri numeric := 0; v_dtf numeric := 0;
   v_lordo numeric; v_comm numeric := 0; v_pag text; v_metodo text; v_pct numeric; v_fisso numeric;
-  v_costo numeric; v_senza boolean := false; v_stampa text; v_piccole numeric := 0; v_file numeric := 0;
+  v_costo numeric; v_senza boolean := false; v_stampa text; v_piccole numeric := 0; v_patch numeric := 0; v_file numeric := 0;
   -- Calzino bianco dell'anagrafica: vale per tutti i calzini dei siti senza un costo proprio
   v_calzino numeric := (select nullif(costo, 0) from products where upper(trim(codice)) = 'CALZINO' limit 1);
 begin
@@ -461,7 +465,8 @@ begin
     if v_costo is null and upper(r.nome) = 'CALZINI' and r.titolo !~* '^\s*polsin' then v_costo := v_calzino; end if;
     if v_costo is null then v_senza := true; else v_prod := v_prod + r.q * v_costo; end if;
     v_stampa := _tc_stampa_sito(s.store_id, r.titolo, r.nome);
-    if v_stampa = 'file' then v_file := v_file + r.q; elsif v_stampa = 'marchio' then v_piccole := v_piccole + r.q; end if;
+    if v_stampa = 'file' then v_file := v_file + r.q; elsif v_stampa = 'marchio' then v_piccole := v_piccole + r.q;
+    elsif v_stampa = 'patch' then v_patch := v_patch + r.q; end if;
     if r.id is null then
       -- «Non si lavora» (scelto a mano, senza tipologia): nessun tempo e nessun avviso
       if not exists (select 1 from tipologie_titoli where titolo = r.titolo) then v_manca := v_manca || text 'Shopify: prodotti senza tipologia'; end if;
@@ -477,6 +482,10 @@ begin
   if v_piccole > 0 then
     if _tc_cv('dtf:piccola') is null then v_manca := v_manca || text 'DTF dei siti: costo di nome e marchio';
     else v_dtf := v_dtf + v_piccole * _tc_cv('dtf:piccola'); end if;
+  end if;
+  if v_patch > 0 then
+    if _tc_cv('dtf:patch') is null then v_manca := v_manca || text 'Siti: costo di stampa delle patch';
+    else v_dtf := v_dtf + v_patch * _tc_cv('dtf:patch'); end if;
   end if;
   -- Costo dei prodotti (stampa compresa) per gruppo: quelli senza costo restano a zero e si segnalano
   if v_senza then v_manca := v_manca || text 'Shopify: prodotti senza costo'; end if;
