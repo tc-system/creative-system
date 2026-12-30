@@ -75,7 +75,8 @@ update tipologie_sinonimi set nome = nome where parole is distinct from _tc_paro
 create function _tc_categoria_tempo(p_titolo text)
 returns tc_tipologia stable language plpgsql security definer set search_path = public as $$
 declare
-  tw text[] := _tc_parole(p_titolo); c record; w text; x text; tr int; le int; pieno boolean; preso boolean;
+  -- «Flash Sale - Calzini Spritz» si riconosce da quello che viene dopo il prefisso
+  tw text[] := _tc_parole(regexp_replace(p_titolo, '^\s*flash\s*sale\s*[-–—:]\s*', '', 'i')); c record; w text; x text; tr int; le int; pieno boolean; preso boolean;
   b_id uuid; b_nome text; b_sec int; b_pieno boolean := false; b_le int := -1; b_n int := 0;
 begin
   if cardinality(tw) = 0 then return null; end if;
