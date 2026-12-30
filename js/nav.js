@@ -315,7 +315,6 @@ function openMoreSheet(personalizza = false) {
         ${messagesButton('btn-icon more-msg-btn')}
         ${assistantButton('btn-icon more-msg-btn')}
         <button class="btn-icon" onclick="Theme.toggle();openMoreSheet()" aria-label="${isDark ? 'Passa al tema chiaro' : 'Passa al tema scuro'}">${isDark ? Icons.sun(18) : Icons.moon(18)}</button>
-        <button class="btn-icon" onclick="closeModal('more-sheet');openQuestionario()" aria-label="Questionario anonimo">${Icons.messageCircle(18)}</button>
         <button class="btn-icon" onclick="closeModal('more-sheet');openPasswordDialog()" aria-label="Cambia password">${Icons.lock(18)}</button>
         <button class="btn-icon" onclick="closeModal('more-sheet');doLogout()" aria-label="Esci">${Icons.logOut(18)}</button>
       </div>
