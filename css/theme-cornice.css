@@ -1396,6 +1396,9 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-ai-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(79, 70, 229, 0.8); }
 .of-ai-btn:focus-visible { outline: 2px solid #7C3AED; outline-offset: 3px; }
 .of-ai-btn:disabled { opacity: 0.7; cursor: progress; transform: none; }
+/* Stesso tasto per trascrivere i moduli scritti a mano: piccolo accanto al file, largo nel suo riquadro */
+.of-ai-btn.of-trascrivi { flex: none; height: 32px; padding: 0 14px; font-size: 0.78rem; white-space: nowrap; }
+.of-ai-btn.of-trascrivi.is-grande { width: 100%; height: 40px; padding: 0 10px; justify-content: center; font-size: 0.86rem; }
 /* Esito della lettura: compare solo quando c'è un messaggio */
 .order-form .of-photo { padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid #C7D2FE; background: #EEF2FF; color: #3730A3; font-size: 0.82rem; }
 .order-form .of-photo:has(.of-photo-msg:empty) { display: none; }
@@ -1454,13 +1457,8 @@ html.msg-picking .msg-pick-banner, html.msg-picking .msg-pick-banner * { cursor:
 .of-file-riga { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--surface, #fff); box-shadow: 0 1px 3px rgba(20, 24, 36, 0.1); border-radius: var(--radius-sm); font-size: 0.78rem; }
 .of-file-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .of-file-kb { color: var(--text-muted); white-space: nowrap; }
-.of-trascrivi { flex: none; height: 28px; padding: 0 12px; border: none; border-radius: 999px; background: #EEF2FF; color: #4338CA; font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
 #of-files-list .of-file-riga { flex-wrap: wrap; }
 #of-files-list .of-file-nome { min-width: 80px; }
-.of-trascrivi.is-grande { width: 100%; height: 40px; background: linear-gradient(135deg, #4F46E5, #7C3AED); color: #fff; font-size: 0.82rem; }
-.of-trascrivi.is-grande:hover { filter: brightness(1.08); }
-.of-trascrivi:hover { background: #E0E7FF; }
-.of-trascrivi:disabled { opacity: 0.6; cursor: progress; }
 /* Riepilogo economico: saldo in evidenza su fondo verde chiaro */
 .of-riepilogo { display: flex; flex-direction: column; gap: 10px; }
 .of-riep-riga { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: var(--text-muted); }

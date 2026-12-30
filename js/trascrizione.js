@@ -23,15 +23,15 @@ let Tr = null;   // trascrizione aperta
 const trLeggibile = (f) => ['pdf', 'immagine'].includes(ofFileKind({ name: f.name || '', type: f.type || '' }));
 
 // Altri allegati: i fogli caricati lì (anche negli ordini vecchi) hanno il loro tasto
-const trBtnFile = (f, i) => trLeggibile(f) ? `<button type="button" class="of-trascrivi" onclick="trApri([${i}])"
-        title="È un modulo d'ordine scritto a mano: trascrivilo col foglio a fianco">✦ Trascrivi</button>` : '';
+const trBtnFile = (f, i) => trLeggibile(f) ? `<button type="button" class="of-ai-btn of-trascrivi" onclick="trApri([${i}])"
+        title="È un modulo d'ordine scritto a mano: trascrivilo col foglio a fianco"><span class="of-ai-stella" aria-hidden="true">✦</span> Trascrivi</button>` : '';
 
 // Riquadro «Modulo d'ordine»: un tasto solo per tutte le pagine caricate
 function trTastoModulo() {
   const el = document.getElementById('of-modulo-trascrivi');
   if (!el) return;
   const ce = AppState.formFiles.some(f => f.categoria === 'modulo' && trLeggibile(f));
-  el.innerHTML = ce ? '<button type="button" class="of-trascrivi is-grande" onclick="trApriModulo()">✦ Trascrivi il modulo</button>' : '';
+  el.innerHTML = ce ? '<button type="button" class="of-ai-btn of-trascrivi is-grande" onclick="trApriModulo()"><span class="of-ai-stella" aria-hidden="true">✦</span> Trascrivi il modulo</button>' : '';
 }
 const trApriModulo = () => trApri(AppState.formFiles.flatMap((f, i) => f.categoria === 'modulo' && trLeggibile(f) ? [i] : []));
 
