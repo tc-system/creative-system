@@ -203,7 +203,7 @@ alter table clients add column if not exists rappresentante_id uuid references r
 alter table shopify_orders add column if not exists pagamento text;
 
 insert into costi_vivi (voce, valore) values ('iva', 22) on conflict (voce) do nothing;
--- Imbustare un capo (ordini Salvatore): voci 'imb:busta' (prezzo) e 'imb:secondi' (lavoro), scritte in Costi vivi
+-- Imbustare un capo (ordini Salvatore): busta = voce 'imb:busta' di Costi vivi; tempo = secondi della tipologia IMBUSTAMENTO
 -- (2026-12-08) le lavorazioni esterne non hanno più un costo a pezzo: si scrive sull'ordine
 delete from costi_vivi where voce like 'lav:%';
 
@@ -262,6 +262,7 @@ declare
   v_stampa boolean; v_servizio boolean;
   v_pezzi_costo numeric := 0; v_imb numeric := 0; v_err_m numeric; v_err_capi numeric; v_err numeric := 0;
   v_spedito boolean; v_costo numeric;
+  v_imb_sec numeric := (select secondi_pezzo from product_categories where upper(trim(nome)) = 'IMBUSTAMENTO' limit 1);
 begin
   select * into o from orders where id = p_ordine;
   if not found then return null; end if;
@@ -342,8 +343,8 @@ begin
   -- Imballaggio: solo gli ordini Salvatore, imbustati salvo spunta tolta sul modulo. Busta + tempo, a capo
   if 'Salvatore' = any(o.tags) and coalesce(o.order_module->>'imbustato', 'true') <> 'false' then
     if v_pezzi = 0 then v_manca := v_manca || text 'Imballaggio: capi dell''ordine';
-    elsif _tc_cv('imb:busta') is null or _tc_cv('imb:secondi') is null then v_manca := v_manca || text 'Imballaggio: busta e tempo in Costi vivi';
-    else v_imb := v_pezzi * (coalesce(_tc_cv('imb:busta'), 0) + coalesce(_tc_cv('imb:secondi'), 0) / 3600.0 * v_ora); end if;
+    elsif _tc_cv('imb:busta') is null or v_imb_sec is null then v_manca := v_manca || text 'Imballaggio: prezzo della busta e tempo della tipologia IMBUSTAMENTO';
+    else v_imb := v_pezzi * (_tc_cv('imb:busta') + v_imb_sec / 3600.0 * v_ora); end if;
   end if;
 
   -- Spedizione: solo se è partito col corriere. Il costo GLS non è ancora collegato

@@ -2450,6 +2450,7 @@ function renderCostiVivi() {
     </section>`;
   const set = TCFactory._settings || {};
   const ora = d.costo_ora?.valore ?? 11.31;
+  const imbSec = d.tipologie.find(t => t.nome.trim().toUpperCase() === 'IMBUSTAMENTO')?.secondi_pezzo;   // tempo per imbustare un capo
   const tip = d.tipologie, tipSenzaTempo = tip.filter(t => t.prodotti && t.secondi_pezzo == null);
   const comm = [['shopify', 'Shopify Payments', 'Carte e wallet dal checkout di Shopify'], ['paypal', 'PayPal', '']];
   const commSenza = comm.filter(([k]) => val[`comm:${k}_pct`] == null && val[`comm:${k}_eur`] == null).length;
@@ -2511,8 +2512,8 @@ function renderCostiVivi() {
       <div class="cv-scroll"><table class="data-table tempi-table">
         <thead><tr><th>Busta €</th><th>Secondi a capo</th><th>Costo a capo</th></tr></thead>
         <tbody><tr><td>${input(val['imb:busta'], "cvSalvaVoce('imb:busta', this.value)", 'Prezzo di una busta')}</td>
-          <td>${input(val['imb:secondi'], "cvSalvaVoce('imb:secondi', this.value)", 'Secondi per imbustare un capo')}</td>
-          <td>${consEuro((Number(val['imb:busta']) || 0) + (Number(val['imb:secondi']) || 0) / 3600 * ora)}</td></tr></tbody>
+          <td>${imbSec == null ? cvDaImpostare : `<strong>${imbSec}</strong>`}<div class="ctrl-cell-sub">dalla tipologia IMBUSTAMENTO</div></td>
+          <td>${consEuro((Number(val['imb:busta']) || 0) + (Number(imbSec) || 0) / 3600 * ora)}</td></tr></tbody>
       </table></div>`)}
 
     ${sez('Imballaggio e spedizione dei siti', fasce.length ? (fasceSenza ? `${fasceSenza} da completare` : 0) : 'da impostare', 'Per numero di pezzi dell\'ordine: vale la prima fascia che li contiene. La spedizione solo se l\'ordine parte col corriere', `
