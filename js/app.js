@@ -1827,34 +1827,25 @@ function renderOrderDetail() {
   const dl = TCFactory.getEffectiveDeadline(order);
   const vicina = isNearDeadline(order);
   const desc = orderDesc(order);
-  const fmtLungo = (d) => d ? TCFactory.formatDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   const euro = (n) => `€ ${(parseFloat(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const riga = (label, val) => val ? `<div class="od-riga"><span>${label}</span><strong>${val}</strong></div>` : '';
+  // Cella della riga in alto: etichetta, valore e un dettaglio piccolo
+  const cella = (label, val, sub = '', cls = '') => `<div class="od-cella ${cls}"><span class="od-cella-nome">${label}</span><div class="od-cella-val">${val}</div>${sub ? `<small>${sub}</small>` : ''}</div>`;
 
   // Cliente: i recapiti dall'anagrafica
   const tel = c?.telefono ? `<a href="tel:${escapeHtml(c.telefono.replace(/\s+/g, ''))}">${escapeHtml(c.telefono)}</a>` : '';
   const mail = c?.email ? `<a href="mailto:${escapeHtml(c.email)}">${escapeHtml(c.email)}</a>` : '';
   const indirizzo = c ? [c.indirizzo, [c.cap, c.citta, c.provincia ? `(${c.provincia})` : ''].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
-  const clienteCard = `
-    <section class="of-card of-tono-info">
-      <h3 class="of-card-title">Cliente</h3>
-      ${c ? `<a class="od-cliente" href="#/clienti/${order.clientId}" onclick="closeModal('order-detail-modal')">${escapeHtml(TCFactory.clientName(c))} ↗</a>`
-          : `<div class="od-cliente">${escapeHtml(order.nome)}</div><small class="od-muted">Non collegato all'anagrafica: collegalo da «Modifica».</small>`}
-      ${riga('Telefono', tel)}${riga('Email', mail)}${riga('Indirizzo', escapeHtml(indirizzo))}
-      ${riga(c?.partita_iva ? 'P.IVA' : 'C.F.', escapeHtml(c?.partita_iva || c?.codice_fiscale || ''))}
-    </section>`;
+  const fiscale = c?.partita_iva ? `P.IVA ${c.partita_iva}` : c?.codice_fiscale ? `C.F. ${c.codice_fiscale}` : '';
+  const clienteCella = cella('Cliente',
+    c ? `<a class="od-cliente" href="#/clienti/${order.clientId}" onclick="closeModal('order-detail-modal')" title="${escapeHtml([indirizzo, fiscale].filter(Boolean).join(' · ') || 'Apri la scheda del cliente')}">${escapeHtml(TCFactory.clientName(c))} ↗</a>`
+      : `<span class="od-cliente">${escapeHtml(order.nome)}</span>`,
+    c ? [tel, mail].filter(Boolean).join(' · ') : "Non in anagrafica: collegalo da «Modifica»", 'od-cella-cliente');
 
   // Tempi
-  const tempiCard = `
-    <section class="of-card of-tono-lav">
-      <h3 class="of-card-title">Tempi</h3>
-      ${riga('Creazione', fmtLungo(order.dataOrdine))}
-      <div class="od-riga"><span>Scadenza</span><strong class="${vicina ? 'od-rosso' : ''}">${dl ? fmtLungo(dl.date) : '—'}${dl && !order.deadline ? ' <small class="od-muted">(automatica)</small>' : ''}</strong></div>
-      ${order.createdBy ? riga('Inserito da', `${escapeHtml(order.createdBy)}${order.created_at ? ` <small class="od-muted">· ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : ''}`) : ''}
-    </section>`;
-
-  // Fattura e incassi: società, numero, totale, incassi (js/fatturazione.js)
-  const soldiCard = Fatt.cardHtml(order);
+  const breve = (d) => TCFactory.formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' });
+  const inserito = order.createdBy ? `${escapeHtml(order.createdBy)}${order.created_at ? ` · ${new Date(order.created_at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
+  const tempiCelle = cella('Creazione', order.dataOrdine ? breve(order.dataOrdine) : '—', inserito)
+    + cella('Scadenza', `<span class="${vicina ? 'od-rosso' : ''}">${dl ? breve(dl.date) : '—'}</span>`, dl && !order.deadline ? 'automatica' : '');
 
   // Lavorazioni scelte e avanzamento (stessi pulsanti della lista)
   const lavNomi = (kind) => (order.orderModule?.[kind === 'interne' ? 'lavInterne' : 'lavEsterne'] || [])
@@ -1862,29 +1853,27 @@ function renderOrderDetail() {
   const lavTipo = TCFactory.isNeutro(order) ? 'Neutro' : [isLavInterna(order) ? 'Interna' : '', order.lavorazioneEsterna ? 'Esterna' : ''].filter(Boolean).join(' + ') || '—';
   const gruppiFasi = Pulsanti.gruppi().filter(g => Pulsanti.visibili(order, g.id).length);
   const evaso = isEvasoOrdine(order), trk = TrackingOrdini.numeroDi(order);
-  const fasiCard = `
-    <section class="of-card of-tono-modulo">
-      <h3 class="of-card-title">Lavorazione e avanzamento</h3>
-      <div class="od-lav">
-        <span class="od-lav-tipo">${lavTipo}</span>
-        ${[...lavNomi('interne').map(n => ['int', n]), ...lavNomi('esterne').map(n => ['est', n])].map(([k, n]) => `<span class="od-lav-chip od-${k}">${escapeHtml(n)}</span>`).join('')}
-      </div>
-      <div class="od-fasi">
-        ${gruppiFasi.map(g => `<div class="od-fase"><span class="od-fase-nome">${escapeHtml(g.nome)}</span><div class="od-fase-pills">${pulsantiPills(order, g.id)}</div></div>`).join('')}
-        ${Pulsanti._ruolo(order, 'evade').length ? '' : `<div class="od-fase"><span class="od-fase-nome">Evasione</span><div class="od-fase-pills">
-          <button type="button" class="od-tasto ${evaso ? 'on' : ''}" aria-pressed="${evaso}" onclick="odAzione('${id}', () => evasioneClick('${id}'))">${trk ? Icons.truck(15) : Icons.pacco(15)} ${evaso ? 'Evaso' : 'Segna evaso'}</button>
-        </div></div>`}
-        ${trk ? `<div class="od-fase"><span class="od-fase-nome">Tracking</span><div class="od-fase-pills"><span class="od-trk">${Icons.truck(15)} <strong>${escapeHtml(trk)}</strong></span></div></div>` : ''}
-      </div>
-      ${odCostoEsternaHtml(order)}
+  const lavScelte = [...lavNomi('interne'), ...lavNomi('esterne')];
+  const fasiCella = cella(escapeHtml([lavTipo, ...lavScelte].join(' · ')), `
+        ${gruppiFasi.map(g => pulsantiPills(order, g.id)).join('')}
+        ${Pulsanti._ruolo(order, 'evade').length ? '' : `<button type="button" class="od-tasto ${evaso ? 'on' : ''}" aria-pressed="${evaso}" onclick="odAzione('${id}', () => evasioneClick('${id}'))">${trk ? Icons.truck(15) : Icons.pacco(15)} ${evaso ? 'Evaso' : 'Segna evaso'}</button>`}`,
+    trk ? `Tracking ${escapeHtml(trk)}` : '', 'od-cella-fasi');
+  const infoCard = `
+    <section class="of-card of-tono-info od-info" aria-label="Informazioni dell'ordine">
+      ${clienteCella}${tempiCelle}${Fatt.celleHtml(order, cella)}${fasiCella}${odCostoEsternaHtml(order)}
     </section>`;
 
-  // Modulo d'ordine: le righe, in breve
+  // I file dell'ordine per riquadro
+  const apriFile = (f) => `previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})`;
+  const fileBtn = (f, icona) => `<button type="button" class="od-file" onclick="${apriFile(f)}">${icona} <span>${escapeHtml(f.name)}</span></button>`;
+  const perCat = (cat) => (order.files || []).filter(f => (f.categoria || '') === cat);
+
+  // Modulo d'ordine a sinistra: le righe; finché non è trascritto, il foglio scritto a mano
   const rows = order.orderModule?.rows || [];
-  const MAX = 8;
-  const modRighe = rows.slice(0, MAX).map(r => {
+  const fogli = perCat('modulo');
+  const modRighe = rows.map(r => {
     const t = (parseFloat(r.qnt) || 0) * (parseFloat(r.prezzo) || 0);
-    return `<tr class="${isPrevRow(r) ? 'od-prev' : ''}"><td>${escapeHtml(r.descrizione || r.codice || '')}</td><td>${escapeHtml(r.colore || '')}</td><td>${escapeHtml(r.tg || '')}</td>
+    return `<tr class="${isPrevRow(r) ? 'od-prev' : ''}"><td>${escapeHtml(r.descrizione || r.codice || '')}${r.descrizione && r.codice ? ` <small class="od-muted">${escapeHtml(r.codice)}</small>` : ''}</td><td>${escapeHtml(r.colore || '')}</td><td>${escapeHtml(r.tg || '')}</td>
       <td class="c">${escapeHtml(String(r.qnt || ''))}</td><td class="r">${t > 0 ? euro(t) : ''}</td>
       <td class="c">${isPrevRow(r) ? '<span class="od-muted">prev.</span>' : r.ordinato ? '✓' : ''}</td><td class="c">${!isPrevRow(r) && r.arrivo ? '✓' : ''}</td></tr>`;
   }).join('');
@@ -1900,31 +1889,38 @@ function renderOrderDetail() {
         </span>
       </div>
       ${rows.length ? `
-        <table class="od-tab">
+        <div class="od-tab-scorri"><table class="od-tab">
           <thead><tr><th>Descrizione</th><th>Colore</th><th>Tg</th><th class="c">Q.tà</th><th class="r">Totale</th><th class="c">Ord.</th><th class="c">Arr.</th></tr></thead>
           <tbody>${modRighe}</tbody>
-        </table>
-        <button type="button" class="od-link" onclick="previewOrderModule('${id}')">${rows.length > MAX ? `Altre ${rows.length - MAX} righe — apri il modulo completo` : 'Apri il modulo completo'} →</button>`
-        : '<p class="od-muted" style="margin:0;">Nessuna riga: aggiungile da «Modifica».</p>'}
+        </table></div>
+        <button type="button" class="od-link" onclick="previewOrderModule('${id}')">Apri il modulo completo →</button>
+        ${fogli.length ? `<div class="od-file-lista">${fogli.map(f => fileBtn(f, '📝')).join('')}</div>` : ''}`
+        : fogli.length ? `<div class="od-ante-lista od-ante-fogli">${fogli.map(f => OdAnteprime.diFile(f, apriFile(f))).join('')}</div>`
+        : '<p class="od-muted od-vuoto">Nessuna riga: aggiungile da «Modifica».</p>'}
     </section>`;
 
-  // Bozze e allegati
-  const nBozze = BozzeOrdini.di(id).length;
-  const fileBtn = (f, icona) => `<button type="button" class="od-file" onclick="previewFile(${JSON.stringify(f).replace(/"/g, '&quot;')})">${icona} <span>${escapeHtml(f.name)}</span></button>`;
-  const perCat = (cat) => (order.files || []).filter(f => (f.categoria || '') === cat);
+  // Bozze a destra, già visibili: dal NAS e caricate a mano
+  const bozze = [
+    ...BozzeOrdini.di(id).map(b => OdAnteprime.diNas(id, b, `closeModal('order-detail-modal');apriBozzeOrdine('${id}')`)),
+    ...perCat('bozza').map(f => OdAnteprime.diFile(f, apriFile(f))),
+  ];
+  const bozzeCard = `
+    <section class="of-card of-tono-lav">
+      <h3 class="of-card-title">Bozze${bozze.length > 1 ? ` <small class="od-muted">${bozze.length}</small>` : ''}</h3>
+      ${bozze.length ? `<div class="od-ante-lista">${bozze.join('')}</div>` : '<p class="od-muted od-vuoto">Nessuna bozza.</p>'}
+    </section>`;
+
+  // Il resto dei file, solo se ce ne sono
   const gruppiFile = [
-    ['Bozze', [...(nBozze ? [`<button type="button" class="od-file od-file-nas" onclick="closeModal('order-detail-modal');apriBozzeOrdine('${id}')">${Icons.maglietta(15)} <span>${nBozze === 1 ? 'Bozza dal NAS' : `${nBozze} bozze dal NAS`}</span></button>`] : []), ...perCat('bozza').map(f => fileBtn(f, '🎨'))]],
-    ['Modulo d\'ordine', perCat('modulo').map(f => fileBtn(f, '📝'))],
     ['Fattura', (order.invoiceFiles || []).map(f => fileBtn(f, '🧾'))],
     ['Pagamento', perCat('pagamento').map(f => fileBtn(f, '💶'))],
     ['Altri allegati', perCat('').map(f => fileBtn(f, '📎'))],
   ].filter(([, l]) => l.length);
-  const fileCard = `
+  const fileCard = gruppiFile.length ? `
     <section class="of-card of-tono-doc">
-      <h3 class="of-card-title">Bozze e allegati</h3>
-      ${gruppiFile.length ? `<div class="od-file-gruppi">${gruppiFile.map(([t, l]) => `<div class="od-file-gruppo"><span class="od-fase-nome">${t}</span><div class="od-file-lista">${l.join('')}</div></div>`).join('')}</div>`
-        : '<p class="od-muted" style="margin:0;">Nessun file: caricali da «Modifica».</p>'}
-    </section>`;
+      <h3 class="of-card-title">Allegati</h3>
+      <div class="od-file-gruppi">${gruppiFile.map(([t, l]) => `<div class="od-file-gruppo"><span class="od-fase-nome">${t}</span><div class="od-file-lista">${l.join('')}</div></div>`).join('')}</div>
+    </section>` : '';
 
   const noteCard = order.notes ? `
     <section class="of-card of-tono-note">
@@ -1951,17 +1947,17 @@ function renderOrderDetail() {
         </div>
       </div>
       <div class="modal-body od-body">
-        <div class="od-tre">${clienteCard}${tempiCard}${soldiCard}</div>
-        ${fasiCard}
-        ${moduloCard}
-        ${TCAuth.isAdmin() ? `<section class="of-card of-tono-soldi" id="od-margine" aria-live="polite">${odMargineHtml(order)}</section>` : ''}
-        <div class="od-due">${fileCard}${noteCard}</div>
+        ${infoCard}
+        <div class="od-lavoro">${moduloCard}${bozzeCard}</div>
+        ${fileCard || noteCard ? `<div class="od-due">${fileCard}${noteCard}</div>` : ''}
+        ${TCAuth.vedeRedditivita() ? `<section class="of-card of-tono-soldi" id="od-margine" aria-live="polite">${odMargineHtml(order)}</section>` : ''}
         <div class="od-fondo">
           <button class="btn btn-ghost btn-sm" style="color:var(--priority-urgent);" onclick="deleteOrderConfirm('${id}')">${Icons.trash(13)} Elimina ordine</button>
         </div>
       </div>
     </div>
   `;
+  OdAnteprime.riempi(modal);
 }
 
 // Costo della lavorazione esterna: si scrive direttamente dalla scheda dell'ordine (conta nella redditività)
@@ -1970,10 +1966,11 @@ function odCostoEsternaHtml(order) {
   if (!haLavEsterna(order)) return '';
   const v = order.orderModule?.costoEsterne, manca = v == null || v === '';
   return `
-      <label class="of-lav-costo" for="od-costo-esterne"><span>Costo lavorazione esterna <small class="${manca ? 'od-rosso' : 'od-muted'}">${manca ? 'da scrivere' : 'senza IVA'}</small></span>
+      <label class="od-cella" for="od-costo-esterne"><span class="od-cella-nome">Costo esterna</span>
         <span class="of-money-input small"><span>€</span><input id="od-costo-esterne" type="text" inputmode="decimal" autocomplete="off"
           value="${manca ? '' : escapeHtml(String(v).replace('.', ','))}" placeholder="0,00" onkeydown="if (event.key === 'Enter') this.blur()"
-          onchange="odSalvaCostoEsterna('${order.id}', this.value)"></span></label>`;
+          onchange="odSalvaCostoEsterna('${order.id}', this.value)"></span>
+        <small class="${manca ? 'od-rosso' : ''}">${manca ? 'da scrivere' : 'senza IVA'}</small></label>`;
 }
 function odSalvaCostoEsterna(id, testo) {
   return odAzione(id, async () => {
@@ -1992,7 +1989,7 @@ function odSalvaCostoEsterna(id, testo) {
   });
 }
 
-// Margine dell'ordine (solo admin): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
+// Margine dell'ordine (solo Riccardo, anche nel database: tc_vede_redditivita): ricavo senza IVA meno i costi di Centro di controllo → Costi vivi
 const OdMargine = {};   // id → { chiave, dati, errore }
 function odMargineHtml(order) {
   const chiave = `${order.id}|${order.updated_at || ''}|${order.importo || ''}`;
@@ -2015,9 +2012,7 @@ function odMargineHtml(order) {
   const e = (n) => `€ ${(Number(n) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const voce = (label, v, sub = '') => v ? `<div class="od-riga"><span>${label}${sub ? ` <small class="od-muted">${sub}</small>` : ''}</span><strong>${e(v)}</strong></div>` : '';
   const pct = m.margine_pct == null ? '' : ` <small class="od-muted">${String(m.margine_pct).replace('.', ',')}%</small>`;
-  return `${titolo}
-    <div class="od-margine">
-      <div>
+  const voci = `
         ${voce('Ricavo senza IVA', m.ricavo, `+ IVA ${e(m.iva)}`)}
         ${voce('Merce', m.prodotti, `${m.pezzi} pz`)}
         ${voce('Manodopera', m.operatore, `${String(m.minuti).replace('.', ',')} min`)}
@@ -2025,8 +2020,10 @@ function odMargineHtml(order) {
         ${voce('Lavorazioni esterne', m.lavorazioni)}
         ${voce('Imballaggio', m.imballaggio)}${voce('Spedizione', m.spedizione)}
         ${voce('Provvigione', m.commissioni, m.commissione_di ? escapeHtml(m.commissione_di) : '')}
-        ${voce('Errori', m.errori, [m.errori_dtf_m ? `${String(m.errori_dtf_m).replace('.', ',')} m DTF` : '', m.errori_capi ? `${m.errori_capi} capi rovinati` : ''].filter(Boolean).join(' · '))}
-      </div>
+        ${voce('Errori', m.errori, [m.errori_dtf_m ? `${String(m.errori_dtf_m).replace('.', ',')} m DTF` : '', m.errori_capi ? `${m.errori_capi} capi rovinati` : ''].filter(Boolean).join(' · '))}`;
+  return `${titolo}
+    <div class="od-margine ${voci.trim() ? '' : 'od-margine-vuoto'}">
+      ${voci.trim() ? `<div>${voci}</div>` : ''}
       <div>
         <div class="od-riga"><span>Costi</span><strong>${e(m.costo)}</strong></div>
         ${m.mancano.length

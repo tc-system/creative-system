@@ -446,14 +446,22 @@ $$;
 revoke execute on function _tc_margine_shopify(uuid) from public, anon, authenticated;
 
 -- ─────────────────────────────────────────────
--- 6. Per la pagina: margine di un ordine e degli ordini di un periodo (solo admin).
+-- 6. Per la pagina: margine di un ordine e degli ordini di un periodo (solo Riccardo).
 --    Dei siti solo i totali per negozio; l'elenco degli ordini è quello del gestionale
 -- ─────────────────────────────────────────────
+
+-- La redditività degli ordini la vede solo Riccardo, nemmeno gli altri admin (2026-12-30)
+create or replace function tc_vede_redditivita()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from app_users where auth_id = auth.uid() and lower(nickname) = 'riccardo');
+$$;
+revoke execute on function tc_vede_redditivita() from public, anon;
+grant execute on function tc_vede_redditivita() to authenticated;
 
 create or replace function tc_margine_ordine(p_ordine text)
 returns jsonb security definer set search_path = public language plpgsql stable as $$
 begin
-  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  if not tc_vede_redditivita() then return jsonb_build_object('success', false, 'error', 'La redditività la vede solo Riccardo'); end if;
   return jsonb_build_object('success', true, 'margine', _tc_margine_ordine(p_ordine));
 end;
 $$;
@@ -465,7 +473,7 @@ returns jsonb security definer set search_path = public language plpgsql stable 
 declare v_da timestamptz := p_dal::timestamp at time zone 'Europe/Rome';
         v_a  timestamptz := (p_al + 1)::timestamp at time zone 'Europe/Rome';
 begin
-  if not app_is_admin() then return jsonb_build_object('success', false, 'error', 'Solo gli admin'); end if;
+  if not tc_vede_redditivita() then return jsonb_build_object('success', false, 'error', 'La redditività la vede solo Riccardo'); end if;
   if p_al - p_dal > 92 then return jsonb_build_object('success', false, 'error', 'Al massimo tre mesi'); end if;
   return (
     with tutti as (

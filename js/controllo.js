@@ -655,7 +655,7 @@ function renderControlPage() {
   }
 
   // Competenze, Team e Uso dei Mac tolte dalla barra il 2026-12-14 (il codice e le automazioni restano)
-  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ['margini', 'Margini'], ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi'], ['questionario', 'Questionario']];
+  const tabs = inTasks ? [] : [['cervello', 'Cervello'], ['collegamenti', 'Collegamenti'], ['automazioni', 'Automazioni'], ['mail', 'Mail'], ['report', 'Report'], ['spedizioni', 'Spedizioni'], ['attivazioni', 'Attivazioni'], ...(TCAuth.vedeRedditivita() ? [['margini', 'Margini']] : []), ['costivivi', 'Costi vivi'], ['costi', 'Costi servizi'], ['questionario', 'Questionario']];
   const body = !Ctrl.loaded ? `<div class="glass-card page-card"><div class="empty-list">Caricamento…</div></div>`
     : Ctrl.error ? `<div class="glass-card page-card"><div class="empty-list">${escapeHtml(Ctrl.error.message)}</div></div>`
     : Ctrl.view === 'squadra' ? renderControlTeam()
@@ -669,7 +669,7 @@ function renderControlPage() {
     : Ctrl.view === 'attivazioni' ? renderControlAttivazioni()
     : Ctrl.view === 'uso' ? renderUsoMac()
     : Ctrl.view === 'costi' ? renderControlCosti()
-    : Ctrl.view === 'margini' ? renderMargini()
+    : Ctrl.view === 'margini' && TCAuth.vedeRedditivita() ? renderMargini()
     : Ctrl.view === 'costivivi' ? renderCostiVivi()
     : Ctrl.view === 'questionario' ? renderQuestionarioRisultati()
     : renderControlMyDay();
@@ -2058,7 +2058,7 @@ function renderConsuntivo() {
       <div class="ctrl-skill-people" role="group" aria-label="Periodo">${chip('giorno', 'Giorno')}${chip('settimana', '7 giorni')}${chip('mese', 'Mese')}</div>
       ${corpo}
       <p class="ctrl-cell-sub">Tempo: la stima del task (tempi per categoria e minuti dei tipi di task); il cronometro serve solo nella prova dei tempi.
-        Margine degli ordini in <button type="button" class="ctrl-btn" onclick="setControlView('margini')">Margini</button>.</p>
+        ${TCAuth.vedeRedditivita() ? `Margine degli ordini in <button type="button" class="ctrl-btn" onclick="setControlView('margini')">Margini</button>.` : ''}</p>
     </section>`;
 }
 

@@ -52,6 +52,8 @@ const TCAuth = {
 
   getNickname()        { return this._session?.nickname || '?'; },
   isLoggedIn()         { return !!this._session; },
+  // Redditività degli ordini: solo Riccardo, nemmeno gli altri admin (nel database: tc_vede_redditivita)
+  vedeRedditivita()    { return (this._session?.nickname || '').toLowerCase() === 'riccardo'; },
   isAdmin()            { return !!this._session?.isAdmin; },
   canViewEconomics()   { return !!this._session?.canViewEconomics || !!this._session?.isAdmin; },
   // Corrispettivi: con la gestione economica o col permesso a parte
