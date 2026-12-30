@@ -813,7 +813,7 @@ html.dark .lav-box-riga .lav-box-n, .lav-box-riga.active .lav-box-n { text-shado
    se un gruppo è ancora stretto i suoi riquadri vanno a capo dentro il gruppo, mai uno sopra l'altro (2026-12-23) */
 .lav-boxes.ord-lav.due-righe { flex-wrap: wrap; }
 .ord-lav.due-righe > .lav-gruppo-interne { flex: 1 1 calc(100% - 220px); }
-.ord-lav.due-righe > .lav-gruppo-esterne { flex: 1 1 calc(100% - 260px); }
+.ord-lav.due-righe > .lav-gruppo-esterne { flex: 1 1 calc(100% - 370px); }
 .ord-lav.due-righe .lav-gruppo-boxes { flex-wrap: wrap; }
 .ord-lav.due-righe .lav-gruppo-boxes > .lav-box { flex: 1 1 110px; }
 

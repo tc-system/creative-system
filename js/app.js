@@ -192,6 +192,7 @@ function renderApp() {
   if (Nav.current === 'clienti') renderClientsPage();
   if (Nav.current === 'prodotti') renderProductsPage();
   if (Nav.current === 'cassa')   renderCassaPage();
+  if (typeof OrdinaFornitori !== 'undefined') OrdinaFornitori.aggiorna();
 }
 
 // ─────────────────────────────────────────────
@@ -304,6 +305,10 @@ function renderOrderList() {
           <div class="lav-gruppo-boxes">${del.map(l => lavBox(l.key, l.nome, sotto, lavCount.get(l.key))).join('')}</div>
         </div>` : '';
       }).join('')}
+    ${typeof OrdinaFornitori !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-ordina" onclick="OrdinaFornitori.apri()"
+      title="Raggruppa i prodotti degli ordini da ordinare ai fornitori">
+      ${Icons.package(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Da ordinare</span><span class="lav-box-archivio-n">${OrdinaFornitori.daOrdinare().length}</span></span>
+    </button>` : ''}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
       title="${dffOn ? 'Torna agli ordini' : 'Stampa DTF: coda, file, conto terzi, report e scorte'}">
       ${Icons.printer(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span></span>
@@ -521,6 +526,7 @@ function legendaOrdiniHtml() {
         ${voce(pill('senza-file', 'DTF'), 'Rosso: DTF da fare ma il file non è caricato. Cliccalo per caricarlo: va in 1. Stampare.')}
         ${voce(pill('mezzo', 'STAMPA', '18/11'), 'Giallo: passaggio a metà (DTF stampato; per le esterne, merce mandata al fornitore). Sotto, la data.')}
         ${voce(pill('done', 'RICAMO', '20/11'), 'Verde: fatto, con la data.')}
+        ${voce(pill('', 'ORD') + pill('mezzo', 'ORD') + pill('done', 'ORD'), '<b>ORD</b>: prodotti da ordinare ai fornitori, ordinati in parte, ordinati tutti.')}
         ${voce(pill('done', 'C', '02/11'), '<b>C</b>: la merce è arrivata tutta.')}
         ${voce(pill('done', '✔', '10/11'), '<b>Spunta</b>: lavorazione finita, l\'ordine passa in Evasione.')}
         <p class="leg-nota">Un clic avanza il pulsante (grigio → giallo → verde), un altro clic lo toglie.</p>
@@ -3083,6 +3089,7 @@ function copyModRow(i) {
   const row = { ...AppState.formModuleRows[i] };
   delete row.spunta;   // la copia parte senza evidenziazione
   delete row.arrivo;   // e non ancora arrivata
+  row.ordinato = false;   // né ordinata
   AppState.formModuleRows.splice(i + 1, 0, row);
   renderModuleRows();
 }

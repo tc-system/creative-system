@@ -17,7 +17,7 @@ const Disp = {
   // Ordini a schede invece che a tabella: schermi fino a 1024px e tablet touch fino a 1366px (iPad Pro in orizzontale)
   Q_COMPATTO: '(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)',
   // Larghezza dell'area principale sotto cui la tabella degli ordini non ci sta (colonne che si coprono)
-  SPAZIO_TABELLA: 1060,
+  SPAZIO_TABELLA: 1130,
   SPAZIO_OROLOGIO: 1400,
   Q_TOCCO:    '(pointer: coarse)',
 
