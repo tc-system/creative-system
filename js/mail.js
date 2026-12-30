@@ -1442,7 +1442,7 @@ async function sendMailReply() {
 // Risposta partita (dal riquadro o dal sollecito): bozza e allegati via, elenco e conversazione aggiornati
 async function mailDopoRisposta(data, k) {
   if (MailBox.bozzaId) {
-    await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId }).catch(() => {});
+    await supabaseClient.rpc('tc_mail_bozza_scarta', { p_id: MailBox.bozzaId });
     MailBox.bozzaId = null;
     await MailBozze.load();
   }

@@ -4409,7 +4409,8 @@ const AvvisoClaude = {
   },
   stop() { clearInterval(this._timer); this._timer = null; document.getElementById('avviso-claude')?.remove(); },
   async controlla() {
-    const { data } = await supabaseClient.rpc('tc_claude_stato').catch(() => ({ data: null }));
+    const { data, error } = await supabaseClient.rpc('tc_claude_stato');
+    if (error) return;   // connessione assente: il riquadro resta com'è, si riprova tra 5 minuti
     let el = document.getElementById('avviso-claude');
     if (!data?.bloccato) { el?.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'avviso-claude'; el.className = 'avviso-claude'; el.setAttribute('role', 'alert'); document.body.appendChild(el); }
