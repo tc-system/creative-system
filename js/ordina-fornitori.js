@@ -1,16 +1,22 @@
 /* Ordina ai fornitori (richiesta Riccardo 2026-12-30, pagina e file dal 2026-12-31): il tasto «Da ordinare» in cima
  * agli Ordini apre la pagina al posto della lista. Si spuntano gli ordini, «Raggruppa prodotti» somma le quantità per
- * codice, colore e taglia e prepara un PDF e un CSV per ogni fornitore, in alto: apri, salva, stampa.
- * «Segna ordinato» mette la spunta ORD. sulle righe del modulo che stanno in quel file.
+ * codice, colore e taglia e prepara un PDF e un CSV per ogni fornitore, in alto, un fornitore per riga.
+ * «Ordinato» mette la spunta ORD. sulle righe del modulo che stanno in quel file.
  * Nella lista ordini il pulsante ORD, prima della C: grigio da ordinare, giallo in parte, verde ordinato. */
 
 // Una riga è ordinata se ha la spunta, o se la merce è già arrivata
 const rigaOrdinata = (r) => !!(r.ordinato || r.arrivo);
 const rigaVuota = (r) => !(r.codice || r.descrizione || r.colore || r.tg || parseFloat(r.qnt));
 
+// Nomi scritti nei moduli che valgono un altro fornitore (Riccardo 2026-12-31)
+const FORNITORE_ALIAS = { TOP: 'TOP TEX', MAG: 'MAGAZZINO' };
+const fornitoreKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Manifattura (e ogni altra lavorazione esterna) scritta come fornitore: è un lavoro, non merce da ordinare
+const rigaLavEsterna = (r) => { const k = fornitoreKey(r.catalogo); return !!k && (k === 'MANIFATTURA' || getLavEsterne().some(l => fornitoreKey(l.nome) === k)); };
+
 // { tot, ordinate, mancano: [indici], stato: 'vuoto' | 'da' | 'parte' | 'ordinato', arrivata }
 function ordineFornitori(o) {
-  const righe = (o?.orderModule?.rows || []).map((r, i) => ({ r, i })).filter(({ r }) => !isPrevRow(r) && !rigaVuota(r));
+  const righe = (o?.orderModule?.rows || []).map((r, i) => ({ r, i })).filter(({ r }) => !isPrevRow(r) && !rigaVuota(r) && !rigaLavEsterna(r));
   const p = Pulsanti.byStage('merceCompleta');
   const arrivata = !!p && Pulsanti.stato(o, p).done;   // C fatta: la merce c'è, quindi era stata ordinata
   const mancano = arrivata ? [] : righe.filter(({ r }) => !rigaOrdinata(r)).map(({ i }) => i);
@@ -99,7 +105,7 @@ const OrdinaFornitori = {
   _visti() {
     const q = this.cerca.trim().toLowerCase();
     return this._lista.filter(({ o, s }) => !q || o.nome.toLowerCase().includes(q) || orderDesc(o).toLowerCase().includes(q)
-      || s.mancano.some(i => String(o.orderModule.rows[i].catalogo || '').toLowerCase().includes(q)));
+      || s.mancano.some(i => String(o.orderModule.rows[i].catalogo || '').toLowerCase().includes(q) || this._fornitore(o.orderModule.rows[i]).nome.toLowerCase().includes(q)));
   },
   _righe() {
     const visti = this._visti(), lista = document.getElementById('ofo-lista');
@@ -111,7 +117,7 @@ const OrdinaFornitori = {
       s.mancano.forEach(i => { const r = o.orderModule.rows[i], f = this._fornitore(r); forn.set(f.key, { nome: f.nome, n: (forn.get(f.key)?.n || 0) + (parseFloat(r.qnt) || 0) }); });
       const stato = s.stato === 'ordinato' ? '<span class="ofo-stato fatto">✓ Ordinato</span>'
         : s.stato === 'parte' ? `<span class="ofo-stato parte">Ordinato in parte · ${s.ordinate} di ${s.tot}</span>`
-        : s.stato === 'vuoto' ? '<span class="ofo-stato">Senza prodotti nel modulo</span>' : '';
+        : s.stato === 'vuoto' ? '<span class="ofo-stato">Niente da ordinare</span>' : '';
       return `<div class="ofo-riga ${si ? 'scelta' : ''} ${s.stato}" data-id="${o.id}">
           <input type="checkbox" aria-label="Scegli ${escapeHtml(o.nome)}" onpointerdown="OrdinaFornitori.maiusc=event.shiftKey" onkeydown="OrdinaFornitori.maiusc=event.shiftKey" ${si ? 'checked' : ''} ${puo ? '' : 'disabled'} onchange="OrdinaFornitori.scegli('${o.id}',this.checked)">
           ${tag ? `<span class="ofo-tag" style="--tag:${TCFactory.getTagColor(tag)}" title="${escapeHtml(tag)}">${escapeHtml(siglaTipologia(tag))}</span>` : '<span></span>'}
@@ -151,9 +157,9 @@ const OrdinaFornitori = {
   // ── Prodotti sommati per fornitore ──
   // «TOP TEX», «TOP-TEX» e «TOPTEX» sono lo stesso fornitore
   _fornitore(r) {
-    const nome = String(r.catalogo || '').trim().toUpperCase(), key = nome.replace(/[^A-Z0-9]/g, '');
+    const scritto = String(r.catalogo || '').trim().toUpperCase(), nome = FORNITORE_ALIAS[fornitoreKey(scritto)] || scritto, key = fornitoreKey(nome);
     if (!key) return { key: '', nome: 'Senza fornitore' };
-    const s = TCFactory.getSuppliers().find(x => String(x.nome).toUpperCase().replace(/[^A-Z0-9]/g, '') === key);
+    const s = TCFactory.getSuppliers().find(x => fornitoreKey(x.nome) === key);
     return { key, nome: s?.nome || nome, sito: s?.sito || '' };
   },
   _calcola() {
@@ -167,7 +173,7 @@ const OrdinaFornitori = {
         if (!gruppi.has(f.key)) gruppi.set(f.key, { ...f, pezzi: 0, prodotti: new Map(), righe: [] });
         const g = gruppi.get(f.key);
         g.pezzi += q;
-        g.righe.push({ id, i, firma: rigaFirma(r) });
+        g.righe.push({ id, i, firma: rigaFirma(r), q, prodotto: r.productId, codice: r.codice });
         const k = JSON.stringify([n(r.codice) || n(r.descrizione), n(r.colore)]);
         if (!g.prodotti.has(k)) g.prodotti.set(k, { codice: n(r.codice), descrizione: String(r.descrizione || '').trim(), colore: n(r.colore), pezzi: 0, taglie: new Map(), ordini: new Set() });
         const p = g.prodotti.get(k), rk = modTgRank(r.tg), tk = rk.join('|');
@@ -183,6 +189,20 @@ const OrdinaFornitori = {
         .map(p => ({ ...p, taglie: [...p.taglie.values()].sort((a, b) => a.rk[0] - b.rk[0] || a.rk[1] - b.rk[1] || cmp(a.rk[2], b.rk[2])) })) }));
   },
 
+  // Costo d'acquisto dall'anagrafica Prodotti (il prezzo del modulo è quello di vendita). Come nella redditività:
+  // il prodotto collegato alla riga, altrimenti quello con lo stesso codice se è uno solo
+  _costo(f) {
+    const n = (v) => String(v || '').trim().toUpperCase(), tutti = TCFactory.getProducts();
+    let euro = 0, senza = 0;
+    f.righe.forEach(r => {
+      let p = r.prodotto && tutti.find(x => String(x.id) === String(r.prodotto));
+      if (!p && n(r.codice)) { const pari = tutti.filter(x => n(x.codice) === n(r.codice)); if (pari.length === 1) p = pari[0]; }
+      const c = Number(p?.costo) || 0;
+      if (c > 0) euro += r.q * c; else senza += r.q;
+    });
+    return { euro, senza };
+  },
+
   // ── File: un PDF e un CSV per fornitore ──
   raggruppa() {
     if (!window.jspdf?.jsPDF) { showToast('PDF non disponibile: ricarica la pagina e riprova', 'error'); return; }
@@ -196,11 +216,10 @@ const OrdinaFornitori = {
         return { ...g, nome, fornitore: g.nome, ordini: new Set(g.righe.map(r => r.id)).size, manca: righe.some(r => r.manca), ordinato: false,
           pdf: url([this._pdf(g, righe).output('arraybuffer')], 'application/pdf'),
           csv: url(['\ufeff' + csv.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n')], 'text/csv;charset=utf-8'),
-          // Il browser non mostra né stampa un CSV: per Apri e Stampa lo stesso contenuto in tabella
-          tabella: url([this._tabella(`${nome}.csv`, csv)], 'text/html;charset=utf-8') };
+        };
       });
     } catch (e) { console.error('[ordina fornitori]', e); showToast('File non generati: riprova', 'error'); return; }
-    this.file.forEach(f => [f.pdf, f.csv, f.tabella].forEach(u => URL.revokeObjectURL(u)));
+    this.file.forEach(f => [f.pdf, f.csv].forEach(u => URL.revokeObjectURL(u)));
     this.file = nuovi;
     this.fatto = { ora: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), ordini: this.scelti.size };
     this._file();
@@ -210,13 +229,6 @@ const OrdinaFornitori = {
   _q: (r) => r.manca ? (r.q ? `${r.q} + ?` : '?') : String(r.q),
   _csv(righe) {
     return [['Codice', 'Descrizione', 'Colore', 'Taglia', 'Quantità'], ...righe.map(r => [r.codice, r.descrizione, r.colore, r.taglia, this._q(r)])];
-  },
-  _tabella(titolo, csv) {
-    const riga = (r, t) => `<tr>${r.map(v => `<${t}>${escapeHtml(String(v))}</${t}>`).join('')}</tr>`;
-    return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>${escapeHtml(titolo)}</title><style>
-      body{font:13px/1.4 system-ui,sans-serif;color:#22262c;margin:24px} table{border-collapse:collapse;width:100%} thead{display:table-header-group}
-      th,td{border:1px solid #d5d9e2;padding:6px 10px;text-align:left} th{background:#f4f6fc} th:last-child,td:last-child{text-align:right} tr{break-inside:avoid}
-      </style></head><body><table><thead>${riga(csv[0], 'th')}</thead><tbody>${csv.slice(1).map(r => riga(r, 'td')).join('')}</tbody></table></body></html>`;
   },
   // Niente nomi di clienti o di ordini: il file può andare al fornitore
   _pdf(g, righe) {
@@ -251,35 +263,42 @@ const OrdinaFornitori = {
   },
   // Una riga del modulo è cambiata dopo aver generato i file: le quantità potrebbero non tornare
   _vecchio(f) { return !f.ordinato && f.righe.some(({ id, i, firma }) => { const o = TCFactory.getOrderById(id), r = o?.orderModule?.rows?.[i]; return !r || o.deletedAt || rigaFirma(r) !== firma; }); },
+  // Un fornitore per riga: nome (apre il sito), ordini, pezzi, costo, PDF, CSV, ordinato
   _file() {
     const box = document.getElementById('ofo-file');
     if (!box) return;
     if (!this.file.length) { box.innerHTML = ''; return; }
-    const fermo = this.occupato ? 'disabled' : '', o = this.fatto.ordini;
-    const riga = (f, k, tipo) => `<div class="ofo-doc" role="group" aria-label="${tipo.toUpperCase()} ${escapeHtml(f.fornitore)}">
-        <b class="ofo-tipo ofo-tipo-${tipo}">${tipo.toUpperCase()}</b>
-        <a class="btn btn-secondary btn-sm" href="${tipo === 'pdf' ? f.pdf : f.tabella}" target="_blank" rel="noopener">${Icons.eye(14)} Apri</a>
-        <a class="btn btn-secondary btn-sm" href="${f[tipo]}" download="${escapeHtml(f.nome)}.${tipo}">${Icons.download(14)} Salva</a>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="OrdinaFornitori.stampa(${k},'${tipo}')">${Icons.printer(14)} Stampa</button>
-      </div>`;
+    const o = this.fatto.ordini, soldi = TCAuth.canViewEconomics();   // i costi li vede chi li vede in Prodotti
+    const righe = this.file.map((f, k) => {
+      const nome = escapeHtml(f.fornitore), url = f.sito ? (/^https?:\/\//i.test(f.sito) ? f.sito : 'https://' + f.sito) : '';
+      const avviso = this._vecchio(f) ? 'Un ordine è cambiato: raggruppa di nuovo' : f.manca ? 'Una riga del modulo è senza quantità' : '';
+      const c = soldi ? this._costo(f) : null;
+      return `<div class="ofo-forn-riga ${f.ordinato ? 'fatto' : ''}" role="group" aria-label="${nome}">
+          <div class="ofo-f-nome">${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" title="Apri il sito di ${nome}">${nome} <span aria-hidden="true">↗</span></a>` : `<strong>${nome}</strong>`}${avviso ? `<small class="ofo-avviso">${avviso}</small>` : ''}</div>
+          <div class="ofo-f-num" data-l="Ordini">${f.ordini}</div>
+          <div class="ofo-f-num" data-l="Pezzi">${f.pezzi}</div>
+          ${c ? `<div class="ofo-f-num ofo-f-tot" data-l="Totale">${c.euro ? euro(c.euro) : '—'}${c.senza ? `<small title="Nell'anagrafica Prodotti manca il costo: non sono nel totale">${c.senza} pz senza costo</small>` : ''}</div>` : ''}
+          <div class="ofo-f-file" data-l="PDF">
+            <a class="btn btn-secondary btn-sm" href="${f.pdf}" target="_blank" rel="noopener" aria-label="Apri il PDF di ${nome}">${Icons.eye(14)} Apri</a>
+            <a class="btn btn-secondary btn-sm" href="${f.pdf}" download="${escapeHtml(f.nome)}.pdf" aria-label="Scarica il PDF di ${nome}">${Icons.download(14)} Scarica</a>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="OrdinaFornitori.stampa(${k})" aria-label="Stampa il PDF di ${nome}">${Icons.printer(14)} Stampa</button>
+          </div>
+          <div class="ofo-f-file" data-l="CSV">
+            <a class="btn btn-secondary btn-sm" href="${f.csv}" download="${escapeHtml(f.nome)}.csv" aria-label="Scarica il CSV di ${nome}">${Icons.download(14)} Scarica</a>
+          </div>
+          <button type="button" class="ofo-f-ord" aria-pressed="${f.ordinato}" ${this.occupato ? 'disabled' : ''} onclick="OrdinaFornitori.segna(${k},${!f.ordinato})"
+            title="${f.ordinato ? 'Ordinato: clic per togliere' : 'Clic per segnare ordinati questi prodotti'}">${this.occupato === 'k' + k ? 'Salvo…' : f.ordinato ? '✓ Ordinato' : 'Ordinato'}</button>
+        </div>`;
+    }).join('');
     box.innerHTML = `<div class="ofo-file-testa"><h2>File per fornitore</h2><span>${o} ${o === 1 ? 'ordine' : 'ordini'} · generati alle ${this.fatto.ora}</span></div>
-      <div class="ofo-file-griglia">${this.file.map((f, k) => {
-        const url = f.sito ? (/^https?:\/\//i.test(f.sito) ? f.sito : 'https://' + f.sito) : '';
-        const avviso = this._vecchio(f) ? 'Un ordine è cambiato: raggruppa di nuovo' : f.manca ? 'Una riga del modulo è senza quantità' : '';
-        return `<section class="ofo-gruppo ${f.ordinato ? 'fatto' : ''}">
-          <header><h3>${escapeHtml(f.fornitore)}</h3><span class="ofo-pezzi">${f.pezzi} pz · ${f.ordini} ${f.ordini === 1 ? 'ordine' : 'ordini'}</span></header>
-          ${avviso ? `<p class="ofo-avviso">${avviso}</p>` : ''}
-          ${riga(f, k, 'pdf')}${riga(f, k, 'csv')}
-          <footer>${url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(url)}" target="_blank" rel="noopener">Apri il sito ↗</a>` : ''}
-            ${f.ordinato ? `<span class="ofo-stato fatto">✓ Ordinato</span><button type="button" class="btn btn-ghost btn-sm" ${fermo} onclick="OrdinaFornitori.segna(${k},false)">Annulla</button>`
-              : `<button type="button" class="btn btn-primary btn-sm" ${fermo} onclick="OrdinaFornitori.segna(${k},true)">${this.occupato === 'k' + k ? 'Salvo…' : 'Segna ordinato'}</button>`}</footer>
-        </section>`;
-      }).join('')}</div>`;
+      <div class="ofo-forn-elenco ${soldi ? '' : 'senza-costi'}">
+        <div class="ofo-forn-riga ofo-forn-testa" aria-hidden="true"><span>Fornitore</span><span class="ofo-f-num">Ordini</span><span class="ofo-f-num">Pezzi</span>${soldi ? '<span class="ofo-f-num">Totale</span>' : ''}<span>PDF</span><span>CSV</span><span></span></div>
+        ${righe}
+      </div>`;
   },
-  stampa(k, tipo) {
-    const f = this.file[k];
-    if (!f) return;
-    const url = tipo === 'pdf' ? f.pdf : f.tabella;
+  stampa(k) {
+    const url = this.file[k]?.pdf;
+    if (!url) return;
     document.getElementById('ofo-stampa-frame')?.remove();
     const frame = document.createElement('iframe');
     Object.assign(frame, { id: 'ofo-stampa-frame', className: 'fm-stampa-frame', title: 'File da stampare', src: url });
