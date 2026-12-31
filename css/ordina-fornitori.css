@@ -7,11 +7,11 @@
 .ofo-cerca input { flex: 1; min-width: 0; height: 42px; border: none; outline: none; background: none; font: inherit; color: var(--text-primary); }
 .ofo-cerca:focus-within { box-shadow: var(--focus-ring); }
 .ofo-lista { display: flex; flex-direction: column; gap: 6px; }
-.ofo-riga { display: grid; grid-template-columns: 20px 46px minmax(150px, 1fr) minmax(0, 1.3fr) 48px; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; cursor: pointer;
+.ofo-riga { display: grid; grid-template-columns: 20px 46px minmax(150px, 1fr) minmax(0, 1.3fr) 48px; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px;
   background: var(--surface, #fff); box-shadow: 0 1px 3px rgba(20, 24, 36, 0.1); font-size: 0.86rem; }
-.ofo-riga input { width: 18px; height: 18px; margin: 0; accent-color: #16a34a; }
+.ofo-riga input { width: 18px; height: 18px; margin: 0; accent-color: #16a34a; cursor: pointer; }
 .ofo-riga.scelta { background: color-mix(in srgb, #16a34a 12%, var(--surface, #fff)); }
-.ofo-riga.ordinato, .ofo-riga.vuoto { cursor: default; box-shadow: none; background: color-mix(in srgb, var(--surface, #fff) 55%, transparent); }
+.ofo-riga.ordinato, .ofo-riga.vuoto { box-shadow: none; background: color-mix(in srgb, var(--surface, #fff) 55%, transparent); }
 .ofo-riga.ordinato input, .ofo-riga.vuoto input { visibility: hidden; }
 .ofo-tag { justify-self: start; padding: 3px 8px; border-radius: 8px; font-size: 0.7rem; font-weight: 800; color: var(--tag); background: color-mix(in srgb, var(--tag) 14%, transparent); }
 .ofo-nome { min-width: 0; overflow-wrap: anywhere; }
@@ -38,7 +38,7 @@
 .ofo-tg { display: flex; flex-wrap: wrap; gap: 5px; }
 .ofo-tg .manca { color: #B91C1C; background: #FEE2E2; }
 .ofo-tot { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
-.ofo-riga { user-select: none; -webkit-user-select: none; }   /* Maiusc + clic sceglie un tratto, non evidenzia il testo */
+.ofo-riga input { user-select: none; -webkit-user-select: none; }
 .lav-box-ordina { background: var(--bg-card); }
 /* Dopo DTF, rosso chiaro; larga quanto la scritta, che sta su una riga dentro i margini (2026-12-31) */
 .lav-boxes.ord-lav > .lav-box-archivio.lav-box-ordina { flex: 0 0 auto; padding: 0 14px; }

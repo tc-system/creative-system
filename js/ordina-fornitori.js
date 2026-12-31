@@ -129,13 +129,13 @@ const OrdinaFornitori = {
       const stato = s.stato === 'ordinato' ? '<span class="ofo-stato fatto">✓ Ordinato</span>'
         : s.stato === 'parte' ? `<span class="ofo-stato parte">Ordinato in parte · ${s.ordinate} di ${s.tot}</span>`
         : s.stato === 'vuoto' ? '<span class="ofo-stato">Senza prodotti nel modulo</span>' : '';
-      return `<label class="ofo-riga ${si ? 'scelta' : ''} ${s.stato}" data-id="${o.id}" onpointerdown="OrdinaFornitori.maiusc=event.shiftKey" onkeydown="OrdinaFornitori.maiusc=event.shiftKey">
-          <input type="checkbox" ${si ? 'checked' : ''} ${puo ? '' : 'disabled'} onchange="OrdinaFornitori.scegli('${o.id}',this.checked)">
+      return `<div class="ofo-riga ${si ? 'scelta' : ''} ${s.stato}" data-id="${o.id}">
+          <input type="checkbox" aria-label="Scegli ${escapeHtml(o.nome)}" onpointerdown="OrdinaFornitori.maiusc=event.shiftKey" onkeydown="OrdinaFornitori.maiusc=event.shiftKey" ${si ? 'checked' : ''} ${puo ? '' : 'disabled'} onchange="OrdinaFornitori.scegli('${o.id}',this.checked)">
           ${tag ? `<span class="ofo-tag" style="--tag:${TCFactory.getTagColor(tag)}" title="${escapeHtml(tag)}">${escapeHtml(siglaTipologia(tag))}</span>` : '<span></span>'}
           <span class="ofo-nome"><strong>${escapeHtml(o.nome)}</strong>${orderDesc(o) ? ` <small>${escapeHtml(orderDesc(o))}</small>` : ''}</span>
           <span class="ofo-forn">${[...forn.values()].map(f => `<span>${escapeHtml(f.nome)} <b>${f.n || '?'}</b></span>`).join('')}${stato}</span>
           <span class="ofo-data">${dl ? TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit' }) : ''}</span>
-        </label>`;
+        </div>`;
     }).join('') || '<div class="empty-list">Nessun ordine.</div>';
     this._fondoOrdini();
   },
@@ -146,7 +146,7 @@ const OrdinaFornitori = {
       <button type="button" class="btn btn-ghost" ${puo.length ? '' : 'disabled'} onclick="OrdinaFornitori.tutti(${!tutti})">${tutti ? 'Deseleziona tutti' : 'Seleziona tutti'}</button>
       <button type="button" class="btn btn-primary" ${n ? '' : 'disabled'} onclick="OrdinaFornitori.raggruppa()">Raggruppa i prodotti${n ? ` · ${n} ${n === 1 ? 'ordine' : 'ordini'}` : ''}</button>`;
   },
-  // Con Maiusc premuto: tutti gli ordini a schermo tra l'ultimo cliccato e questo (2026-12-31)
+  // Si sceglie solo dalla casella, non dalla riga. Con Maiusc premuto: tutti gli ordini a schermo tra l'ultimo cliccato e questo (2026-12-31)
   scegli(id, si) {
     const visti = this._visti(), da = visti.findIndex(x => x.o.id === this.ultimo), a = visti.findIndex(x => x.o.id === id);
     const tratto = this.maiusc && da >= 0 && a >= 0 ? visti.slice(Math.min(da, a), Math.max(da, a) + 1).filter(x => x.s.mancano.length).map(x => x.o.id) : [id];
