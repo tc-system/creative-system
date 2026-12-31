@@ -11,6 +11,9 @@ const rigaVuota = (r) => !(r.codice || r.descrizione || r.colore || r.tg || pars
 // Nomi scritti nei moduli che valgono un altro fornitore (Riccardo 2026-12-31)
 const FORNITORE_ALIAS = { TOP: 'TOP TEX', MAG: 'MAGAZZINO' };
 const fornitoreKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Ordine dei fornitori ovunque: MAGAZZINO per primo (la merce c'è già), poi alfabetico, in fondo «Senza fornitore»
+const fornitorePeso = (f) => f.key === 'MAGAZZINO' ? 0 : f.key ? 1 : 2;
+const fornitoreCmp = (a, b) => fornitorePeso(a) - fornitorePeso(b) || a.nome.localeCompare(b.nome, 'it', { numeric: true });
 // Manifattura (e ogni altra lavorazione esterna) scritta come fornitore: è un lavoro, non merce da ordinare
 const rigaLavEsterna = (r) => { const k = fornitoreKey(r.catalogo); return !!k && (k === 'MANIFATTURA' || getLavEsterne().some(l => fornitoreKey(l.nome) === k)); };
 
@@ -108,7 +111,7 @@ const OrdinaFornitori = {
       const r = o.orderModule.rows[i], f = this._fornitore(r);
       m.set(f.key, { ...f, pezzi: (m.get(f.key)?.pezzi || 0) + (parseFloat(r.qnt) || 0) });
     }));
-    this._daFare = [...m.values()].sort((a, b) => !a.key - !b.key || a.nome.localeCompare(b.nome, 'it'));
+    this._daFare = [...m.values()].sort(fornitoreCmp);
     this.fornitori.forEach(k => { if (!m.has(k)) this.fornitori.delete(k); });
   },
   // ── Fornitori di cui fare i file: nessuno scelto = tutti ──
@@ -127,7 +130,7 @@ const OrdinaFornitori = {
   _vaFatto(r) { return !this.fornitori.size || this.fornitori.has(this._fornitore(r).key); },
   // Un ordine va nei file se gli manca qualcosa dei fornitori scelti
   _utile({ o, s }) { return s.mancano.some(i => this._vaFatto(o.orderModule.rows[i])); },
-  _mancanti(o, s) { return [...new Set(s.mancano.map(i => this._fornitore(o.orderModule.rows[i]).nome))]; },
+  _mancanti(o, s) { return [...new Set(s.mancano.map(i => this._fornitore(o.orderModule.rows[i])).sort(fornitoreCmp).map(f => f.nome))]; },
   _visti() {
     const q = this.cerca.trim().toLowerCase();
     return this._lista.filter(x => (!this.fornitori.size || this._utile(x)) && (!q || x.o.nome.toLowerCase().includes(q) || orderDesc(x.o).toLowerCase().includes(q)
@@ -143,12 +146,12 @@ const OrdinaFornitori = {
       const forn = new Map(), manca = new Set(s.mancano);
       s.righe.forEach(i => {
         const r = o.orderModule.rows[i], f = this._fornitore(r), da = manca.has(i), k = f.key + (da ? '|da' : '|ok'), q = parseFloat(r.qnt) || 0;
-        const v = forn.get(k) || { nome: f.nome, da, n: 0, senza: false };
+        const v = forn.get(k) || { key: f.key, nome: f.nome, da, n: 0, senza: false };
         v.n += q; if (!q) v.senza = true;
         forn.set(k, v);
       });
       const pezzi = (v) => v.senza ? (v.n ? `${v.n} + ?` : '?') : v.n;
-      const chip = [...forn.values()].sort((a, b) => b.da - a.da).map(v => `<span class="ofo-chip ${v.da ? 'da' : 'ok'}" title="${v.da ? 'Da ordinare' : 'Già ordinato'}">${v.da ? '' : '✓ '}${escapeHtml(v.nome)} <b>${pezzi(v)}</b></span>`).join('');
+      const chip = [...forn.values()].sort((a, b) => b.da - a.da || fornitoreCmp(a, b)).map(v => `<span class="ofo-chip ${v.da ? 'da' : 'ok'}" title="${v.da ? 'Da ordinare' : 'Già ordinato'}">${v.da ? '' : '✓ '}${escapeHtml(v.nome)} <b>${pezzi(v)}</b></span>`).join('');
       const stato = s.stato === 'ordinato' ? '<span class="ofo-stato fatto">Ordinato</span>'
         : s.stato === 'parte' ? `<span class="ofo-stato parte">Ordinato parzialmente · manca ${escapeHtml(this._mancanti(o, s).join(', '))}</span>`
         : s.stato === 'vuoto' ? '<span class="ofo-stato">Niente da ordinare</span>' : '';
@@ -219,7 +222,7 @@ const OrdinaFornitori = {
       });
     });
     const cmp = (a, b) => a.localeCompare(b, 'it', { numeric: true });
-    return [...gruppi.values()].sort((a, b) => !a.key - !b.key || cmp(a.nome, b.nome)).map(g => ({ ...g,
+    return [...gruppi.values()].sort(fornitoreCmp).map(g => ({ ...g,
       prodotti: [...g.prodotti.values()].sort((a, b) => cmp(a.codice || a.descrizione, b.codice || b.descrizione) || cmp(a.colore, b.colore))
         .map(p => ({ ...p, taglie: [...p.taglie.values()].sort((a, b) => a.rk[0] - b.rk[0] || a.rk[1] - b.rk[1] || cmp(a.rk[2], b.rk[2])) })) }));
   },
@@ -258,7 +261,7 @@ const OrdinaFornitori = {
     // Il file nuovo prende il posto di quello dello stesso fornitore, se non è già ordinato; gli altri restano
     const rifatti = new Set(nuovi.map(f => f.key)), via = (f) => !f.ordinato && rifatti.has(f.key);
     this.file.filter(via).forEach(f => this._libera(f));
-    this.file = [...nuovi, ...this.file.filter(f => !via(f))].sort((a, b) => a.ordinato - b.ordinato || !a.key - !b.key || a.nome.localeCompare(b.nome, 'it'));
+    this.file = [...nuovi, ...this.file.filter(f => !via(f))].sort((a, b) => (a.key !== 'MAGAZZINO') - (b.key !== 'MAGAZZINO') || a.ordinato - b.ordinato || fornitoreCmp(a, b));
     this._file();
     document.querySelector('.ofo-file-testa')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   },
