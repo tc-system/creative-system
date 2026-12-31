@@ -295,6 +295,7 @@ function renderOrderList() {
   };
   const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile', bozzeOn = AppState.view === 'bozze';
   const nDff = typeof DtfFile !== 'undefined' ? DtfFile.totale() : 0;
+  const nOrdina = typeof OrdinaFornitori !== 'undefined' ? OrdinaFornitori.daOrdinare().length : 0;
   const lavBoxRow = `<div class="lav-boxes-wrap">
     <div class="lav-boxes ord-lav" role="group" aria-label="Filtra per lavorazione">
       ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
@@ -305,13 +306,13 @@ function renderOrderList() {
           <div class="lav-gruppo-boxes">${del.map(l => lavBox(l.key, l.nome, sotto, lavCount.get(l.key))).join('')}</div>
         </div>` : '';
       }).join('')}
-    ${typeof OrdinaFornitori !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-ordina" onclick="OrdinaFornitori.apri()"
-      title="Raggruppa i prodotti degli ordini da ordinare ai fornitori">
-      ${Icons.package(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Da ordinare</span><span class="lav-box-archivio-n">${OrdinaFornitori.daOrdinare().length}</span></span>
-    </button>` : ''}
     ${typeof DtfFile !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-dff ${dffOn ? 'active' : ''} ${nDff ? 'has-n' : ''}" aria-pressed="${dffOn}" onclick="setOrdiniDtfFile()"
       title="${dffOn ? 'Torna agli ordini' : 'Stampa DTF: coda, file, conto terzi, report e scorte'}">
       ${Icons.printer(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span></span>
+    </button>` : ''}
+    ${typeof OrdinaFornitori !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-ordina ${nOrdina ? 'has-n' : ''}" onclick="OrdinaFornitori.apri()"
+      title="Raggruppa i prodotti degli ordini da ordinare ai fornitori">
+      ${Icons.package(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Da ordinare</span><span class="lav-box-archivio-n">${nOrdina}</span></span>
     </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
       title="${archOn ? 'Torna agli ordini' : 'Ordini archiviati'}">

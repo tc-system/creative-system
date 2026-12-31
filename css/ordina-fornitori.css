@@ -39,6 +39,12 @@
 .ofo-tg .manca { color: #B91C1C; background: #FEE2E2; }
 .ofo-tot { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
 .lav-box-ordina { background: var(--bg-card); }
+/* Dopo DTF, rosso chiaro; larga quanto la scritta, che sta su una riga dentro i margini (2026-12-31) */
+.lav-boxes.ord-lav > .lav-box-archivio.lav-box-ordina { flex: 0 0 auto; padding: 0 14px; }
+.lav-box-ordina .lav-box-archivio-riga { white-space: nowrap; }
+.lav-box-ordina.has-n { color: #b91c1c; background: color-mix(in srgb, #ef4444 9%, var(--bg-card)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #ef4444 40%, transparent), var(--shadow-sm); }
+.lav-box-ordina.has-n .lav-box-archivio-n { color: #b91c1c; }
+html.dark .lav-box-ordina.has-n, html.dark .lav-box-ordina.has-n .lav-box-archivio-n { color: #fca5a5; }
 @media (max-width: 760px) {
   .ofo-riga { grid-template-columns: 22px auto minmax(0, 1fr) auto; gap: 6px 10px; }
   .ofo-riga input { width: 22px; height: 22px; }

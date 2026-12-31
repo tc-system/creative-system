@@ -809,11 +809,11 @@ html.dark .lav-box-riga .lav-box-n, .lav-box-riga.active .lav-box-n { text-shado
 .ord-lav > .lav-box-archivio { min-height: 0; flex-basis: 100px; }
 .ord-lav > .lav-box-archivio .lav-box-archivio-nome { font-size: 0.62rem; }
 .lav-box-archivio-riga { display: inline-flex; align-items: baseline; gap: 6px; }
-/* Quando non ci stanno su una riga (lo misura Disp.filtriOrdini): Tutti + Interne sopra, Esterne + DTF + Archivio sotto;
+/* Quando non ci stanno su una riga (lo misura Disp.filtriOrdini): Tutti + Interne sopra, Esterne + DTF + Da ordinare + Archivio sotto;
    se un gruppo è ancora stretto i suoi riquadri vanno a capo dentro il gruppo, mai uno sopra l'altro (2026-12-23) */
 .lav-boxes.ord-lav.due-righe { flex-wrap: wrap; }
 .ord-lav.due-righe > .lav-gruppo-interne { flex: 1 1 calc(100% - 220px); }
-.ord-lav.due-righe > .lav-gruppo-esterne { flex: 1 1 calc(100% - 370px); }
+.ord-lav.due-righe > .lav-gruppo-esterne { flex: 1 1 calc(100% - 410px); }
 .ord-lav.due-righe .lav-gruppo-boxes { flex-wrap: wrap; }
 .ord-lav.due-righe .lav-gruppo-boxes > .lav-box { flex: 1 1 110px; }
 
