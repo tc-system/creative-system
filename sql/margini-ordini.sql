@@ -428,6 +428,34 @@ revoke execute on function _tc_stampa_sito(text, text, text) from public, anon, 
 -- 5. Ordine Shopify
 -- ─────────────────────────────────────────────
 
+-- Ciucciamilcalzino vende CALZINI: ogni titolo è un calzino (anche le frasi senza la parola «calzini»),
+-- tranne quelli che dicono di essere un prodotto diverso o a cui è stata scelta a mano un'altra tipologia.
+create or replace function _tc_categoria_sito(p_store text, r jsonb)
+returns tc_tipologia stable security definer set search_path = public language plpgsql as $$
+declare t tc_tipologia; v_titolo text := coalesce(r->>'titolo', '');
+begin
+  t := _tc_categoria_riga(r);
+  if t.id is null and p_store = 'ciucciamilcalzino' and trim(v_titolo) <> ''
+     and v_titolo !~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|spedizione|shipped by|mancia|polsin|zaino|mascherin|ronin|targa|adesiv|sticker|poster)'
+     and v_titolo !~* '(\mt[- ]?shirts?\M|\mgift card\M|\mportachiavi\M|\mfelp[ae]\M|\mhood(ie|y)\M|\mcanott[ae]\M)'
+     and not exists (select 1 from tipologie_titoli x where x.titolo = v_titolo) then
+    select id, nome, secondi_pezzo, 1 into t from product_categories where upper(nome) = 'CALZINI' limit 1;
+  end if;
+  return t;
+end;
+$$;
+revoke execute on function _tc_categoria_sito(text, jsonb) from public, anon, authenticated;
+
+-- Gruppo di un prodotto dei siti (costo a pezzo): su Ciucciamilcalzino tutti i calzini sono un gruppo solo, «Calzini»
+create or replace function _tc_gruppo_sito(p_store text, p_titolo text, p_tip text)
+returns text stable security definer set search_path = public language plpgsql as $$
+begin
+  if p_store = 'ciucciamilcalzino' and upper(coalesce(p_tip, '')) = 'CALZINI' and p_titolo !~* '^\s*polsin' then return 'Calzini'; end if;
+  return _tc_gruppo_titolo(p_titolo);
+end;
+$$;
+revoke execute on function _tc_gruppo_sito(text, text, text) from public, anon, authenticated;
+
 create or replace function _tc_margine_shopify(p_id uuid)
 returns jsonb stable security definer set search_path = public language plpgsql as $$
 declare
@@ -446,9 +474,9 @@ begin
   if not found then return null; end if;
 
   for r in
-    select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, x->>'titolo' titolo, _tc_gruppo_titolo(x->>'titolo') gruppo, m.*
+    select greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q, x->>'titolo' titolo, _tc_gruppo_sito(s.store_id, x->>'titolo', m.nome) gruppo, m.*
       from jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) x
-      left join lateral _tc_categoria_riga(x) m on true
+      left join lateral _tc_categoria_sito(s.store_id, x) m on true
   loop
     -- Supplementi di stampa (nome, bandiera, logo…): fanno ricavo ma non sono capi
     if r.titolo ~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|gift card)' then
@@ -606,7 +634,7 @@ begin
         select r->>'titolo' titolo, sum(greatest(1, coalesce(_tc_num(r->>'qnt'), 1))) pezzi
           from shopify_orders s, jsonb_array_elements(s.righe) r
          where s.creato_at > now() - interval '90 days' and s.annullato_at is null and coalesce(r->>'titolo', '') <> ''
-           and _tc_categoria_riga(r) is null and not exists (select 1 from tipologie_titoli t where t.titolo = r->>'titolo')
+           and (_tc_categoria_sito(s.store_id, r)).id is null and not exists (select 1 from tipologie_titoli t where t.titolo = r->>'titolo')
          group by 1 order by 2 desc limit 200) x), '[]'::jsonb),
     'fasce', coalesce((select jsonb_agg(to_jsonb(f) order by f.fino_a_pezzi) from costi_spedizione f), '[]'::jsonb),
     -- Prodotti venduti dai siti (gruppo = titolo prima di « - »), senza i supplementi di stampa
@@ -617,11 +645,13 @@ begin
           from shopify_orders s, jsonb_array_elements(coalesce(nullif(s.righe, 'null'::jsonb), '[]'::jsonb)) r
          where s.creato_at > now() - interval '90 days' and s.annullato_at is null and _tc_gruppo_titolo(r->>'titolo') is not null
            and r->>'titolo' !~* '^\s*(stampa|personalizzazione|cosa vuoi stampare|gift card)' group by 1, 2),
+      con_tip as (
+        select t.*, (_tc_categoria_sito(store_id, jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome tip from titoli t),
       gruppi as (
-        select store_id, _tc_gruppo_titolo(titolo) gruppo, sum(pezzi) pezzi, count(*) titoli, min(titolo) esempio,
-               _tc_stampa_sito(store_id, min(titolo), min((_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome)) stampa,
-               bool_and(titolo !~* '^\s*polsin' and upper(coalesce((_tc_categoria_riga(jsonb_build_object('titolo', titolo, 'tipo', tipo))).nome, '')) = 'CALZINI') calzini
-          from titoli group by 1, 2)
+        select store_id, _tc_gruppo_sito(store_id, titolo, tip) gruppo, sum(pezzi) pezzi, count(*) titoli, min(titolo) esempio,
+               _tc_stampa_sito(store_id, min(titolo), min(tip)) stampa,
+               bool_and(titolo !~* '^\s*polsin' and upper(coalesce(tip, '')) = 'CALZINI') calzini
+          from con_tip group by 1, 2)
       select jsonb_agg(jsonb_build_object('store', g.store_id, 'negozio', st.nome, 'gruppo', g.gruppo, 'pezzi', g.pezzi, 'titoli', g.titoli,
                'esempio', g.esempio, 'stampa', g.stampa, 'costo', nullif(c.costo, 0), 'fonte', c.fonte, 'prodotto_id', p.id, 'codice', p.codice,
                'prodotto', coalesce(nullif(p.descrizione, ''), p.codice)) order by g.pezzi desc, g.gruppo)

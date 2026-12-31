@@ -93,9 +93,10 @@ begin
         from u group by 1
     ),
     righe as (
-      select _tc_gruppo_titolo(x->>'titolo') gruppo, greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q,
-             case when x ? 'importo' then _tc_num(x->>'importo') end importo, (_tc_categoria_riga(x)).secondi secondi, o.id
-        from o, jsonb_array_elements(coalesce(nullif(o.righe, 'null'::jsonb), '[]'::jsonb)) x
+      select _tc_gruppo_sito(p_store, x->>'titolo', k.nome) gruppo, greatest(1, coalesce(_tc_num(x->>'qnt'), 1)) q,
+             case when x ? 'importo' then _tc_num(x->>'importo') end importo, k.secondi, o.id
+        from o cross join lateral jsonb_array_elements(coalesce(nullif(o.righe, 'null'::jsonb), '[]'::jsonb)) x
+             left join lateral _tc_categoria_sito(p_store, x) k on true
     ),
     gruppi as (
       select r.gruppo, sum(r.q) pezzi, count(distinct r.id) ordini,
