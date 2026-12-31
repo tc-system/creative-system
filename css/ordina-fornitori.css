@@ -38,6 +38,7 @@
 .ofo-tg { display: flex; flex-wrap: wrap; gap: 5px; }
 .ofo-tg .manca { color: #B91C1C; background: #FEE2E2; }
 .ofo-tot { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ofo-riga { user-select: none; -webkit-user-select: none; }   /* Maiusc + clic sceglie un tratto, non evidenzia il testo */
 .lav-box-ordina { background: var(--bg-card); }
 /* Dopo DTF, rosso chiaro; larga quanto la scritta, che sta su una riga dentro i margini (2026-12-31) */
 .lav-boxes.ord-lav > .lav-box-archivio.lav-box-ordina { flex: 0 0 auto; padding: 0 14px; }

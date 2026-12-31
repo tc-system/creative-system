@@ -62,6 +62,8 @@ const OrdinaFornitori = {
   passo: 'ordini',       // 'ordini' = scelta, 'gruppi' = prodotti per fornitore
   scelti: new Set(),
   cerca: '',
+  ultimo: '',            // ultima casella cliccata: con Maiusc si prende tutto da lì fino alla nuova
+  maiusc: false,
   fatti: new Map(),      // fornitore → gruppo segnato ordinato adesso (resta a schermo, si può annullare)
   occupato: '',
 
@@ -69,7 +71,7 @@ const OrdinaFornitori = {
   daOrdinare() { return ordiniAttivi().filter(o => ordineFornitori(o).mancano.length); },
 
   apri() {
-    this.passo = 'ordini'; this.scelti = new Set(); this.cerca = ''; this.fatti = new Map(); this.occupato = '';
+    this.passo = 'ordini'; this.scelti = new Set(); this.ultimo = ''; this.cerca = ''; this.fatti = new Map(); this.occupato = '';
     let m = document.getElementById('ordina-forn-modal');
     if (!m) { m = document.createElement('div'); m.id = 'ordina-forn-modal'; m.className = 'modal-overlay'; document.body.appendChild(m); }
     m.innerHTML = `<div class="modal ofo-modal" role="dialog" aria-modal="true" aria-labelledby="ofo-titolo">
@@ -127,7 +129,7 @@ const OrdinaFornitori = {
       const stato = s.stato === 'ordinato' ? '<span class="ofo-stato fatto">✓ Ordinato</span>'
         : s.stato === 'parte' ? `<span class="ofo-stato parte">Ordinato in parte · ${s.ordinate} di ${s.tot}</span>`
         : s.stato === 'vuoto' ? '<span class="ofo-stato">Senza prodotti nel modulo</span>' : '';
-      return `<label class="ofo-riga ${si ? 'scelta' : ''} ${s.stato}">
+      return `<label class="ofo-riga ${si ? 'scelta' : ''} ${s.stato}" data-id="${o.id}" onpointerdown="OrdinaFornitori.maiusc=event.shiftKey" onkeydown="OrdinaFornitori.maiusc=event.shiftKey">
           <input type="checkbox" ${si ? 'checked' : ''} ${puo ? '' : 'disabled'} onchange="OrdinaFornitori.scegli('${o.id}',this.checked)">
           ${tag ? `<span class="ofo-tag" style="--tag:${TCFactory.getTagColor(tag)}" title="${escapeHtml(tag)}">${escapeHtml(siglaTipologia(tag))}</span>` : '<span></span>'}
           <span class="ofo-nome"><strong>${escapeHtml(o.nome)}</strong>${orderDesc(o) ? ` <small>${escapeHtml(orderDesc(o))}</small>` : ''}</span>
@@ -144,15 +146,24 @@ const OrdinaFornitori = {
       <button type="button" class="btn btn-ghost" ${puo.length ? '' : 'disabled'} onclick="OrdinaFornitori.tutti(${!tutti})">${tutti ? 'Deseleziona tutti' : 'Seleziona tutti'}</button>
       <button type="button" class="btn btn-primary" ${n ? '' : 'disabled'} onclick="OrdinaFornitori.raggruppa()">Raggruppa i prodotti${n ? ` · ${n} ${n === 1 ? 'ordine' : 'ordini'}` : ''}</button>`;
   },
+  // Con Maiusc premuto: tutti gli ordini a schermo tra l'ultimo cliccato e questo (2026-12-31)
   scegli(id, si) {
-    this.scelti[si ? 'add' : 'delete'](id);
-    // Solo la riga cliccata: la lista non si ridisegna e la casella tiene il focus
-    document.activeElement?.closest?.('.ofo-riga')?.classList.toggle('scelta', si);
+    const visti = this._visti(), da = visti.findIndex(x => x.o.id === this.ultimo), a = visti.findIndex(x => x.o.id === id);
+    const tratto = this.maiusc && da >= 0 && a >= 0 ? visti.slice(Math.min(da, a), Math.max(da, a) + 1).filter(x => x.s.mancano.length).map(x => x.o.id) : [id];
+    this.ultimo = id; this.maiusc = false;
+    tratto.forEach(x => this.scelti[si ? 'add' : 'delete'](x));
+    // Solo le righe toccate: la lista non si ridisegna e la casella tiene il focus
+    const tocca = new Set(tratto);
+    document.querySelectorAll('#ofo-lista .ofo-riga').forEach(r => {
+      if (!tocca.has(r.dataset.id)) return;
+      r.classList.toggle('scelta', si);
+      r.querySelector('input').checked = si;
+    });
     this._fondoOrdini();
   },
-  tutti(si) { this._visti().filter(x => x.s.mancano.length).forEach(x => this.scelti[si ? 'add' : 'delete'](x.o.id)); this._righe(); },
+  tutti(si) { this.ultimo = ''; this._visti().filter(x => x.s.mancano.length).forEach(x => this.scelti[si ? 'add' : 'delete'](x.o.id)); this._righe(); },
   raggruppa() { this.passo = 'gruppi'; this.fatti = new Map(); this.render(); document.getElementById('ofo-corpo').scrollTop = 0; },
-  indietro() { this.passo = 'ordini'; this.scelti = new Set(); document.getElementById('ofo-corpo').innerHTML = ''; this.render(); },
+  indietro() { this.passo = 'ordini'; this.scelti = new Set(); this.ultimo = ''; document.getElementById('ofo-corpo').innerHTML = ''; this.render(); },
 
   // ── 2. Prodotti per fornitore ──
   // «TOP TEX», «TOP-TEX» e «TOPTEX» sono lo stesso fornitore
