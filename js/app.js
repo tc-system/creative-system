@@ -192,7 +192,6 @@ function renderApp() {
   if (Nav.current === 'clienti') renderClientsPage();
   if (Nav.current === 'prodotti') renderProductsPage();
   if (Nav.current === 'cassa')   renderCassaPage();
-  if (typeof OrdinaFornitori !== 'undefined') OrdinaFornitori.aggiorna();
 }
 
 // ─────────────────────────────────────────────
@@ -234,7 +233,7 @@ function renderOrderList() {
   // Niente più schede Attivi / Evasione / Da riscuotere. Tutti = ordini attivi (non evasi, non
   // archiviati); Archivio (box quadrata in fondo alle lavorazioni) = archiviati + evasi, pagati o no.
   // DTF-FILE (box accanto ad Archivio, js/dtf-file.js): al posto della lista, cosa manca ai file DTF
-  if (!['archived', 'dtffile', 'bozze'].includes(AppState.view)) AppState.view = 'active';
+  if (!['archived', 'dtffile', 'bozze', 'ordina'].includes(AppState.view)) AppState.view = 'active';
   const nArchived = ordiniArchivio().length;
   if (typeof TrackingOrdini !== 'undefined') { TrackingOrdini.controlla(); TrackingOrdini.caricaStati(); }
   if (typeof BozzeOrdini !== 'undefined') BozzeOrdini.carica();
@@ -283,7 +282,7 @@ function renderOrderList() {
   const lavSel = !q && lavBoxes.find(l => l.key === AppState.filterLav);
   if (lavSel) filtered = filtered.filter(o => hasLav(o, lavSel));
   const lavBox = (key, nome, sotto, n) => {
-    const on = (AppState.filterLav || '') === key && (key ? AppState.view !== 'dtffile' : AppState.view === 'active');
+    const on = (AppState.filterLav || '') === key && (key ? !['dtffile', 'ordina'].includes(AppState.view) : AppState.view === 'active');
     // Senza ordini è grigia e non si clicca (se era già scelta resta cliccabile per toglierla)
     const off = !n && !on;
     // Nome e numero sulla stessa riga; Interna/Esterna la dice il gruppo (sotto)
@@ -293,12 +292,12 @@ function renderOrderList() {
       <span class="lav-box-n">${n}</span>
     </button>`;
   };
-  const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile', bozzeOn = AppState.view === 'bozze';
+  const archOn = AppState.view === 'archived', dffOn = AppState.view === 'dtffile', bozzeOn = AppState.view === 'bozze', ordinaOn = AppState.view === 'ordina';
   const nDff = typeof DtfFile !== 'undefined' ? DtfFile.totale() : 0;
   const nOrdina = typeof OrdinaFornitori !== 'undefined' ? OrdinaFornitori.daOrdinare().length : 0;
   const lavBoxRow = `<div class="lav-boxes-wrap">
     <div class="lav-boxes ord-lav" role="group" aria-label="Filtra per lavorazione">
-      ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn ? ordiniAttivi().length : lavTotale)}
+      ${lavBox('', 'Tutti', 'Ordini', archOn || dffOn || bozzeOn || ordinaOn ? ordiniAttivi().length : lavTotale)}
       ${[['interne', 'Interne', 'Interna'], ['esterne', 'Esterne', 'Esterna']].map(([k, titolo, sotto]) => {
         const del = lavBoxes.filter(l => l.kind === k);
         return del.length ? `<div class="lav-gruppo lav-gruppo-${k}" role="group" aria-label="Lavorazioni ${titolo.toLowerCase()}">
@@ -310,8 +309,8 @@ function renderOrderList() {
       title="${dffOn ? 'Torna agli ordini' : 'Stampa DTF: coda, file, conto terzi, report e scorte'}">
       ${Icons.printer(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">DTF</span><span class="lav-box-archivio-n">${nDff}</span></span>
     </button>` : ''}
-    ${typeof OrdinaFornitori !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-ordina ${nOrdina ? 'has-n' : ''}" onclick="OrdinaFornitori.apri()"
-      title="Raggruppa i prodotti degli ordini da ordinare ai fornitori">
+    ${typeof OrdinaFornitori !== 'undefined' ? `<button type="button" class="lav-box-archivio lav-box-ordina ${ordinaOn ? 'active' : ''} ${nOrdina ? 'has-n' : ''}" aria-pressed="${ordinaOn}" onclick="setOrdiniDaOrdinare()"
+      title="${ordinaOn ? 'Torna agli ordini' : 'Scegli gli ordini e prepara i file per i fornitori'}">
       ${Icons.package(22)}<span class="lav-box-archivio-riga"><span class="lav-box-archivio-nome">Da ordinare</span><span class="lav-box-archivio-n">${nOrdina}</span></span>
     </button>` : ''}
     <button type="button" class="lav-box-archivio ${archOn ? 'active' : ''}" aria-pressed="${archOn}" onclick="setOrdiniArchivio()"
@@ -431,10 +430,18 @@ function renderOrderList() {
     DtfFile.aggiornaAperto();
     return;
   }
+  // Da ordinare già aperta: si aggiornano i riquadri e l'elenco, non il campo di ricerca
+  if (ordinaOn && !q && OrdinaFornitori.aperta()) {
+    const wrap = document.querySelector('#orderlist-root .lav-boxes-wrap');
+    if (wrap) wrap.outerHTML = lavBoxRow;
+    if (typeof Disp !== 'undefined') Disp.filtriOrdini();
+    OrdinaFornitori.aggiorna();
+    return;
+  }
   document.getElementById('orderlist-root').innerHTML = `
     <div class="glass-card list-shell">
       ${q ? '' : lavBoxRow}
-      ${dffOn && !q ? DtfFile.html() : `
+      ${dffOn && !q ? DtfFile.html() : ordinaOn && !q ? OrdinaFornitori.html() : `
       ${q ? '' : tagFilterRow}
       ${q ? '' : archiveFilterRow}
       <div class="order-rows">
@@ -449,6 +456,7 @@ function renderOrderList() {
   `;
   Pulsanti.adattaColonne(document.getElementById('orderlist-root'));
   if (dffOn && !q) DtfFile.monta();
+  if (ordinaOn && !q) OrdinaFornitori.aggiorna();
 }
 
 
@@ -580,7 +588,7 @@ function aggiornaOrdiniToolbar() {
 }
 
 function setLavFilter(key) {
-  if (AppState.view === 'dtffile') { AppState.view = 'active'; AppState.filterLav = key; }
+  if (['dtffile', 'ordina'].includes(AppState.view)) { AppState.view = 'active'; AppState.filterLav = key; }
   else AppState.filterLav = AppState.filterLav === key ? '' : key;
   renderOrderList();
 }

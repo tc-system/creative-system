@@ -1,6 +1,7 @@
-/* Ordina ai fornitori (richiesta Riccardo 2026-12-30): dal tasto «Da ordinare» in cima agli Ordini si scelgono
- * gli ordini e i loro prodotti si raccolgono per fornitore, con le quantità sommate per codice, colore e taglia,
- * pronti da inserire sul sito del fornitore. «Segna ordinato» mette la spunta ORD. sulle righe del modulo.
+/* Ordina ai fornitori (richiesta Riccardo 2026-12-30, pagina e file dal 2026-12-31): il tasto «Da ordinare» in cima
+ * agli Ordini apre la pagina al posto della lista. Si spuntano gli ordini, «Raggruppa prodotti» somma le quantità per
+ * codice, colore e taglia e prepara un PDF e un CSV per ogni fornitore, in alto: apri, salva, stampa.
+ * «Segna ordinato» mette la spunta ORD. sulle righe del modulo che stanno in quel file.
  * Nella lista ordini il pulsante ORD, prima della C: grigio da ordinare, giallo in parte, verde ordinato. */
 
 // Una riga è ordinata se ha la spunta, o se la merce è già arrivata
@@ -59,49 +60,34 @@ const segnaOrdinate = (id, righe, si) => inCodaModulo(id, async () => {
 });
 
 const OrdinaFornitori = {
-  passo: 'ordini',       // 'ordini' = scelta, 'gruppi' = prodotti per fornitore
   scelti: new Set(),
-  cerca: '',
   ultimo: '',            // ultima casella cliccata: con Maiusc si prende tutto da lì fino alla nuova
   maiusc: false,
-  fatti: new Map(),      // fornitore → gruppo segnato ordinato adesso (resta a schermo, si può annullare)
+  cerca: '',
+  file: [],              // un gruppo per fornitore, coi suoi PDF e CSV: restano com'erano quando sono stati generati
+  fatto: null,           // { ora, ordini } dell'ultimo raggruppamento
   occupato: '',
 
   // Ordini in lista (non archiviati, evasi o in bozza) con qualcosa ancora da ordinare
   daOrdinare() { return ordiniAttivi().filter(o => ordineFornitori(o).mancano.length); },
 
-  apri() {
-    this.passo = 'ordini'; this.scelti = new Set(); this.ultimo = ''; this.cerca = ''; this.fatti = new Map(); this.occupato = '';
-    let m = document.getElementById('ordina-forn-modal');
-    if (!m) { m = document.createElement('div'); m.id = 'ordina-forn-modal'; m.className = 'modal-overlay'; document.body.appendChild(m); }
-    m.innerHTML = `<div class="modal ofo-modal" role="dialog" aria-modal="true" aria-labelledby="ofo-titolo">
-        <div class="modal-header"><h2 id="ofo-titolo"></h2><button type="button" class="btn-icon" onclick="OrdinaFornitori.chiudi()" aria-label="Chiudi">${Icons.x()}</button></div>
-        <div class="modal-body" id="ofo-corpo"></div>
-        <div class="modal-footer ofo-fondo" id="ofo-fondo"></div>
-      </div>`;
-    m.classList.add('active');
-    m.onclick = (e) => { if (e.target === m) this.chiudi(); };
-    document.removeEventListener('keydown', this._esc);
-    document.addEventListener('keydown', this._esc);
-    this.render();
+  // ── Pagina (Ordini, al posto della lista): file in alto, poi la scelta degli ordini ──
+  html() {
+    return `<div class="ofo-pagina" id="ofo-pagina">
+      <div id="ofo-file"></div>
+      <div class="ofo-barra">
+        <label class="ofo-cerca">${Icons.search()}<input type="search" placeholder="Cerca ordine o fornitore…" aria-label="Cerca ordine o fornitore" value="${escapeHtml(this.cerca)}" oninput="OrdinaFornitori.cerca=this.value;OrdinaFornitori._righe()"></label>
+        <div class="ofo-azioni" id="ofo-azioni"></div>
+      </div>
+      <div class="ofo-lista" id="ofo-lista"></div>
+    </div>`;
   },
-  chiudi() { document.removeEventListener('keydown', this._esc); closeModal('ordina-forn-modal'); },
-  _esc(e) { if (e.key === 'Escape' && !document.querySelector('.ui-dialog-overlay.active')) OrdinaFornitori.chiudi(); },
-  aperto() { return !!document.getElementById('ordina-forn-modal')?.classList.contains('active'); },
-  // Un ordine è cambiato (anche da un'altra persona): si ridisegna restando dove si era
-  aggiorna() { if (this.aperto() && !this.occupato) this.render(); },
+  aperta() { return !!document.querySelector('#orderlist-root #ofo-pagina'); },
+  // Anche quando un ordine cambia da un'altra persona: la ricerca non perde il cursore
+  aggiorna() { if (!this.aperta()) return; this._prepara(); this._file(); this._righe(); },
 
-  render() {
-    const corpo = document.getElementById('ofo-corpo');
-    if (!corpo) return;
-    const su = corpo.scrollTop;
-    document.getElementById('ofo-titolo').textContent = this.passo === 'ordini' ? 'Ordini da ordinare' : 'Prodotti per fornitore';
-    if (this.passo === 'ordini') this._ordini(corpo); else this._gruppi(corpo);
-    corpo.scrollTop = su;
-  },
-
-  // ── 1. Scelta degli ordini ──
-  _ordini(corpo) {
+  // ── Scelta degli ordini ──
+  _prepara() {
     // Da ordinare in cima, per scadenza; poi quelli già ordinati; in fondo quelli senza modulo
     const peso = { da: 0, parte: 0, ordinato: 1, vuoto: 2 };
     const scad = (o) => TCFactory.getEffectiveDeadline(o)?.date || '9999';
@@ -109,10 +95,6 @@ const OrdinaFornitori = {
       .sort((a, b) => peso[a.s.stato] - peso[b.s.stato] || scad(a.o).localeCompare(scad(b.o)));
     const validi = new Set(this._lista.filter(x => x.s.mancano.length).map(x => x.o.id));
     this.scelti.forEach(id => { if (!validi.has(id)) this.scelti.delete(id); });
-    if (!document.getElementById('ofo-lista')) corpo.innerHTML = `
-      <label class="ofo-cerca">${Icons.search()}<input type="search" placeholder="Cerca ordine o fornitore…" aria-label="Cerca ordine o fornitore" value="${escapeHtml(this.cerca)}" oninput="OrdinaFornitori.cerca=this.value;OrdinaFornitori._righe()"></label>
-      <div class="ofo-lista" id="ofo-lista"></div>`;
-    this._righe();
   },
   _visti() {
     const q = this.cerca.trim().toLowerCase();
@@ -120,8 +102,9 @@ const OrdinaFornitori = {
       || s.mancano.some(i => String(o.orderModule.rows[i].catalogo || '').toLowerCase().includes(q)));
   },
   _righe() {
-    const visti = this._visti();
-    document.getElementById('ofo-lista').innerHTML = visti.map(({ o, s }) => {
+    const visti = this._visti(), lista = document.getElementById('ofo-lista');
+    if (!lista) return;
+    lista.innerHTML = visti.map(({ o, s }) => {
       const si = this.scelti.has(o.id), puo = s.mancano.length > 0, tag = o.tags[0];
       const dl = TCFactory.getEffectiveDeadline(o);
       const forn = new Map();
@@ -137,14 +120,16 @@ const OrdinaFornitori = {
           <span class="ofo-data">${dl ? TCFactory.formatDate(dl.date, { day: '2-digit', month: '2-digit' }) : ''}</span>
         </div>`;
     }).join('') || '<div class="empty-list">Nessun ordine.</div>';
-    this._fondoOrdini();
+    this._barra();
   },
-  _fondoOrdini() {
+  _barra() {
+    const box = document.getElementById('ofo-azioni');
+    if (!box) return;
     const n = this.scelti.size, puo = this._visti().filter(x => x.s.mancano.length).map(x => x.o.id);
     const tutti = puo.length > 0 && puo.every(id => this.scelti.has(id));
-    document.getElementById('ofo-fondo').innerHTML = `
-      <button type="button" class="btn btn-ghost" ${puo.length ? '' : 'disabled'} onclick="OrdinaFornitori.tutti(${!tutti})">${tutti ? 'Deseleziona tutti' : 'Seleziona tutti'}</button>
-      <button type="button" class="btn btn-primary" ${n ? '' : 'disabled'} onclick="OrdinaFornitori.raggruppa()">Raggruppa i prodotti${n ? ` · ${n} ${n === 1 ? 'ordine' : 'ordini'}` : ''}</button>`;
+    box.innerHTML = `
+      <button type="button" class="btn btn-secondary" ${puo.length ? '' : 'disabled'} onclick="OrdinaFornitori.tutti(${!tutti})">${tutti ? 'Deseleziona tutti' : 'Seleziona tutti'}</button>
+      <button type="button" class="btn btn-primary" ${n && !this.occupato ? '' : 'disabled'} onclick="OrdinaFornitori.raggruppa()">Raggruppa prodotti${n ? ` · ${n} ${n === 1 ? 'ordine' : 'ordini'}` : ''}</button>`;
   },
   // Si sceglie solo dalla casella, non dalla riga. Con Maiusc premuto: tutti gli ordini a schermo tra l'ultimo cliccato e questo (2026-12-31)
   scegli(id, si) {
@@ -159,13 +144,11 @@ const OrdinaFornitori = {
       r.classList.toggle('scelta', si);
       r.querySelector('input').checked = si;
     });
-    this._fondoOrdini();
+    this._barra();
   },
   tutti(si) { this.ultimo = ''; this._visti().filter(x => x.s.mancano.length).forEach(x => this.scelti[si ? 'add' : 'delete'](x.o.id)); this._righe(); },
-  raggruppa() { this.passo = 'gruppi'; this.fatti = new Map(); this.render(); document.getElementById('ofo-corpo').scrollTop = 0; },
-  indietro() { this.passo = 'ordini'; this.scelti = new Set(); this.ultimo = ''; document.getElementById('ofo-corpo').innerHTML = ''; this.render(); },
 
-  // ── 2. Prodotti per fornitore ──
+  // ── Prodotti sommati per fornitore ──
   // «TOP TEX», «TOP-TEX» e «TOPTEX» sono lo stesso fornitore
   _fornitore(r) {
     const nome = String(r.catalogo || '').trim().toUpperCase(), key = nome.replace(/[^A-Z0-9]/g, '');
@@ -199,62 +182,137 @@ const OrdinaFornitori = {
       prodotti: [...g.prodotti.values()].sort((a, b) => cmp(a.codice || a.descrizione, b.codice || b.descrizione) || cmp(a.colore, b.colore))
         .map(p => ({ ...p, taglie: [...p.taglie.values()].sort((a, b) => a.rk[0] - b.rk[0] || a.rk[1] - b.rk[1] || cmp(a.rk[2], b.rk[2])) })) }));
   },
-  _gruppoHtml(g, fatto) {
-    const url = g.sito ? (/^https?:\/\//i.test(g.sito) ? g.sito : 'https://' + g.sito) : '';
-    const fermo = this.occupato ? 'disabled' : '';
-    return `<section class="ofo-gruppo ${fatto ? 'fatto' : ''}">
-        <header><h3>${escapeHtml(g.nome)}</h3><span class="ofo-pezzi">${g.pezzi} pz</span>
-          ${url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(url)}" target="_blank" rel="noopener">Apri il sito ↗</a>` : ''}
-          ${fatto ? `<span class="ofo-stato fatto">✓ Ordinato</span><button type="button" class="btn btn-ghost btn-sm" ${fermo} onclick="OrdinaFornitori.segna('${g.key}',false)">Annulla</button>`
-            : `<button type="button" class="btn btn-primary btn-sm" ${fermo} onclick="OrdinaFornitori.segna('${g.key}',true)">${this.occupato === 'k' + g.key ? 'Salvo…' : 'Segna ordinato'}</button>`}
-        </header>
-        ${g.prodotti.map(p => `<div class="ofo-prod" title="${escapeHtml([...p.ordini].join(' · '))}">
-          <span class="ofo-cod">${p.codice ? `<button type="button" title="Copia il codice" data-cod="${escapeHtml(p.codice)}" onclick="OrdinaFornitori.copia(this.dataset.cod)">${escapeHtml(p.codice)} ${Icons.copy(12)}</button>` : ''}</span>
-          <span class="ofo-desc">${escapeHtml(p.descrizione)}</span>
-          <strong class="ofo-col">${escapeHtml(p.colore)}</strong>
-          <span class="ofo-tg">${p.taglie.map(t => `<span class="${t.manca ? 'manca' : ''}" ${t.manca ? 'title="Una riga è senza quantità"' : ''}>${t.nome ? escapeHtml(t.nome) : 'Senza taglia'} <b>${t.manca ? (t.q ? `${t.q} + ?` : '?') : t.q}</b></span>`).join('')}</span>
-          <span class="ofo-tot">${p.pezzi}</span>
-        </div>`).join('')}
-      </section>`;
+
+  // ── File: un PDF e un CSV per fornitore ──
+  raggruppa() {
+    if (!window.jspdf?.jsPDF) { showToast('PDF non disponibile: ricarica la pagina e riprova', 'error'); return; }
+    const oggi = localISODate(new Date());
+    let nuovi;
+    try {
+      nuovi = this._calcola().map(g => {
+        const nome = `ordine-${g.nome.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${oggi}`;
+        const righe = g.prodotti.flatMap(p => p.taglie.map(t => ({ codice: p.codice, descrizione: p.descrizione, colore: p.colore, taglia: t.nome, q: t.q, manca: t.manca })));
+        const csv = this._csv(righe), url = (parti, type) => URL.createObjectURL(new Blob(parti, { type }));
+        return { ...g, nome, fornitore: g.nome, ordini: new Set(g.righe.map(r => r.id)).size, manca: righe.some(r => r.manca), ordinato: false,
+          pdf: url([this._pdf(g, righe).output('arraybuffer')], 'application/pdf'),
+          csv: url(['\ufeff' + csv.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n')], 'text/csv;charset=utf-8'),
+          // Il browser non mostra né stampa un CSV: per Apri e Stampa lo stesso contenuto in tabella
+          tabella: url([this._tabella(`${nome}.csv`, csv)], 'text/html;charset=utf-8') };
+      });
+    } catch (e) { console.error('[ordina fornitori]', e); showToast('File non generati: riprova', 'error'); return; }
+    this.file.forEach(f => [f.pdf, f.csv, f.tabella].forEach(u => URL.revokeObjectURL(u)));
+    this.file = nuovi;
+    this.fatto = { ora: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), ordini: this.scelti.size };
+    this._file();
+    document.querySelector('.ofo-file-testa')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   },
-  _gruppi(corpo) {
-    this._dati = this._calcola();
-    corpo.innerHTML = this._dati.map(g => this._gruppoHtml(g, false)).join('') + [...this.fatti.values()].map(g => this._gruppoHtml(g, true)).join('')
-      || '<div class="empty-list">Niente da ordinare.</div>';
-    document.getElementById('ofo-fondo').innerHTML = `
-      <button type="button" class="btn btn-ghost" ${this.occupato ? 'disabled' : ''} onclick="OrdinaFornitori.indietro()">← Ordini</button>
-      <button type="button" class="btn btn-secondary" onclick="OrdinaFornitori.chiudi()">Chiudi</button>`;
+  // Quantità di una riga: se nel modulo manca, si vede
+  _q: (r) => r.manca ? (r.q ? `${r.q} + ?` : '?') : String(r.q),
+  _csv(righe) {
+    return [['Codice', 'Descrizione', 'Colore', 'Taglia', 'Quantità'], ...righe.map(r => [r.codice, r.descrizione, r.colore, r.taglia, this._q(r)])];
   },
-  async copia(testo) {
-    try { await navigator.clipboard.writeText(testo); showToast(`${testo} copiato`); }
-    catch { showToast('Copia non riuscita', 'error'); }
+  _tabella(titolo, csv) {
+    const riga = (r, t) => `<tr>${r.map(v => `<${t}>${escapeHtml(String(v))}</${t}>`).join('')}</tr>`;
+    return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>${escapeHtml(titolo)}</title><style>
+      body{font:13px/1.4 system-ui,sans-serif;color:#22262c;margin:24px} table{border-collapse:collapse;width:100%} thead{display:table-header-group}
+      th,td{border:1px solid #d5d9e2;padding:6px 10px;text-align:left} th{background:#f4f6fc} th:last-child,td:last-child{text-align:right} tr{break-inside:avoid}
+      </style></head><body><table><thead>${riga(csv[0], 'th')}</thead><tbody>${csv.slice(1).map(r => riga(r, 'td')).join('')}</tbody></table></body></html>`;
   },
-  // Segna (o toglie) «ordinato» sulle righe mostrate di un fornitore, ordine per ordine
-  async segna(key, si) {
-    const g = si ? this._dati.find(x => x.key === key) : this.fatti.get(key);
-    if (!g || this.occupato) return;
-    this.occupato = 'k' + key;
-    this.render();
+  // Niente nomi di clienti o di ordini: il file può andare al fornitore
+  _pdf(g, righe) {
+    const doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const M = 14, INK = [34, 38, 44], MUTED = [111, 118, 134], RED = [185, 28, 28];
+    doc.setProperties({ title: `Ordine ${g.nome}` });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...MUTED);
+    doc.text('ORDINE FORNITORE', M, 16);
+    doc.setFontSize(20); doc.setTextColor(...INK);
+    doc.text(g.nome, M, 25, { maxWidth: 180 });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MUTED);
+    doc.text(new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }), M, 32);
+    doc.autoTable({
+      startY: 38, margin: { left: M, right: M, bottom: 16 },
+      head: [['Codice', 'Descrizione', 'Colore', 'Taglia', 'Q.tà']],
+      body: righe.map(r => [r.codice, r.descrizione, r.colore, r.taglia, this._q(r)]),
+      foot: [['Totale pezzi', '', '', '', String(g.pezzi)]], showFoot: 'lastPage',
+      styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 2, bottom: 2, left: 2, right: 2 }, textColor: INK, lineColor: [226, 229, 238], lineWidth: { bottom: 0.2 } },
+      headStyles: { fillColor: INK, textColor: 255, fontStyle: 'bold', fontSize: 8, lineWidth: 0 },
+      footStyles: { fillColor: INK, textColor: 255, fontStyle: 'bold', fontSize: 10, lineWidth: 0 },
+      alternateRowStyles: { fillColor: [244, 246, 252] },
+      columnStyles: { 0: { cellWidth: 32, fontStyle: 'bold' }, 2: { cellWidth: 42 }, 3: { cellWidth: 20, halign: 'center' }, 4: { cellWidth: 20, halign: 'right', fontStyle: 'bold' } },
+      didParseCell: (c) => {
+        if (c.section !== 'body') c.cell.styles.halign = [, , , 'center', 'right'][c.column.index] || 'left';
+        else if (c.column.index === 4 && righe[c.row.index]?.manca) c.cell.styles.textColor = RED;
+      },
+    });
+    const n = doc.internal.getNumberOfPages();
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+    for (let i = 1; n > 1 && i <= n; i++) { doc.setPage(i); doc.text(`${i} di ${n}`, 210 - M, 289, { align: 'right' }); }
+    return doc;
+  },
+  // Una riga del modulo è cambiata dopo aver generato i file: le quantità potrebbero non tornare
+  _vecchio(f) { return !f.ordinato && f.righe.some(({ id, i, firma }) => { const o = TCFactory.getOrderById(id), r = o?.orderModule?.rows?.[i]; return !r || o.deletedAt || rigaFirma(r) !== firma; }); },
+  _file() {
+    const box = document.getElementById('ofo-file');
+    if (!box) return;
+    if (!this.file.length) { box.innerHTML = ''; return; }
+    const fermo = this.occupato ? 'disabled' : '', o = this.fatto.ordini;
+    const riga = (f, k, tipo) => `<div class="ofo-doc" role="group" aria-label="${tipo.toUpperCase()} ${escapeHtml(f.fornitore)}">
+        <b class="ofo-tipo ofo-tipo-${tipo}">${tipo.toUpperCase()}</b>
+        <a class="btn btn-secondary btn-sm" href="${tipo === 'pdf' ? f.pdf : f.tabella}" target="_blank" rel="noopener">${Icons.eye(14)} Apri</a>
+        <a class="btn btn-secondary btn-sm" href="${f[tipo]}" download="${escapeHtml(f.nome)}.${tipo}">${Icons.download(14)} Salva</a>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="OrdinaFornitori.stampa(${k},'${tipo}')">${Icons.printer(14)} Stampa</button>
+      </div>`;
+    box.innerHTML = `<div class="ofo-file-testa"><h2>File per fornitore</h2><span>${o} ${o === 1 ? 'ordine' : 'ordini'} · generati alle ${this.fatto.ora}</span></div>
+      <div class="ofo-file-griglia">${this.file.map((f, k) => {
+        const url = f.sito ? (/^https?:\/\//i.test(f.sito) ? f.sito : 'https://' + f.sito) : '';
+        const avviso = this._vecchio(f) ? 'Un ordine è cambiato: raggruppa di nuovo' : f.manca ? 'Una riga del modulo è senza quantità' : '';
+        return `<section class="ofo-gruppo ${f.ordinato ? 'fatto' : ''}">
+          <header><h3>${escapeHtml(f.fornitore)}</h3><span class="ofo-pezzi">${f.pezzi} pz · ${f.ordini} ${f.ordini === 1 ? 'ordine' : 'ordini'}</span></header>
+          ${avviso ? `<p class="ofo-avviso">${avviso}</p>` : ''}
+          ${riga(f, k, 'pdf')}${riga(f, k, 'csv')}
+          <footer>${url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(url)}" target="_blank" rel="noopener">Apri il sito ↗</a>` : ''}
+            ${f.ordinato ? `<span class="ofo-stato fatto">✓ Ordinato</span><button type="button" class="btn btn-ghost btn-sm" ${fermo} onclick="OrdinaFornitori.segna(${k},false)">Annulla</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" ${fermo} onclick="OrdinaFornitori.segna(${k},true)">${this.occupato === 'k' + k ? 'Salvo…' : 'Segna ordinato'}</button>`}</footer>
+        </section>`;
+      }).join('')}</div>`;
+  },
+  stampa(k, tipo) {
+    const f = this.file[k];
+    if (!f) return;
+    const url = tipo === 'pdf' ? f.pdf : f.tabella;
+    document.getElementById('ofo-stampa-frame')?.remove();
+    const frame = document.createElement('iframe');
+    Object.assign(frame, { id: 'ofo-stampa-frame', className: 'fm-stampa-frame', title: 'File da stampare', src: url });
+    frame.onload = () => {
+      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+      catch { window.open(url, '_blank', 'noopener'); }   // browser che non stampano dal riquadro: si apre in una scheda
+    };
+    document.body.appendChild(frame);
+  },
+
+  // Segna (o toglie) «ordinato» sulle righe di un file, ordine per ordine
+  async segna(k, si) {
+    const f = this.file[k];
+    if (!f || this.occupato) return;
+    this.occupato = 'k' + k;
+    this._file(); this._barra();
     const perOrdine = new Map();
-    g.righe.forEach(r => perOrdine.set(r.id, [...(perOrdine.get(r.id) || []), r]));
-    const fatte = [], errori = [];
+    f.righe.forEach(r => perOrdine.set(r.id, [...(perOrdine.get(r.id) || []), r]));
+    const errori = [];
     let saltate = 0;
     await Promise.all([...perOrdine].map(async ([id, righe]) => {
-      try { const n = await segnaOrdinate(id, righe, si); if (n) fatte.push(...righe); saltate += righe.length - n; }
+      try { saltate += righe.length - await segnaOrdinate(id, righe, si); }
       catch (e) { console.error('[ordina fornitori]', e); errori.push(TCFactory.getOrderById(id)?.nome || id); }
     }));
     this.occupato = '';
     if (!errori.length && !saltate) {
-      if (si) {
-        // Stesso fornitore segnato due volte (righe aggiunte dopo): restano a schermo e si annullano insieme
-        const gia = this.fatti.get(key);
-        this.fatti.set(key, gia ? { ...g, pezzi: gia.pezzi + g.pezzi, prodotti: [...gia.prodotti, ...g.prodotti], righe: [...gia.righe, ...g.righe] } : g);
-      } else this.fatti.delete(key);
-      showToast(si ? `${g.nome}: ordinato` : `${g.nome}: di nuovo da ordinare`);
+      f.ordinato = si;
+      showToast(si ? `${escapeHtml(f.fornitore)}: ordinato` : `${escapeHtml(f.fornitore)}: di nuovo da ordinare`);
     } else {
-      showToast(errori.length ? `Non salvato per ${errori.join(', ')}: riprova` : 'Alcune righe sono cambiate nel frattempo: ricontrolla l\'elenco', 'error');
+      showToast(errori.length ? `Non salvato per ${escapeHtml(errori.join(', '))}: riprova` : 'Alcune righe sono cambiate nel frattempo: raggruppa di nuovo', 'error');
     }
     renderApp();
-    this.render();
+    this.aggiorna();
   },
 };
+function setOrdiniDaOrdinare() { AppState.view = AppState.view === 'ordina' ? 'active' : 'ordina'; renderOrderList(); renderHeader(); }
