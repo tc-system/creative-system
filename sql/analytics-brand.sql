@@ -173,7 +173,10 @@ begin
     'paesi', (select coalesce(jsonb_agg(jsonb_build_object('nome', nome, 'ordini', n) order by n desc), '[]'::jsonb) from (
                 select coalesce(nullif(indirizzo->>'paese', ''), '?') nome, count(*) n from cur group by 1 order by 2 desc limit 8) x),
     'spedizione', (select coalesce(jsonb_agg(jsonb_build_object('nome', nome, 'ordini', n) order by n desc), '[]'::jsonb) from (
-                     select coalesce(nullif(spedizione, ''), 'Altro') nome, count(*) n from cur group by 1 order by 2 desc limit 6) x),
+                     -- Ciucciami: «Spedizione Express» e «Spedizione» sono i vecchi nomi di «Consegna a domicilio GLS» (rinominata il 22/12/2026)
+                     select case when p_store = 'ciucciamilcalzino' and lower(trim(spedizione)) in ('spedizione express', 'spedizione')
+                                 then '🚚 Consegna a domicilio GLS'
+                                 else coalesce(nullif(spedizione, ''), 'Altro') end nome, count(*) n from cur group by 1 order by 2 desc limit 6) x),
     'pagamento', (select coalesce(jsonb_agg(jsonb_build_object('nome', nome, 'ordini', n) order by n desc), '[]'::jsonb) from (
                     select coalesce(nullif(pagamento, ''), 'Altro') nome, count(*) n from cur group by 1 order by 2 desc limit 6) x),
     'clienti', (select jsonb_build_object(
